@@ -140,7 +140,7 @@ If `PROMPT` is omitted in one-shot mode, `claude-p` reads from `--input-file` or
 | `--model <name>` | — | Forwarded to `claude --model`. |
 | `--allowedTools`, `--allowed-tools <rule>...` | — | Permission allow rules. Repeatable and variadic: every rule is kept and forwarded in order. `--allowedTools=<rule>` takes one. Put `PROMPT` first or after `--`. |
 | `--disallowedTools`, `--disallowed-tools <rule>...` | — | Permission deny rules. Same rules as `--allowedTools`. |
-| `--permission-mode <mode>` | — | `acceptEdits`, `auto`, `bypassPermissions`, `default`, `dontAsk`, `plan`, etc. |
+| `--permission-mode <mode>` | — | `acceptEdits`, `auto`, `bypassPermissions`, `manual`, `default`, `dontAsk`, `plan`. |
 | `--dangerously-skip-permissions` | `false` | Bypass permission prompts. |
 | `--system-prompt <text>` | — | Override the default system prompt. |
 | `--append-system-prompt <text>` | — | Append to the default system prompt. |

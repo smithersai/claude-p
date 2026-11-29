@@ -125,6 +125,8 @@ Daemon turn failures, watchdog failures, startup failures, and interrupts use th
 | `CLAUDE_P_REQUIRE_CHECKSUM` | `npm install` | Set to `1` to require `SHA256SUMS` for pre-`0.1.3` versions in a source checkout. |
 | `CLAUDE_P_E2E` | `zig build test-integration` | Set to `1` to run real-`claude` end-to-end tests. |
 
+`claude-p` has no provider flag. The child `claude` inherits the caller's environment, so provider selection such as `CLAUDE_CODE_USE_BEDROCK` or `CLAUDE_CODE_USE_VERTEX`, and auth such as `CLAUDE_CODE_OAUTH_TOKEN`, reach it unchanged. `--model` forwards the provider's model id verbatim. The wrapper removes only nested-session markers (`CLAUDECODE`, `AI_AGENT`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SSE_PORT`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_SESSION_ID`, and the `CLAUDE_CODE_SESSION_*`, `CLAUDE_CODE_PARENT_*`, and `CLAUDE_CODE_SUBAGENT_*` prefixes) and `CLAUDE_P_FIFO`. It sets `TERM=xterm-256color`, and sets `CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1` unless the caller already set it.
+
 ## Exit codes
 
 The native binary sets every code below itself; `bin/claude-p.js` passes the code through.

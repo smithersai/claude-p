@@ -415,6 +415,42 @@ test "parse: -r alias, unknown --flag=value, variadic dash guard, and daemon rej
     try testing.expect(ok.is_daemon);
 }
 
+test "parse: --model keeps provider-specific ids intact in both modes and both spellings" {
+    // claude-p has no provider flag: the provider comes from the inherited
+    // env, and `--model` carries whatever id that provider expects.
+    const ids = [_][]const u8{
+        "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123",
+        "us.anthropic.claude-sonnet-4-20250514-v1:0",
+        "claude-sonnet-4@20250514",
+    };
+    for (ids) |id| {
+        var buf: [128]u8 = undefined;
+        const eq = try std.fmt.bufPrint(&buf, "--model={s}", .{id});
+        const argvs = [_][]const []const u8{
+            &.{ "--model", id, "hi" },
+            &.{ eq, "hi" },
+            &.{ "daemon", "--model", id },
+            &.{ "daemon", eq },
+        };
+        for (argvs) |argv| {
+            var opts = try parse(testing.allocator, argv);
+            defer opts.deinit(testing.allocator);
+            try testing.expectEqualStrings(id, opts.model.?);
+            try expectPassthrough(&opts, &.{});
+            try testing.expectEqual(std.mem.eql(u8, argv[0], "daemon"), opts.is_daemon);
+            if (!opts.is_daemon) try testing.expectEqualStrings("hi", opts.prompt.?);
+        }
+    }
+}
+
+test "parse: repeated --model keeps the last value, as commander does" {
+    var opts = try parse(testing.allocator, &.{ "--model", "opus", "--model=sonnet", "hi" });
+    defer opts.deinit(testing.allocator);
+    try testing.expectEqualStrings("sonnet", opts.model.?);
+    try testing.expectEqualStrings("hi", opts.prompt.?);
+    try expectPassthrough(&opts, &.{});
+}
+
 test "helpText documents the 2.1.330 surface and rejected flags accurately" {
     const h = helpText();
     const needles = [_][]const u8{
