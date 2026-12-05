@@ -97,6 +97,7 @@ const RecordAcc = struct {
         self.duration_api_ms = 0;
         if (self.permission_denials) |old| self.allocator.free(old);
         self.permission_denials = null;
+        std.debug.assert(self.permission_denials == null and self.result_turns == null);
     }
 
     fn applyAssistant(self: *RecordAcc, obj: std.json.ObjectMap) ParseError!?[]const u8 {
@@ -130,6 +131,7 @@ const RecordAcc = struct {
         const api_error = obj.get("isApiErrorMessage") orelse .null;
         self.is_error = (api_error == .bool and api_error.bool) or
             std.mem.eql(u8, stringField(msg, "model") orelse "", "<synthetic>");
+        std.debug.assert(self.saw_assistant and self.num_turns >= 1);
         return if (self.is_error) "error_during_execution" else null;
     }
 
@@ -227,6 +229,7 @@ const RecordAcc = struct {
 
     fn finish(self: *RecordAcc) ParseError!Summary {
         if (!self.saw_assistant) return error.NoAssistantMessage;
+        std.debug.assert(self.saw_assistant);
         var usage_iter = self.usage_by_id.valueIterator();
         while (usage_iter.next()) |u| self.usage.add(u.*);
         inline for (std.meta.fields(Usage)) |field| {
@@ -255,6 +258,7 @@ const RecordAcc = struct {
         self.permission_denials = null;
         self.usage_by_id.deinit(self.allocator);
         self.id_arena.deinit();
+        std.debug.assert(self.subtype == null and self.permission_denials == null);
         return out;
     }
 };
@@ -511,4 +515,18 @@ test "validateTranscriptPath: rejects relative, empty, nul, and parent-traversal
     try testing.expect(!validateTranscriptPath("/tmp/../etc/passwd"));
     try testing.expect(!validateTranscriptPath("/tmp/a\x00b.jsonl"));
     try testing.expect(validateTranscriptPath("/tmp/valid..name/session.jsonl"));
+}
+
+test "parse: ignores non-object JSON lines and falls back to camelCase sessionId" {
+    const data =
+        \\[]
+        \\"string"
+        \\123
+        \\null
+        \\{"type":"assistant","sessionId":"camel-sid","message":{"content":[{"type":"text","text":"ok"}]}}
+    ;
+    var s = try parse(testing.allocator, data);
+    defer s.deinit(testing.allocator);
+    try testing.expectEqualStrings("camel-sid", s.session_id);
+    try testing.expectEqualStrings("ok", s.final_text);
 }

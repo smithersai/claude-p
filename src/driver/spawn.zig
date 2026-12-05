@@ -376,3 +376,40 @@ test "resolveClaudeBinary: resolves /bin/sh override" {
     defer testing.allocator.free(sh);
     try testing.expect(std.fs.path.isAbsolute(sh));
 }
+
+test "buildChildEnvFromMap: preserves Bedrock, Vertex, and Foundry provider vars while stripping all markers" {
+    var env = std.process.EnvMap.init(testing.allocator);
+    defer env.deinit();
+    const keep = [_][2][]const u8{
+        .{ "CLAUDE_CODE_USE_BEDROCK", "1" },
+        .{ "CLAUDE_CODE_USE_VERTEX", "1" },
+        .{ "CLAUDE_CODE_USE_FOUNDRY", "1" },
+        .{ "ANTHROPIC_VERTEX_PROJECT_ID", "proj-1" },
+        .{ "AWS_PROFILE", "dev" },
+        .{ "CLAUDE_CODE_OAUTH_TOKEN", "oauth-tok" },
+    };
+    for (keep) |kv| try env.put(kv[0], kv[1]);
+    const drop = [_][]const u8{
+        "CLAUDECODE",                "AI_AGENT",
+        "CLAUDE_CODE_ENTRYPOINT",    "CLAUDE_CODE_SSE_PORT",
+        "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_SESSION_X",     "CLAUDE_CODE_PARENT_Y",
+        "CLAUDE_CODE_SUBAGENT_Z",    "CLAUDE_P_FIFO",
+    };
+    for (drop) |k| try env.put(k, "strip-me");
+    var list = try buildChildEnvFromMap(testing.allocator, &env, "/tmp/unused");
+    defer freeChildEnv(testing.allocator, &list);
+    var kept_count: usize = 0;
+    for (list.items) |entry| {
+        for (drop) |k| {
+            try testing.expect(!std.mem.startsWith(u8, entry, k));
+        }
+        for (keep) |kv| {
+            if (std.mem.startsWith(u8, entry, kv[0]) and entry.len > kv[0].len and entry[kv[0].len] == '=') {
+                try testing.expectEqualStrings(kv[1], entry[kv[0].len + 1 ..]);
+                kept_count += 1;
+            }
+        }
+    }
+    try testing.expectEqual(keep.len, kept_count);
+}

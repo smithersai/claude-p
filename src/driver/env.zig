@@ -147,6 +147,7 @@ pub const ExtraFlags = struct {
                 return null;
             }
             if (!std.mem.startsWith(u8, token, "-")) continue;
+            std.debug.assert(token.len > 0 and token[0] == '-');
             if (std.mem.indexOfScalar(u8, token, '=')) |eq| {
                 if (std.mem.startsWith(u8, token, "--") or std.mem.eql(u8, token[0..eq], "-p"))
                     return .{ .name = token[0..eq], .value = token[eq + 1 ..] };
@@ -155,6 +156,7 @@ pub const ExtraFlags = struct {
                 if (std.mem.eql(u8, token, flag) and self.args.len > 0 and !std.mem.eql(u8, self.args[0], "--")) {
                     const value = self.args[0];
                     self.args = self.args[1..];
+                    std.debug.assert(!std.mem.eql(u8, value, "--"));
                     return .{ .name = token, .value = value };
                 }
             }
@@ -168,17 +170,9 @@ pub const ExtraFlags = struct {
 pub fn validateOptions(opts: Options) RunError!void {
     if (opts.max_turns != null or opts.fallback_model != null) return error.InvalidOptions;
     var flags: ExtraFlags = .{ .args = opts.extra_args };
-    const extra_rejected = [_][]const u8{
-        "--max-turns",
-        "--fallback-model",
-        "--include-partial-messages",
-        "--forward-subagent-text",
-        "--replay-user-messages",
-    };
     while (flags.next()) |arg| {
-        for (args_mod.rejected_flags ++ extra_rejected) |flag| {
-            if (std.mem.eql(u8, flag, arg.name)) return error.InvalidOptions;
-        }
+        std.debug.assert(arg.name.len > 0 and arg.name[0] == '-');
+        if (args_mod.flags.isRejectedFlag(arg.name)) return error.InvalidOptions;
     }
 }
 
@@ -368,10 +362,13 @@ test "validateOptions: rejects max_turns and fallback_model" {
     try testing.expectError(error.InvalidOptions, validateOptions(.{ .prompt = "hi", .fallback_model = "haiku" }));
 }
 
-test "validateOptions: rejects forwarded print-only flags" {
+test "validateOptions: rejects forwarded print-only flags and bundled short -p" {
     try testing.expectError(error.InvalidOptions, validateOptions(.{ .prompt = "hi", .extra_args = &.{"--max-turns=2"} }));
     try testing.expectError(error.InvalidOptions, validateOptions(.{ .prompt = "hi", .extra_args = &.{"--bare"} }));
     try testing.expectError(error.InvalidOptions, validateOptions(.{ .prompt = "hi", .extra_args = &.{"--settings"} }));
+    try testing.expectError(error.InvalidOptions, validateOptions(.{ .prompt = "hi", .extra_args = &.{"--verbose-thinking"} }));
+    try testing.expectError(error.InvalidOptions, validateOptions(.{ .prompt = "hi", .extra_args = &.{"-pc"} }));
+    try testing.expectError(error.InvalidOptions, validateOptions(.{ .prompt = "hi", .extra_args = &.{"-cp"} }));
 }
 
 test "validateOptions: allows blocked names as flag values or after --" {
