@@ -11,7 +11,7 @@
       "document": ".smithers/wiki/pages/index.md",
       "sha256": "0b618790ad90ea1013030de6c37e0f8b95bd33bc37f73fd5d6ec60e8ae7de4c5",
       "inputs": {
-        "README.md": "07125b8dd4c55c380429ada6663187b5826dd57b534103f166da4d56ccdd13e7",
+        "README.md": "266beaffe13b8abc794b88d8d8df9d9a165e5a43595918c198497438e992c5ce",
         "SPEC.md": "5417284c3098d197aaeecebd981280db4f07825e11cfada12ba00c54e3e01584",
         "CLAUDE.md": "90b2e86f15c5b2f986056adaf142971587b27410813d498489f2eacc225ccfe3",
         "build.zig": "d9d0f9dc2b92ef6fd9364254b9ea8cb4063f8b0fbbf62fa51f3e2daae2d996cf",
@@ -83,7 +83,7 @@
       "document": ".smithers/wiki/pages/supply-chain-and-releases.md",
       "sha256": "4de7dcdbf04599d86d23ac2a83eac80e99e12a3091e2469bf33b3ead55a54cad",
       "inputs": {
-        "package.json": "df1c1f8cb34761ad6f3b3319b215bfe0eace7437e5bd091d72df47a8406abb78",
+        "package.json": "7442fc884987c019042b8a99e28bd311008081815bcdf061b19540bb0fcb4a72",
         "bin/claude-p.js": "3a7427f1fa020ddd013c387b164d9075ef5b11beda6e18ef518da3456e5dd813",
         "scripts/install.js": "4d110b8e9f8351cf179128bfc5bd3925480f4e36acda94907ebaeaf66bca3815",
         "scripts/publish.mjs": "3ab011c13c70ec1e92b9a82f4462f8037f9dbd36b6381d17a249731281081156",
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "a8ae7cde73de2c168b388b99fd24756e23c9c8a8e9981107f8ca03a66871c83c"
+  "digest": "13c30e740b6ffbd6bafc1545d7e81bd1a1b7dddae710d40a5da02d3305cc8847"
 }
