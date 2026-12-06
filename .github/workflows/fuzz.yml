@@ -1,0 +1,44 @@
+name: Fuzz
+
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Coverage-guided fuzzing budget in seconds
+        default: "600"
+  schedule:
+    - cron: "17 4 * * 2"
+
+permissions:
+  contents: read
+
+jobs:
+  havoc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: 0.15.2
+      - name: Deterministic adversarial fuzzer
+        run: zig build fuzz -- --iterations=20000
+      - name: Allocation-failure injection and multi-threaded havoc (full)
+        run: zig build fuzz-havoc
+
+  coverage-guided:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: 0.15.2
+      - name: Coverage-guided campaign over every std.testing.fuzz target
+        env:
+          FUZZ_SECONDS: ${{ inputs.seconds || '600' }}
+        run: bash scripts/fuzz-linux.sh

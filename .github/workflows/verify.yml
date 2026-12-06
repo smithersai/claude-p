@@ -1,0 +1,56 @@
+name: Verification
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  audit-and-smt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install Z3
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Resource ownership audit has zero drift
+        run: python3 scripts/check-memory-audit.py
+      - name: SMT models match their pinned Zig source and prove
+        run: python3 verify/smt/run_smt_suite.py
+
+  lean-and-differential:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: 0.15.2
+      - name: Install elan (toolchain pinned by lean-toolchain)
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Lean proofs build with zero sorry and standard axioms only
+        run: python3 verify/check_lean.py
+      - name: Zig and Lean agree on the differential corpus
+        run: python3 verify/differential.py
+
+  havoc-and-bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: 0.15.2
+      - name: Allocation-failure injection and multi-threaded havoc (smoke)
+        run: zig build fuzz-havoc -- --smoke
+      - name: Benchmark parity gate (smoke)
+        run: zig build bench -Doptimize=ReleaseFast -- --smoke

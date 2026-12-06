@@ -42,3 +42,26 @@ test "fuzz: PromptQueue preserves len/bytes invariants under arbitrary push/pop 
         .corpus = &.{ "\x00\x02\x01\x01", "\x00" ** 100 ++ "\x01" ** 70, "\x04\x06\x01\x08\x01\x01" },
     });
 }
+
+fn exerciseQueueAllocations(allocator: std.mem.Allocator) !void {
+    var queue: queue_mod.PromptQueue = .{};
+    defer queue.deinit(allocator);
+    var output: std.Io.Writer.Allocating = .init(allocator);
+    defer output.deinit();
+    for (0..24) |i| {
+        const content = try allocator.alloc(u8, i + 1);
+        @memset(content, @intCast(i));
+        try testing.expect(try queue.push(allocator, &output.writer, content));
+    }
+    for (0..24) |i| {
+        const content = queue.pop().?;
+        defer allocator.free(content);
+        try testing.expectEqual(i + 1, content.len);
+        try testing.expect(std.mem.allEqual(u8, content, @intCast(i)));
+    }
+    try testing.expectEqual(@as(usize, 0), queue.bytes);
+}
+
+test "PromptQueue owns every accepted prompt across allocation failures" {
+    try testing.checkAllAllocationFailures(testing.allocator, exerciseQueueAllocations, .{});
+}

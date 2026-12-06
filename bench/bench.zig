@@ -1,8 +1,10 @@
 //! Microbenchmark suite for `claude-p` hot paths.
 //!
 //! Measures CLI flag parsing, JSONL transcript parsing, PTY DEC/XTerm query
-//! framing, and hook/daemon event framing using warmup rounds and sorted
-//! sample latency percentiles (p50/p95/p99 ns/op and ops/sec).
+//! framing, hook/daemon event framing, and bracketed-paste chunking. Each
+//! workload checks its exact result on every operation (zero-tolerance parity
+//! gate) and reports interleaved cold/warm arena samples as mean, p50, p95,
+//! p99 and IQR ns/op plus ops/sec.
 //!
 //! Run:
 //!   zig build bench -Doptimize=ReleaseFast
@@ -14,6 +16,7 @@ const BenchResult = struct {
     name: []const u8,
     total_ops: u64,
     mean_ns: f64,
+    iqr_ns: f64,
     p50_ns: f64,
     p95_ns: f64,
     p99_ns: f64,
@@ -92,31 +95,45 @@ fn runBench(
     name: []const u8,
     cfg: BenchConfig,
     comptime body: fn (std.mem.Allocator) anyerror!usize,
-) !BenchResult {
-    std.debug.assert(cfg.measure_batches > 0 and cfg.ops_per_batch > 0);
-    var sink: usize = 0;
-
-    for (0..cfg.warmup_batches) |_| {
-        for (0..cfg.ops_per_batch) |_| {
-            sink +%= try body(allocator);
-        }
+) ![2]BenchResult {
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    for (0..cfg.warmup_batches * cfg.ops_per_batch) |_| {
+        std.mem.doNotOptimizeAway(try body(arena.allocator()));
+        _ = arena.reset(.retain_capacity);
     }
 
-    const samples = try allocator.alloc(f64, cfg.measure_batches);
+    const samples = try allocator.alloc(f64, cfg.measure_batches * 2);
     defer allocator.free(samples);
-
-    var total_ns: u64 = 0;
+    var totals = [_]u64{ 0, 0 };
     for (0..cfg.measure_batches) |batch| {
-        var timer = try std.time.Timer.start();
-        for (0..cfg.ops_per_batch) |_| {
-            sink +%= try body(allocator);
+        for (0..2) |offset| {
+            // Alternate pair order. Cold starts with empty allocator storage,
+            // warm reuses capacity primed by an untimed operation.
+            const mode = (batch + offset) % 2;
+            _ = arena.reset(.free_all);
+            if (mode == 1) {
+                std.mem.doNotOptimizeAway(try body(arena.allocator()));
+                _ = arena.reset(.retain_capacity);
+            }
+            var timer = try std.time.Timer.start();
+            for (0..cfg.ops_per_batch) |_| {
+                std.mem.doNotOptimizeAway(try body(arena.allocator()));
+                _ = arena.reset(if (mode == 0) .free_all else .retain_capacity);
+            }
+            const elapsed = timer.read();
+            totals[mode] += elapsed;
+            samples[mode * cfg.measure_batches + batch] =
+                @as(f64, @floatFromInt(elapsed)) / @as(f64, @floatFromInt(cfg.ops_per_batch));
         }
-        const elapsed_ns = timer.read();
-        total_ns += elapsed_ns;
-        samples[batch] = @as(f64, @floatFromInt(elapsed_ns)) / @as(f64, @floatFromInt(cfg.ops_per_batch));
     }
-    std.mem.doNotOptimizeAway(&sink);
+    return .{
+        summarize(name, samples[0..cfg.measure_batches], totals[0], cfg),
+        summarize(name, samples[cfg.measure_batches..], totals[1], cfg),
+    };
+}
 
+fn summarize(name: []const u8, samples: []f64, total_ns: u64, cfg: BenchConfig) BenchResult {
     std.mem.sort(f64, samples, {}, std.sort.asc(f64));
     const total_ops: u64 = @as(u64, cfg.measure_batches) * @as(u64, cfg.ops_per_batch);
     const mean_ns = @as(f64, @floatFromInt(total_ns)) / @as(f64, @floatFromInt(total_ops));
@@ -128,6 +145,7 @@ fn runBench(
         .mean_ns = mean_ns,
         .p50_ns = percentile(samples, 50.0),
         .p95_ns = percentile(samples, 95.0),
+        .iqr_ns = percentile(samples, 75) - percentile(samples, 25),
         .p99_ns = percentile(samples, 99.0),
         .ops_per_sec = ops_per_sec,
     };
@@ -139,15 +157,15 @@ fn benchCliFlagParsing(allocator: std.mem.Allocator) !usize {
     const rejected = claude_p.args.flags.isRejectedFlag("-pc") and
         claude_p.args.flags.isRejectedFlag("--settings={}") and
         !claude_p.args.flags.isRejectedFlag("--model=opus");
-    std.debug.assert(rejected);
-    std.debug.assert(opts.passthrough.items.len == 6);
+    if (!rejected or opts.passthrough.items.len != 6 or opts.add_dirs.items.len != 1 or
+        opts.extra_hooks.items.len != 1) return error.CliParity;
     return opts.passthrough.items.len + opts.add_dirs.items.len + opts.extra_hooks.items.len;
 }
 
 fn benchTranscriptJsonlParse(allocator: std.mem.Allocator) !usize {
     var summary = try claude_p.transcript.parse(allocator, sample_transcript);
     defer summary.deinit(allocator);
-    std.debug.assert(summary.final_text.len > 0 and !summary.is_error);
+    if (summary.is_error or !std.mem.eql(u8, summary.final_text, "All 3 invariants hold with zero regressions.")) return error.TranscriptParity;
     return summary.final_text.len + @as(usize, @intCast(summary.usage.input_tokens));
 }
 
@@ -162,7 +180,8 @@ fn benchPtyDecFraming(allocator: std.mem.Allocator) !usize {
         try dec.feed(allocator, sample_pty_stream[pos..end], &out);
         pos = end;
     }
-    std.debug.assert(out.items.len > 0);
+    const replies = "\x1b[?1;2c\x1b[>0;0;0c\x1b[1;1R\x1bP>|claude-p\x1b\\\x1b[8;40;120t";
+    if (!std.mem.eql(u8, out.items, replies ** 2)) return error.PtyParity;
     return out.items.len;
 }
 
@@ -172,8 +191,25 @@ fn benchHookAndDaemonFraming(allocator: std.mem.Allocator) !usize {
     const msg = (try claude_p.daemon.protocol.parseUserMessageContent(allocator, sample_daemon_line)) orelse
         return error.DaemonParseFailed;
     defer allocator.free(msg);
-    std.debug.assert(ev.event == .stop and msg.len > 0);
+    if (ev.event != .stop or !std.mem.eql(u8, msg, "Run check")) return error.FrameParity;
     return ev.payload.len + msg.len;
+}
+
+const sample_paste = "refactor caf\xc3\xa9 \x1b[201~ then run \xe6\x97\xa5\xe6\x9c\xac tests\n" ** 64;
+
+fn benchPasteChunker(allocator: std.mem.Allocator) !usize {
+    _ = allocator;
+    var chunker: claude_p.driver.PasteChunker = .{ .text = sample_paste };
+    var chunk: [claude_p.driver.paste_chunk_bytes]u8 = undefined;
+    var emitted: usize = 0;
+    var tildes: usize = 0;
+    while (chunker.next(&chunk)) |bytes| {
+        emitted += bytes.len;
+        tildes += std.mem.count(u8, bytes, "~");
+    }
+    // Parity: each of the 64 embedded end-of-paste markers loses its `~` and nothing else.
+    if (emitted != sample_paste.len - 64 or tildes != 0) return error.PasteParity;
+    return emitted;
 }
 
 pub fn main() !void {
@@ -207,11 +243,12 @@ pub fn main() !void {
     else
         .{ .warmup_batches = 5, .measure_batches = 40, .ops_per_batch = 1000 };
 
-    const results = [_]BenchResult{
+    const results = [_][2]BenchResult{
         try runBench(allocator, "cli_flag_parsing", cli_cfg, benchCliFlagParsing),
         try runBench(allocator, "transcript_jsonl_parse", transcript_cfg, benchTranscriptJsonlParse),
         try runBench(allocator, "pty_dec_query_framing", pty_cfg, benchPtyDecFraming),
         try runBench(allocator, "hook_daemon_event_framing", cli_cfg, benchHookAndDaemonFraming),
+        try runBench(allocator, "paste_chunk_neutralize", pty_cfg, benchPasteChunker),
     };
 
     var buf: [4096]u8 = undefined;
@@ -220,15 +257,17 @@ pub fn main() !void {
     try out.print(
         "claude-p benchmarks (mode={s})\n" ++
             "--------------------------------------------------------------------------------------------\n" ++
-            "{s:<28} {s:>10} {s:>12} {s:>12} {s:>12} {s:>12} {s:>14}\n" ++
+            "{s:<28} {s:<5} {s:>10} {s:>12} {s:>12} {s:>12} {s:>12} {s:>12} {s:>14}\n" ++
             "--------------------------------------------------------------------------------------------\n",
-        .{ if (smoke) "smoke" else "full", "benchmark", "ops", "mean ns/op", "p50 ns/op", "p95 ns/op", "p99 ns/op", "ops/sec" },
+        .{ if (smoke) "smoke" else "full", "benchmark", "arena", "ops", "mean ns/op", "p50 ns/op", "p95 ns/op", "p99 ns/op", "IQR ns/op", "ops/sec" },
     );
-    for (results) |r| {
-        try out.print(
-            "{s:<28} {d:>10} {d:>12.1} {d:>12.1} {d:>12.1} {d:>12.1} {d:>14.0}\n",
-            .{ r.name, r.total_ops, r.mean_ns, r.p50_ns, r.p95_ns, r.p99_ns, r.ops_per_sec },
-        );
+    for (results) |pair| {
+        for (pair, 0..) |r, mode| {
+            try out.print(
+                "{s:<28} {s:<5} {d:>10} {d:>12.1} {d:>12.1} {d:>12.1} {d:>12.1} {d:>12.1} {d:>14.0}\n",
+                .{ r.name, if (mode == 0) "cold" else "warm", r.total_ops, r.mean_ns, r.p50_ns, r.p95_ns, r.p99_ns, r.iqr_ns, r.ops_per_sec },
+            );
+        }
     }
     try out.flush();
 }

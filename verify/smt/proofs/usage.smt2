@@ -1,0 +1,30 @@
+; Usage.add (src/transcript/file.zig) applies `+|=` to each u64 counter.
+(set-logic QF_BV)
+(declare-const total (_ BitVec 64))
+(declare-const delta (_ BitVec 64))
+(define-fun wide () (_ BitVec 65)
+  (bvadd ((_ zero_extend 1) total) ((_ zero_extend 1) delta)))
+(define-fun next () (_ BitVec 64)
+  (ite (= ((_ extract 64 64) wide) #b1) #xffffffffffffffff ((_ extract 63 0) wide)))
+; Witness: saturation is reachable.
+(push)
+(assert (= ((_ extract 64 64) wide) #b1))
+(check-sat)
+(pop)
+; Claim 1: a counter never decreases.
+(push)
+(assert (bvult next total))
+(check-sat)
+(pop)
+; Claim 2: below the cap the counter is the exact sum.
+(push)
+(assert (bvule delta (bvnot total)))
+(assert (distinct next (bvadd total delta)))
+(check-sat)
+(pop)
+; Claim 3: past the cap the counter saturates instead of wrapping.
+(push)
+(assert (bvugt delta (bvnot total)))
+(assert (distinct next #xffffffffffffffff))
+(check-sat)
+(pop)

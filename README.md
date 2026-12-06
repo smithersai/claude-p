@@ -261,6 +261,11 @@ zig build fuzz                                 # deterministic adversarial fuzze
 zig build bench -Doptimize=ReleaseFast         # hot-path benchmarks (pass `-- --smoke` for fast CI check)
 ./scripts/fuzz-linux.sh                        # Linux: coverage-guided fuzzing of every target
 lake --dir formal build                        # Lean 4 formal proofs (0 sorry, 0 custom axioms)
+python3 verify/check_lean.py                   # Lean 4.35.0 suite + axiom audit (also builds formal/)
+python3 verify/differential.py                 # Zig vs Lean differential oracle
+python3 verify/smt/run_smt_suite.py            # Z3 models pinned to Zig source spans
+python3 scripts/check-memory-audit.py          # MEMORY.md zero-drift audit
+zig build fuzz-havoc                           # allocation-failure injection + threaded havoc
 CLAUDE_P_E2E=1 zig build test-integration --summary all  # real-claude end-to-end tests
 node --test .smithers/tests/install-checksum.test.mjs tests/prop/js_supplychain_prop.mjs
 ```
@@ -271,7 +276,49 @@ node --test .smithers/tests/install-checksum.test.mjs tests/prop/js_supplychain_
 
 - **Formal verification ([`formal/ClaudePFormal.lean`](./formal/ClaudePFormal.lean)):** 32 machine-checked Lean 4.32.0 theorems (compiled with `-DwarningAsError=true`, zero `sorry`, zero custom axioms) covering `isRejectedFlag` completeness & soundness across bare, `=value`, and bundled short `-p` flags (`-pc`, `-cp`); `buildChildEnv` nested-session env stripping & `TERM`/`CLAUDE_CODE_FORCE_SESSION_PERSISTENCE` invariants; and `SessionRunner` hook state-machine safety (premature `Stop` rejection, single `SessionStart` injection, fail-closed `PermissionRequest`, and monotonic prompt acceptance).
 - **Adversarial fuzzing (`zig build fuzz` & `./scripts/fuzz-linux.sh`):** Cross-platform deterministic fuzzer in [`tests/fuzz.zig`](./tests/fuzz.zig) exercising CLI parsing, bundled flags, env sanitization, arbitrary JSONL transcripts, and split-chunk PTY/hook framing under `GeneralPurposeAllocator` leak detection, complementing Linux coverage-guided fuzzing (`zig build test-prop --fuzz`).
-- **Benchmarks (`zig build bench`):** Reproducible warmup + percentile (p50/p95/p99 ns/op, ops/sec) benchmark suite in [`bench/bench.zig`](./bench/bench.zig) (`cli_flag_parsing`, `transcript_jsonl_parse`, `pty_dec_query_framing`, `hook_daemon_event_framing`).
+- **Benchmarks (`zig build bench`):** Reproducible warmup + percentile (p50/p95/p99 ns/op, ops/sec) benchmark suite in [`bench/bench.zig`](./bench/bench.zig) (`cli_flag_parsing`, `transcript_jsonl_parse`, `pty_dec_query_framing`, `hook_daemon_event_framing`, `paste_chunk_neutralize`). Samples interleave cold and warm arenas, report IQR, and every operation checks its exact result.
+
+### Verification, testing, safety audit and benchmarks
+
+Every number below is the output of a Cloudflare container run on 2026-12-06 (4 vCPU, Zig 0.15.2, Lean 4.35.0, Z3 4.8.12). Gate job `6fbef51e2b70686af45710af`, benchmark timings from job `3a64cbe129b094eb6ec45abc`, coverage-guided fuzz job `948f570424ac03106bd6a6f1`.
+
+| Gate | Command | Result |
+| --- | --- | --- |
+| Unit, property and fixture tests | `zig build test --summary all` | 801/801 passed |
+| Node installer and supply-chain suites | `node --test .smithers/tests/*.test.mjs tests/prop/js_supplychain_prop.mjs` | 72/72 passed, 0 skipped |
+| Lean proofs | `python3 verify/check_lean.py` | 7 modules, 91 theorems, 0 `sorry`. 4 use no axioms, 87 use only `propext`, `Classical.choice` and `Quot.sound` |
+| Zig and Lean differential oracle | `python3 verify/differential.py` | 10,240 inputs agree (4,096 flags, 4,096 env names, 2,048 pastes) |
+| SMT models pinned to Zig source | `python3 verify/smt/run_smt_suite.py` | 8 models, 23 claims proved, 12 source pins match |
+| Resource audit | `python3 scripts/check-memory-audit.py` | 29 files, 13 descriptor, process and signal sites, 139 resource scopes, 0 drift |
+| Allocation-failure sweep | `zig build fuzz-havoc` | 15,440 injected failures over 17,488 runs (256 inputs, 8 targets), 0 leaks, 0 swallowed errors |
+| Tailer retry after failure | `zig build fuzz-havoc` | 3,717 retried failures over 3,781 runs, 0 lost or duplicated lines |
+| Multi-threaded havoc | `zig build fuzz-havoc` | 4 threads, 720,000 executions, 0 crashes, 0 leaks |
+| Deterministic adversarial fuzzer | `zig build fuzz -- --iterations=20000` | 5 targets, 0 crashes, 0 leaks |
+| Coverage-guided fuzzing | `FUZZ_SECONDS=120 ./scripts/fuzz-linux.sh` | 1,391,097 executions, 0 failures |
+| Benchmarks with parity gate | `zig build bench -Doptimize=ReleaseFast` | 5 workloads, every operation checked against its exact expected result |
+
+The proofs and models cover these invariants:
+
+- **Paste containment** ([`Paste.lean`](./verify/lean/ClaudePVerify/Paste.lean)): no prompt makes `PasteChunker` emit `ESC [ 2 0 1 ~`, so a prompt cannot close the bracketed paste and type its tail as keystrokes.
+- **Prompt queue** ([`Queue.lean`](./verify/lean/ClaudePVerify/Queue.lean)): the 64-prompt and 64 MiB caps hold after any sequence of pushes and pops, and prompts leave in arrival order.
+- **Daemon turns** ([`Daemon.lean`](./verify/lean/ClaudePVerify/Daemon.lean)): no event trace writes more `result` frames than dispatched turns or a second `system/init` frame, and a stale `Stop` changes nothing.
+- **Transcript accounting** ([`Transcript.lean`](./verify/lean/ClaudePVerify/Transcript.lean)): usage counters saturate and never decrease, a repeated `uuid` is skipped, and a resume offset scopes parsing to appended bytes.
+- **Flags and environment** ([`Args.lean`](./verify/lean/ClaudePVerify/Args.lean), [`Env.lean`](./verify/lean/ClaudePVerify/Env.lean)): no wrapper-owned flag is rejected, and provider credentials survive the nested-session filter.
+- **Bit-precise arithmetic** ([`verify/smt/proofs/`](./verify/smt/proofs)): queue admission, NDJSON line growth, timeout and clock arithmetic, and paste chunk indexing cannot overflow or leave their bounds.
+
+The Lean files are models of the Zig code. The differential oracle and the source pins tie them to it: a changed Zig span fails `run_smt_suite.py` until the model is reviewed, and any changed `src/` file fails the [MEMORY.md](./MEMORY.md) audit until its row is reviewed.
+
+Median latency from the benchmark job (`ns/op`, cold = empty arena per operation, warm = retained capacity, samples interleaved):
+
+| Workload | Cold p50 | Warm p50 | Warm p99 | Warm IQR |
+| --- | --- | --- | --- | --- |
+| `cli_flag_parsing` | 28,501.2 | 235.2 | 1,297.7 | 7.9 |
+| `transcript_jsonl_parse` | 79,668.2 | 6,109.9 | 9,587.5 | 171.3 |
+| `pty_dec_query_framing` | 16,848.3 | 221.9 | 344.2 | 24.4 |
+| `hook_daemon_event_framing` | 45,929.9 | 664.0 | 1,157.6 | 76.0 |
+| `paste_chunk_neutralize` | 4,024.8 | 4,053.0 | 4,350.1 | 109.5 |
+
+The real-`claude` integration suite (`CLAUDE_P_E2E=1 zig build test-integration`) needs an authenticated Claude session and did not run in the container.
 
 ### Releases
 

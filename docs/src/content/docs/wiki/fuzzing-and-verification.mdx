@@ -24,6 +24,17 @@ flowchart TD
 7. **Node supply-chain property suite (`tests/prop/js_supplychain_prop.mjs`):** 4,000+ randomized trials covering `SHA256SUMS` parsing, bit-flip tamper rejection, symlink staging attacks, gzip bombs, deadline enforcement, and signal forwarding.
 8. **Real-Claude E2E (`tests/integration.zig`):** Zero mocks, run on demand via `CLAUDE_P_E2E=1` or `scripts/smthrs run //.smithers:test-e2e`.
 
+## Guillotine-Style Verification Gates
+
+`.github/workflows/verify.yml` runs these on every push and pull request. `.github/workflows/fuzz.yml` runs the long campaigns weekly.
+
+1. **Lean 4.35.0 suite (`verify/lean/`):** `python3 verify/check_lean.py` builds six modules on top of `formal/ClaudePFormal.lean` and audits every theorem's axioms. The suite proves that `PasteChunker` can never emit the end-of-paste marker, that `PromptQueue` keeps both caps and FIFO order, that the daemon writes one `result` frame per turn and one `system/init` frame, that usage counters saturate and never decrease, and that the env filter keeps provider credentials.
+2. **Differential oracle (`verify/differential.py`):** Builds `verify/oracle.zig` against the production module and compares it with the Lean executable on seeded inputs for flag rejection, env stripping and paste chunking.
+3. **Pinned SMT models (`verify/smt/`):** `python3 verify/smt/run_smt_suite.py` proves overflow and bounds claims for queue admission, NDJSON line buffering, timeout and clock arithmetic, paste chunking, usage saturation and transcript byte ranges. `model_pins.json` holds the SHA-256 of each modeled Zig span, so a source change fails the suite until the model is reviewed.
+4. **Resource audit (`MEMORY.md`):** One row per `src/` file with its ownership contract, evidence tier and reviewed digest, plus descriptor, child-process and signal sites. `python3 scripts/check-memory-audit.py` fails on drift.
+5. **Allocation-failure and havoc fuzzing (`tests/havoc.zig`):** `zig build fuzz-havoc` fails each allocation site in turn, checks the hook harness leaves nothing on disk, retries the transcript tailer after failures, and runs multi-threaded havoc mutation.
+6. **Benchmark parity gate (`bench/bench.zig`):** Every benchmark operation checks its exact result, so a run that reports timings has also passed correctness.
+
 ## Uphill Lighthouse-Style Backpressure
 
 `.agents/uphill/uphill.yaml` scores six categories against hard targets:

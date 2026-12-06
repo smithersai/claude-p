@@ -7,7 +7,7 @@ flowchart LR
   E3 --> E4["Epoch IV (Nov 2026+)<br/>Smithers Cloud Factory<br/>Lighthouse Audit & MCP"]
 ```
 
-Reconstructed directly from Jujutsu (`jj`) repository history for `smithersai/claude-p` (66 commits, 6 tagged releases, current version `v0.1.3`).
+Reconstructed directly from Jujutsu (`jj`) repository history for `smithersai/claude-p` (76 commits, 6 tagged releases, current version `v0.1.3`).
 
 ## Epoch I: Genesis and the In-Process PTY
 
@@ -65,6 +65,16 @@ Completed the public coding factory switchover at smithers.sh/smithersai/claude-
 
 | Commit | Date | Tag | Summary |
 | --- | --- | --- | --- |
+| [`9cbf093c`](https://github.com/smithersai/claude-p/commit/9cbf093c) | `2026-12-05` | - | docs: document Smithers/zmux stack fit and sync formal/bench/fuzz docs |
+| [`0080bb4c`](https://github.com/smithersai/claude-p/commit/0080bb4c) | `2026-12-05` | - | chore(quality): add Lean 4 formal proofs, zig build bench/fuzz, and docs |
+| [`c42e4bb3`](https://github.com/smithersai/claude-p/commit/c42e4bb3) | `2026-12-05` | - | chore(factory): add Smithers Cloud gardening and deps-rebuild workflows |
+| [`91312aa6`](https://github.com/smithersai/claude-p/commit/91312aa6) | `2026-12-05` | - | fix(driver,wiki): unify validateOptions flag rejection, tighten TigerStyle invariants, and sync wiki snapshot |
+| [`29320e18`](https://github.com/smithersai/claude-p/commit/29320e18) | `2026-11-30` | - | docs,test(cli): document provider env inheritance and test --model forwarding (#9) |
+| [`c747f7b0`](https://github.com/smithersai/claude-p/commit/c747f7b0) | `2026-11-27` | - | fix(fuzz,wiki): upgrade all remaining &#60;4B fuzz corpus seeds for Zig 0.15.2 stability and sync wiki snapshot |
+| [`c1b3af15`](https://github.com/smithersai/claude-p/commit/c1b3af15) | `2026-11-27` | - | fix(fuzz): ensure &#62;=4B corpus seeds for Zig 0.15.2 fuzzer and print full crash context in fuzz-linux.sh |
+| [`685d94a1`](https://github.com/smithersai/claude-p/commit/685d94a1) | `2026-11-27` | - | fix(fuzz): remove empty corpus seeds and guard empty inputs across new Zig 0.15.2 fuzz targets |
+| [`b5f45a9c`](https://github.com/smithersai/claude-p/commit/b5f45a9c) | `2026-11-27` | - | fix(docs): preserve Expressive Code line breaks when rendering Mermaid SVG diagrams |
+| [`4b4d20ed`](https://github.com/smithersai/claude-p/commit/4b4d20ed) | `2026-11-27` | - | style(ui,docs,audit): render Mermaid SVG diagrams, prevent commit/hero clipping, and hide empty filtered audit categories |
 | [`c141c40f`](https://github.com/smithersai/claude-p/commit/c141c40f) | `2026-11-27` | - | security(ci,auth,policy): SHA-pin all workflow actions, scope cache write token, cap sandbox TTL, and protect modular src subdirs |
 | [`1b9fe273`](https://github.com/smithersai/claude-p/commit/1b9fe273) | `2026-11-27` | - | docs(factory): sync wiki, mythical history, 97/100 Lighthouse audit, and locked 90-100 Uphill baseline |
 | [`7a6469bf`](https://github.com/smithersai/claude-p/commit/7a6469bf) | `2026-11-27` | - | refactor(footprint): modularize driver/daemon/args/transcript/stdin/hook to hit 90-100 across all Uphill categories |
@@ -80,13 +90,3 @@ Completed the public coding factory switchover at smithers.sh/smithersai/claude-
 | [`65d7ad89`](https://github.com/smithersai/claude-p/commit/65d7ad89) | `2026-11-23` | - | test(fuzz): coverage-guided fuzzing for every module, Linux campaign runner, and 2 bug fixes |
 | [`b336615b`](https://github.com/smithersai/claude-p/commit/b336615b) | `2026-11-23` | v0.1.3 | chore: pin zmux v0.2.1 (#11) |
 | [`b4ff6a89`](https://github.com/smithersai/claude-p/commit/b4ff6a89) | `2026-11-23` | - | fix(review): remediate full-codebase review Rounds 1-3 (Astra + Fable + Neon) (#12) |
-| [`0905c0fc`](https://github.com/smithersai/claude-p/commit/0905c0fc) | `2026-11-22` | - | fix: deduplicate transcript turns and validate JSONL output |
-| [`03301481`](https://github.com/smithersai/claude-p/commit/03301481) | `2026-11-22` | - | docs(readme): link to live GitHub Pages docs near top and in Zig API section |
-| [`7574c860`](https://github.com/smithersai/claude-p/commit/7574c860) | `2026-11-22` | - | docs: rewrite README/SPEC/CLAUDE.md, add Starlight docs site, and deploy to GitHub Pages |
-| [`651d3830`](https://github.com/smithersai/claude-p/commit/651d3830) | `2026-11-22` | - | test(prop): add comprehensive property & fuzz test suites (8 Astra/Fable suites) and fix 14 bugs found |
-| [`545e0b11`](https://github.com/smithersai/claude-p/commit/545e0b11) | `2026-11-22` | - | feat(factory): add local-first Smithers factory and incremental CI for smithers.sh/smithersai/claude-p |
-| [`06eb729f`](https://github.com/smithersai/claude-p/commit/06eb729f) | `2026-11-22` | - | feat(v0.1.3): Claude Code 2.1 compatibility, prompt delivery & daemon hardening, CLI parity, CI/SHA256 release pipeline |
-| [`d34370fe`](https://github.com/smithersai/claude-p/commit/d34370fe) | `2026-06-17` | - | Merge pull request #4 from madogao/main |
-| [`1b5cee72`](https://github.com/smithersai/claude-p/commit/1b5cee72) | `2026-06-14` | - | Merge branch 'smithersai:main' into main |
-| [`4a6ecc95`](https://github.com/smithersai/claude-p/commit/4a6ecc95) | `2026-06-12` | - | Merge pull request #1 from madogao/fix/bypass-permissions-dialog |
-| [`c37f3844`](https://github.com/smithersai/claude-p/commit/c37f3844) | `2026-06-06` | - | feat(daemon): gate PTY byte-rate trace behind CLAUDE_P_PTY_TRACE |

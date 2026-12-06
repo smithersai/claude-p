@@ -62,6 +62,19 @@ zig build bench -Doptimize=ReleaseFast
 # Machine-checked Lean 4.32.0 formal proofs (32 theorems, 0 sorry, 0 custom axioms)
 lake --dir formal build
 
+# Lean 4.35.0 verification suite (verify/lean, imports formal/): builds both,
+# rejects sorry/native_decide, and audits every theorem's axioms
+python3 verify/check_lean.py
+# Zig <-> Lean differential oracle (needs the Lean build above and Zig 0.15.2)
+python3 verify/differential.py
+# Fail-closed Z3 models pinned to Zig source spans (`--check` = pins only;
+# `--update-pins` only after reviewing the model against the changed code)
+python3 verify/smt/run_smt_suite.py
+# MEMORY.md zero-drift linter (`--update` only after reviewing the changed file)
+python3 scripts/check-memory-audit.py
+# Allocation-failure injection + multi-threaded havoc fuzzer (`-- --smoke` in CI)
+zig build fuzz-havoc
+
 # Live coverage-guided fuzzing (Linux only in Zig 0.15.2). Runs every
 # std.testing.fuzz target in parallel; corpus persists in ~/.cache/claude-p-fuzz.
 ZIG_BIN=~/.local/zig-0.15.2/zig FUZZ_SECONDS=600 ./scripts/fuzz-linux.sh
@@ -108,8 +121,13 @@ cd docs && npm run build
 | `tests/integration.zig` | Real-`claude` end-to-end suite (`CLAUDE_P_E2E=1`). |
 | `tests/prop_fuzz.zig`, `tests/prop/*.zig` | Property suites and `std.testing.fuzz` targets for every module, plus concurrency and mock-PTY end-to-end fuzzing. |
 | `tests/fuzz.zig` | Standalone deterministic adversarial fuzzer (`zig build fuzz`) across CLI flags, env sanitization, JSONL transcripts, and PTY/hook framing. |
-| `bench/bench.zig` | Hot-path microbenchmarks (`zig build bench`) with warmup and p50/p95/p99 latency reporting. |
+| `tests/havoc.zig` | `zig build fuzz-havoc`: fails every allocation site of each parser, builder and the on-disk hook harness in turn, retries `stream.Tailer` after single failures, and runs multi-threaded havoc mutation with differential checks. |
+| `bench/bench.zig` | Hot-path microbenchmarks (`zig build bench`): interleaved cold/warm arena samples, mean/p50/p95/p99/IQR, and an exact-result parity gate on every operation. |
 | `formal/ClaudePFormal.lean` | 32 machine-checked Lean 4.32.0 proofs (`lake --dir formal build`) for flag rejection, child env invariants, and `SessionRunner` hook state-machine safety. |
+| `verify/lean/` | Lean 4.35.0 suite (`ClaudePVerify.{Args,Env,Paste,Queue,Daemon,Transcript}`) plus `Oracle.lean`; `verify/check_lean.py` builds it and audits axioms. |
+| `verify/smt/` | `run_smt_suite.py`, `proofs/*.smt2` and `model_pins.json` (SHA-256 of each modeled Zig span). A changed span fails the suite until the model is reviewed. |
+| `verify/differential.py`, `verify/oracle.zig` | Compares the Lean models with the production Zig code (`zig build oracle`) on seeded inputs for flag rejection, env stripping and paste chunking. |
+| `MEMORY.md`, `scripts/check-memory-audit.py`, `scripts/memory-sites.py` | Resource ownership audit of every `src/` file with evidence tiers, and its zero-drift linter. |
 | `scripts/fuzz-linux.sh` | Linux coverage-guided fuzz campaign runner (all targets, one instrumented binary). |
 | `bin/claude-p.js` | Node shim spawning `prebuilt/<platform>-<arch>/claude-p` and forwarding signals. |
 | `scripts/install.js` | Postinstall binary downloader; verifies against bundled `checksums.json`, else required `SHA256SUMS`; reuses a binary only on exact `binSha256` match and unlinks a mismatched one before downloading; only connectivity failures (`isConnectivityError`) warn and exit `0` unless `CLAUDE_P_STRICT_INSTALL=1`; filesystem errors exit `1`. |
@@ -210,5 +228,9 @@ cd docs && npm run build
 - Allocator-per-function for every public API.
 - Explicit `error{...}` unions in public APIs—never `anyerror`.
 - Gate diagnostic output on `opts.debug` (or `CLAUDE_P_PTY_TRACE` in daemon).
+- After editing any `src/*.zig` file, review its `MEMORY.md` row and run
+  `python3 scripts/check-memory-audit.py --update`. If the edit touches a span
+  pinned in `verify/smt/model_pins.json`, review the `.smt2` model first, then
+  run `python3 verify/smt/run_smt_suite.py --update-pins`.
 - Fail loudly when required fields (such as `transcript_path` when fallback is
   absent) are missing.

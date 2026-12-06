@@ -1,0 +1,14 @@
+name = "claude_p_verify"
+defaultTargets = ["ClaudePVerify", "oracle"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[require]]
+name = "claude_p_formal"
+path = "../../formal"
+
+[[lean_lib]]
+name = "ClaudePVerify"
+
+[[lean_exe]]
+name = "oracle"
+root = "Oracle"

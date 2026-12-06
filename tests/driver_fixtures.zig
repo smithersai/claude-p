@@ -943,3 +943,25 @@ test "run: transcript idle timeout waits for PTY progress and ends a silent turn
     }));
     try tmp.dir.access("still-running", .{});
 }
+
+fn concurrentPaneOutput(shared: *SharedState, seed: u64) void {
+    var generator = std.Random.DefaultPrng.init(seed);
+    const random = generator.random();
+    for (0..256) |_| {
+        const count = random.uintAtMost(usize, 16);
+        const packet = "x" ** 16 ++ "\x1b[c";
+        onZmuxEvent(@ptrCast(shared), .{ .pane_output = .{ .pane_id = "p", .data = packet[count..] } });
+        if (random.boolean()) std.Thread.yield() catch {};
+    }
+}
+
+test "concurrent pane outputs preserve every DEC reply under arbitrary interleaving" {
+    var shared: SharedState = .{ .session = undefined, .debug = false };
+    defer shared.deinitBuffers();
+    {
+        const thread = try std.Thread.spawn(.{}, concurrentPaneOutput, .{ &shared, 19 });
+        defer thread.join();
+        concurrentPaneOutput(&shared, 71);
+    }
+    try testing.expectEqualStrings("\x1b[?1;2c" ** 512, shared.pending_to_pty.items);
+}

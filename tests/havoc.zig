@@ -1,0 +1,486 @@
+//! Allocation-failure injection and multi-threaded havoc fuzzer (`zig build fuzz-havoc`).
+//!
+//! Three phases, all deterministic from fixed seeds:
+//!   1. OOM sweep: every allocating parser and builder, plus the on-disk hook
+//!      harness, runs once per allocation site with that allocation failing.
+//!      Each run must return
+//!      `error.OutOfMemory`, free everything it allocated, and never report
+//!      success after a failed allocation.
+//!   2. Tailer resilience: `stream.Tailer` is retried after a single injected
+//!      failure at every allocation site. The forwarded transcript must equal
+//!      the failure-free run byte for byte (no lost or duplicated line).
+//!   3. Havoc: worker threads mutate seed inputs (bit flips, splices,
+//!      truncation, marker bytes) and run every target concurrently under a
+//!      leak-checking allocator with differential checks.
+const std = @import("std");
+const claude_p = @import("claude_p");
+
+const Allocator = std.mem.Allocator;
+const FailingAllocator = std.testing.FailingAllocator;
+const paste_end = claude_p.driver.paste_end;
+
+const seeds = [_][]const u8{
+    "{\"type\":\"system\",\"subtype\":\"init\",\"sessionId\":\"s1\",\"uuid\":\"u0\"}\n" ++
+        "{\"type\":\"assistant\",\"uuid\":\"u1\",\"message\":{\"id\":\"m1\",\"content\":" ++
+        "[{\"type\":\"text\",\"text\":\"hi\"}],\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}}\n" ++
+        "{\"type\":\"assistant\",\"uuid\":\"u1\",\"message\":{\"id\":\"m1\",\"content\":[]}}\n" ++
+        "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\"}\n",
+    "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Run check\"}]}}",
+    "\x1b[?2026h\x1b[2J\x1b[c\x1b[>0c\x1b[6n\x1b[>q\x1b[18t\x1b[38;2;217;119;87m\xe2\x9d\xaf\x1b[0m ready\r\n",
+    "0123456789abcdef\tStop\t{\"session_id\":\"s1\",\"transcript_path\":\"/tmp/t.jsonl\"}\n",
+    "caf\xc3\xa9 \x1b[201~ tail \x1b[201~~ \xe6\x97\xa5\xe6\x9c\xac \x1b[200~",
+    "--model\nopus\n--output-format\njson\n--extra-hook\nStop=true\n--add-dir\n/tmp\nprompt text",
+    "CLAUDECODE=1\nCLAUDE_CODE_SESSION_ID=x\nCLAUDE_CODE_OAUTH_TOKEN=t\nTERM=dumb\nPATH=/bin\nCLAUDE_P_FIFO=/f",
+    "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"true\"}]}]},\"env\":{\"A\":\"1\"}}",
+};
+
+const interesting = [_]u8{ 0x1b, '[', '~', '\n', '"', '{', '}', 0, 0xff, 0xc3, '=', '\t', '2', '0', '1', '\'' };
+
+const Input = struct {
+    buf: [4096]u8 = undefined,
+    len: usize = 0,
+
+    fn slice(self: *const Input) []const u8 {
+        return self.buf[0..self.len];
+    }
+
+    fn set(self: *Input, bytes: []const u8) void {
+        @memcpy(self.buf[0..bytes.len], bytes);
+        self.len = bytes.len;
+    }
+
+    /// Insert a random range of `donor` at a random offset.
+    fn splice(self: *Input, rand: std.Random, donor: []const u8) void {
+        if (donor.len == 0 or self.len == self.buf.len) return;
+        const from = rand.uintLessThan(usize, donor.len);
+        const count = @min(1 + rand.uintLessThan(usize, donor.len - from), self.buf.len - self.len);
+        var piece: [4096]u8 = undefined;
+        @memcpy(piece[0..count], donor[from..][0..count]);
+        const at = rand.uintAtMost(usize, self.len);
+        std.mem.copyBackwards(u8, self.buf[at + count .. self.len + count], self.buf[at..self.len]);
+        @memcpy(self.buf[at..][0..count], piece[0..count]);
+        self.len += count;
+    }
+
+    /// Replace the input with a havoc-mutated copy of `seed`.
+    fn mutate(self: *Input, rand: std.Random, seed: []const u8) void {
+        self.set(seed);
+        const rounds = 1 + rand.uintLessThan(usize, 8);
+        for (0..rounds) |_| switch (rand.uintLessThan(u8, 5)) {
+            0 => if (self.len > 0) {
+                self.buf[rand.uintLessThan(usize, self.len)] ^= @as(u8, 1) << rand.int(u3);
+            },
+            1 => if (self.len > 0) {
+                self.buf[rand.uintLessThan(usize, self.len)] = interesting[rand.uintLessThan(usize, interesting.len)];
+            },
+            2 => self.len = rand.uintAtMost(usize, self.len),
+            3 => self.splice(rand, self.slice()),
+            else => self.splice(rand, seeds[rand.uintLessThan(usize, seeds.len)]),
+        };
+    }
+};
+
+fn oomOnly(err: anyerror) anyerror!void {
+    if (err == error.OutOfMemory) return err;
+}
+
+fn targetArgs(a: Allocator, input: []const u8) anyerror!void {
+    var argv: [16][]const u8 = undefined;
+    var count: usize = 0;
+    var tokens = std.mem.splitScalar(u8, input, '\n');
+    while (tokens.next()) |token| {
+        if (count == argv.len) break;
+        argv[count] = token;
+        count += 1;
+    }
+    var opts = claude_p.args.parse(a, argv[0..count]) catch |err| return oomOnly(err);
+    opts.deinit(a);
+}
+
+fn targetTranscript(a: Allocator, input: []const u8) anyerror!void {
+    var summary = claude_p.transcript.parse(a, input) catch |err| return oomOnly(err);
+    summary.deinit(a);
+}
+
+fn targetDaemonFrame(a: Allocator, input: []const u8) anyerror!void {
+    const content = claude_p.daemon.parseUserMessageContent(a, input) catch |err| return oomOnly(err);
+    if (content) |bytes| a.free(bytes);
+}
+
+fn targetDec(a: Allocator, input: []const u8) anyerror!void {
+    var whole: claude_p.terminal.DecDecoder = .{ .rows = 40, .cols = 120 };
+    var whole_out: std.ArrayList(u8) = .{};
+    defer whole_out.deinit(a);
+    try whole.feed(a, input, &whole_out);
+    var split: claude_p.terminal.DecDecoder = .{ .rows = 40, .cols = 120 };
+    var split_out: std.ArrayList(u8) = .{};
+    defer split_out.deinit(a);
+    const cut = input.len / 3;
+    try split.feed(a, input[0..cut], &split_out);
+    try split.feed(a, input[cut .. cut * 2], &split_out);
+    try split.feed(a, input[cut * 2 ..], &split_out);
+    if (!std.mem.eql(u8, whole_out.items, split_out.items)) return error.DecSplitMismatch;
+}
+
+/// Independent restatement of the nested-session marker list.
+fn referenceStrip(name: []const u8) bool {
+    const exact = "|CLAUDECODE|AI_AGENT|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SSE_PORT" ++
+        "|CLAUDE_CODE_CHILD_SESSION|CLAUDE_CODE_SESSION_ID|";
+    var markers = std.mem.tokenizeScalar(u8, exact, '|');
+    while (markers.next()) |marker| if (std.mem.eql(u8, name, marker)) return true;
+    return std.mem.startsWith(u8, name, "CLAUDE_CODE_SESSION_") or
+        std.mem.startsWith(u8, name, "CLAUDE_CODE_PARENT_") or
+        std.mem.startsWith(u8, name, "CLAUDE_CODE_SUBAGENT_");
+}
+
+fn targetEnv(a: Allocator, input: []const u8) anyerror!void {
+    var map = std.process.EnvMap.init(a);
+    defer map.deinit();
+    var entries = std.mem.splitScalar(u8, input, '\n');
+    while (entries.next()) |entry| {
+        const eq = std.mem.indexOfScalar(u8, entry, '=') orelse continue;
+        if (eq == 0 or std.mem.indexOfScalar(u8, entry, 0) != null) continue;
+        if (!std.unicode.utf8ValidateSlice(entry[0..eq])) continue; // EnvMap keys are WTF-8
+        try map.put(entry[0..eq], entry[eq + 1 ..]);
+    }
+    var list = try claude_p.driver.buildChildEnvFromMap(a, &map, "/tmp/claude-p/events.fifo");
+    defer claude_p.driver.freeChildEnv(a, &list);
+    var term_count: usize = 0;
+    for (list.items) |entry| {
+        const eq = std.mem.indexOfScalar(u8, entry, '=') orelse return error.EnvEntryWithoutName;
+        const name = entry[0..eq];
+        if (referenceStrip(name) or std.mem.eql(u8, name, "CLAUDE_P_FIFO")) return error.EnvMarkerLeaked;
+        if (!std.mem.eql(u8, name, "TERM")) continue;
+        term_count += 1;
+        if (!std.mem.eql(u8, entry, "TERM=xterm-256color")) return error.EnvTermNotPinned;
+    }
+    if (term_count != 1) return error.EnvTermNotPinned;
+}
+
+fn targetQuote(a: Allocator, input: []const u8) anyerror!void {
+    const argv = [_][]const u8{ "claude", input };
+    const quoted = try claude_p.driver.shellQuoteArgv(a, &argv);
+    defer a.free(quoted);
+    const word = try claude_p.hook.settings.shellSingleQuote(a, input);
+    defer a.free(word);
+    if (word.len < input.len + 2 or word[0] != '\'' or word[word.len - 1] != '\'') return error.QuoteShape;
+    const stripped = try claude_p.driver.stripCsi(a, input);
+    defer a.free(stripped);
+    if (stripped.len > input.len) return error.StripGrew;
+}
+
+fn targetSettings(a: Allocator, input: []const u8) anyerror!void {
+    const hooks = [_]claude_p.hook.ExtraHook{.{ .event = "Stop", .command = "true" }};
+    const opts: claude_p.hook.CreateOptions = .{ .extra_hooks = &hooks, .extra_settings_json = input };
+    const json = claude_p.hook.buildSettingsJson(a, "/tmp/claude-p-1/hook.sh", opts) catch |err| return oomOnly(err);
+    defer a.free(json);
+    const parsed = std.json.parseFromSlice(std.json.Value, a, json, .{}) catch |err| {
+        if (err == error.OutOfMemory) return err;
+        return error.SettingsNotJson;
+    };
+    parsed.deinit();
+}
+
+const Target = struct { name: []const u8, run: *const fn (Allocator, []const u8) anyerror!void };
+
+const targets = [_]Target{
+    .{ .name = "args.parse", .run = targetArgs },
+    .{ .name = "transcript.parse", .run = targetTranscript },
+    .{ .name = "daemon.parseUserMessageContent", .run = targetDaemonFrame },
+    .{ .name = "terminal.DecDecoder.feed", .run = targetDec },
+    .{ .name = "driver.buildChildEnvFromMap", .run = targetEnv },
+    .{ .name = "shell quoting and stripCsi", .run = targetQuote },
+    .{ .name = "hook.buildSettingsJson", .run = targetSettings },
+};
+
+/// Harness directories this process left under the temporary root.
+fn harnessLeftovers() !usize {
+    var prefix_buf: [64]u8 = undefined;
+    const prefix = try std.fmt.bufPrint(&prefix_buf, "claude-p-{d}-", .{std.c.getpid()});
+    const tmpdir = std.posix.getenv("TMPDIR") orelse "";
+    var dir = try std.fs.cwd().openDir(if (tmpdir.len == 0) "/tmp" else tmpdir, .{ .iterate = true });
+    defer dir.close();
+    var count: usize = 0;
+    var entries = dir.iterate();
+    while (try entries.next()) |entry| {
+        if (std.mem.startsWith(u8, entry.name, prefix)) count += 1;
+    }
+    return count;
+}
+
+fn createHarness(a: Allocator, hooks: []const claude_p.hook.ExtraHook, input: []const u8) !claude_p.hook.HookHarness {
+    const opts: claude_p.hook.CreateOptions = .{ .extra_hooks = hooks, .extra_settings_json = input };
+    if (claude_p.hook.createWithOptions(a, opts)) |harness| {
+        return harness;
+    } else |err| {
+        if (err != error.InvalidExtraSettings) return err;
+    }
+    // Rejected settings create nothing. Fall back so the files do get made.
+    return claude_p.hook.createWithOptions(a, .{ .extra_hooks = hooks });
+}
+
+/// A failed or finished harness leaves no FIFO, script or directory behind.
+/// Runs single-threaded only: it inspects the shared temporary root.
+fn targetHarness(a: Allocator, input: []const u8) anyerror!void {
+    const hooks = [_]claude_p.hook.ExtraHook{.{ .event = "Stop", .command = "true" }};
+    var harness = createHarness(a, &hooks, input) catch |err| {
+        if (try harnessLeftovers() != 0) return error.HarnessLeftOnDisk;
+        return oomOnly(err);
+    };
+    harness.deinit();
+    if (try harnessLeftovers() != 0) return error.HarnessLeftOnDisk;
+}
+
+const oom_targets = targets ++ [_]Target{.{ .name = "hook.createWithOptions", .run = targetHarness }};
+
+/// The chunker must never emit `ESC [ 2 0 1 ~`, checked with an independent recognizer.
+fn checkPaste(input: []const u8) !void {
+    var chunker: claude_p.driver.PasteChunker = .{ .text = input };
+    var chunk: [claude_p.driver.paste_chunk_bytes]u8 = undefined;
+    var matched: usize = 0;
+    var kept: usize = 0;
+    while (chunker.next(&chunk)) |bytes| {
+        if (bytes.len == 0 or bytes.len > chunk.len) return error.PasteChunkSize;
+        for (bytes) |b| {
+            matched = if (b == paste_end[matched]) matched + 1 else if (b == paste_end[0]) 1 else 0;
+            if (matched == paste_end.len) return error.PasteMarkerEmitted;
+        }
+        kept += bytes.len;
+    }
+    if (kept > input.len) return error.PasteGrew;
+    if (std.mem.indexOfScalar(u8, input, 0x1b) == null and kept != input.len) return error.PasteDroppedByte;
+}
+
+/// Only a line that starts with the expected nonce may parse.
+fn checkHook(input: []const u8) !void {
+    const nonce = "0123456789abcdef";
+    const line = claude_p.hook.parseLineWithNonce(input, nonce) orelse return;
+    if (!std.mem.startsWith(u8, input, nonce ++ "\t")) return error.HookNonceBypass;
+    if (line.payload.len > input.len) return error.HookPayloadBounds;
+}
+
+const Stats = struct { inputs: u64 = 0, runs: u64 = 0, injected: u64 = 0 };
+
+/// Fail each allocation of `target` in turn until a run completes without one.
+fn sweep(backing: Allocator, target: Target, input: []const u8, stats: *Stats) !void {
+    var fail_index: usize = 0;
+    while (true) : (fail_index += 1) {
+        var failing = FailingAllocator.init(backing, .{ .fail_index = fail_index });
+        const result = target.run(failing.allocator(), input);
+        stats.runs += 1;
+        if (failing.allocations != failing.deallocations) return error.LeakUnderOom;
+        if (!failing.has_induced_failure) return result;
+        if (result) |_| {
+            return error.SwallowedOutOfMemory;
+        } else |err| {
+            if (err != error.OutOfMemory) return err;
+        }
+        stats.injected += 1;
+    }
+}
+
+fn runOomSweep(a: Allocator, rand: std.Random, inputs: usize, stats: *Stats) !void {
+    var input: Input = .{};
+    for (0..inputs) |i| {
+        if (i < seeds.len) input.set(seeds[i]) else input.mutate(rand, seeds[rand.uintLessThan(usize, seeds.len)]);
+        for (oom_targets) |target| sweep(a, target, input.slice(), stats) catch |err| {
+            std.debug.print("oom sweep: {s}: {s} on {x}\n", .{ target.name, @errorName(err), input.slice() });
+            return err;
+        };
+        stats.inputs += 1;
+    }
+}
+
+/// Allocator that fails exactly one allocation, so callers can retry.
+const FailOnce = struct {
+    backing: Allocator,
+    fail_at: usize,
+    index: usize = 0,
+    failed: bool = false,
+
+    fn allocator(self: *FailOnce) Allocator {
+        return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ret_addr: usize) ?[*]u8 {
+        const self: *FailOnce = @ptrCast(@alignCast(ctx));
+        defer self.index += 1;
+        if (self.index == self.fail_at) {
+            self.failed = true;
+            return null;
+        }
+        return self.backing.rawAlloc(len, alignment, ret_addr);
+    }
+
+    fn resize(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) bool {
+        const self: *FailOnce = @ptrCast(@alignCast(ctx));
+        return self.backing.rawResize(memory, alignment, new_len, ret_addr);
+    }
+
+    fn remap(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) ?[*]u8 {
+        const self: *FailOnce = @ptrCast(@alignCast(ctx));
+        return self.backing.rawRemap(memory, alignment, new_len, ret_addr);
+    }
+
+    fn free(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ret_addr: usize) void {
+        const self: *FailOnce = @ptrCast(@alignCast(ctx));
+        self.backing.rawFree(memory, alignment, ret_addr);
+    }
+};
+
+/// Tail `path` to EOF, retrying each step after `error.OutOfMemory`.
+fn tailerOutput(a: Allocator, out_allocator: Allocator, path: []const u8, cap: usize, retries: *u64) ![]u8 {
+    var out: std.Io.Writer.Allocating = .init(out_allocator);
+    defer out.deinit();
+    var tailer = try claude_p.stream.Tailer.open(a, path);
+    defer tailer.deinit();
+    tailer.max_partial_bytes = cap;
+    while (true) {
+        _ = tailer.pump(&out.writer) catch |err| {
+            if (err != error.OutOfMemory) return err;
+            retries.* += 1;
+            continue;
+        };
+        break;
+    }
+    while (true) {
+        tailer.flushPartial(&out.writer) catch |err| {
+            if (err != error.OutOfMemory) return err;
+            retries.* += 1;
+            continue;
+        };
+        break;
+    }
+    return out.toOwnedSlice();
+}
+
+fn tailerCase(a: Allocator, path: []const u8, cap: usize, stats: *Stats) !void {
+    var clean_retries: u64 = 0;
+    const want = try tailerOutput(a, a, path, cap, &clean_retries);
+    defer a.free(want);
+    var fail_at: usize = 0;
+    while (true) : (fail_at += 1) {
+        var once: FailOnce = .{ .backing = a, .fail_at = fail_at };
+        const got = try tailerOutput(once.allocator(), a, path, cap, &stats.injected);
+        defer a.free(got);
+        stats.runs += 1;
+        if (!std.mem.eql(u8, want, got)) return error.TailerLostOrDuplicatedLine;
+        if (!once.failed) return;
+    }
+}
+
+fn runTailerResilience(a: Allocator, rand: std.Random, inputs: usize, stats: *Stats) !void {
+    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const dir = std.mem.trimRight(u8, std.posix.getenv("TMPDIR") orelse "/tmp", "/");
+    const path = try std.fmt.bufPrint(&path_buf, "{s}/claude-p-havoc-{d}.jsonl", .{ dir, std.c.getpid() });
+    defer std.fs.deleteFileAbsolute(path) catch |err| std.debug.print("cleanup {s}: {s}\n", .{ path, @errorName(err) });
+    var input: Input = .{};
+    for (0..inputs) |i| {
+        if (i == 0) input.set(seeds[0]) else input.mutate(rand, seeds[0]);
+        {
+            const file = try std.fs.createFileAbsolute(path, .{ .truncate = true });
+            defer file.close();
+            // Repeat the document so some cases span several 4096-byte reads.
+            for (0..1 + (i % 4) * 4) |_| try file.writeAll(input.slice());
+        }
+        for ([_]usize{ claude_p.stream.default_max_partial_bytes, 48 }) |cap| {
+            tailerCase(a, path, cap, stats) catch |err| {
+                std.debug.print("tailer: {s} with cap {d} on {x}\n", .{ @errorName(err), cap, input.slice() });
+                return err;
+            };
+        }
+        stats.inputs += 1;
+    }
+}
+
+const Shared = struct {
+    failed: std.atomic.Value(bool) = .init(false),
+    executions: std.atomic.Value(u64) = .init(0),
+};
+
+fn havocLoop(shared: *Shared, seed: u64, iterations: usize) !void {
+    var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
+    defer if (gpa.deinit() != .ok) shared.failed.store(true, .seq_cst);
+    const a = gpa.allocator();
+    var prng = std.Random.DefaultPrng.init(seed);
+    const rand = prng.random();
+    var input: Input = .{};
+    for (0..iterations) |_| {
+        input.mutate(rand, seeds[rand.uintLessThan(usize, seeds.len)]);
+        const bytes = input.slice();
+        for (targets) |target| target.run(a, bytes) catch |err| {
+            std.debug.print("havoc: {s} failed with {s} on {x}\n", .{ target.name, @errorName(err), bytes });
+            return err;
+        };
+        checkPaste(bytes) catch |err| {
+            std.debug.print("havoc: paste failed with {s} on {x}\n", .{ @errorName(err), bytes });
+            return err;
+        };
+        try checkHook(bytes);
+        _ = shared.executions.fetchAdd(targets.len + 2, .monotonic);
+    }
+}
+
+fn havocWorker(shared: *Shared, seed: u64, iterations: usize) void {
+    havocLoop(shared, seed, iterations) catch |err| {
+        std.debug.print("havoc worker {d}: {s}\n", .{ seed, @errorName(err) });
+        shared.failed.store(true, .seq_cst);
+    };
+}
+
+fn runHavoc(shared: *Shared, comptime thread_count: usize, iterations: usize) !void {
+    var threads: [thread_count]std.Thread = undefined;
+    var started: usize = 0;
+    defer for (threads[0..started]) |thread| thread.join();
+    for (&threads, 0..) |*thread, i| {
+        thread.* = try std.Thread.spawn(.{}, havocWorker, .{ shared, 0x4861766f63000000 + i, iterations });
+        started += 1;
+    }
+}
+
+const havoc_threads = 4;
+
+pub fn main() !void {
+    var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
+    defer std.debug.assert(gpa.deinit() == .ok);
+    const a = gpa.allocator();
+
+    var smoke = false;
+    var arg_it = try std.process.argsWithAllocator(a);
+    defer arg_it.deinit();
+    _ = arg_it.next();
+    while (arg_it.next()) |arg| {
+        if (std.mem.eql(u8, arg, "--smoke")) smoke = true;
+    }
+    const oom_inputs: usize = if (smoke) 32 else 256;
+    const tailer_inputs: usize = if (smoke) 4 else 32;
+    const havoc_iterations: usize = if (smoke) 1000 else 20000;
+
+    var prng = std.Random.DefaultPrng.init(0xc1a0de9f02200002);
+    const rand = prng.random();
+    var oom: Stats = .{};
+    try runOomSweep(a, rand, oom_inputs, &oom);
+    var tailer: Stats = .{};
+    try runTailerResilience(a, rand, tailer_inputs, &tailer);
+    var shared: Shared = .{};
+    try runHavoc(&shared, havoc_threads, havoc_iterations);
+    if (shared.failed.load(.seq_cst)) return error.HavocFailed;
+
+    var buf: [1024]u8 = undefined;
+    var stdout_w = std.fs.File.stdout().writer(&buf);
+    const out = &stdout_w.interface;
+    try out.print(
+        "claude-p havoc: PASS\n" ++
+            "  oom sweep: {d} inputs x {d} targets, {d} runs, {d} injected allocation failures, 0 leaks\n",
+        .{ oom.inputs, oom_targets.len, oom.runs, oom.injected },
+    );
+    try out.print(
+        "  tailer resilience: {d} transcripts x 2 caps, {d} runs, {d} retried failures, 0 divergences\n",
+        .{ tailer.inputs, tailer.runs, tailer.injected },
+    );
+    try out.print(
+        "  havoc: {d} threads x {d} mutated inputs, {d} executions, 0 crashes, 0 leaks\n",
+        .{ havoc_threads, havoc_iterations, shared.executions.load(.seq_cst) },
+    );
+    try out.flush();
+}

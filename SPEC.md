@@ -618,6 +618,24 @@ Submodules re-exported: `args`, `transcript`, `emit`, `hook`, `terminal`,
   builds one instrumented binary, fuzzes every target in parallel, reports
   executions and PC coverage, keeps the corpus in `~/.cache/claude-p-fuzz`, and
   exits 1 on any crash, failed check, leak, or error log. CI runs a short pass.
+- **Allocation-failure and havoc fuzzing:** `zig build fuzz-havoc`
+  (`tests/havoc.zig`) fails each allocation site of every allocating parser
+  and builder and of `hook.createWithOptions` in turn. Each run must return
+  `error.OutOfMemory`, free everything, and leave no harness file on disk. It
+  retries `stream.Tailer` after a single failure at each site and requires
+  byte-identical output, then runs four threads of havoc-mutated inputs with
+  differential checks. `-- --smoke` runs a short pass.
+- **Formal verification:** `python3 verify/check_lean.py` builds
+  `formal/ClaudePFormal.lean` and the Lean 4.35.0 suite in `verify/lean/`
+  (flag tables, child environment, paste framing, prompt queue, daemon turn
+  state machine, transcript accounting) with warnings as errors and audits
+  every theorem's axioms. `python3 verify/differential.py` compares the
+  executable Lean models with the Zig code. `python3 verify/smt/run_smt_suite.py`
+  proves bit-precise overflow and bounds claims with Z3 and fails when a
+  modeled Zig span no longer matches `verify/smt/model_pins.json`.
+- **Resource audit:** `MEMORY.md` records ownership for every file under
+  `src/`. `python3 scripts/check-memory-audit.py` fails on any unreviewed
+  source change.
 - **Integration tests:** `CLAUDE_P_E2E=1 zig build test-integration --summary all`
   runs `tests/integration.zig` against the real `claude` binary. No mocks.
 - **JS supply-chain tests:** `node --test .smithers/tests/install-checksum.test.mjs tests/prop/js_supplychain_prop.mjs`

@@ -2,7 +2,7 @@
   "version": 1,
   "repository": "smithersai/claude-p",
   "currentVersion": "0.1.3",
-  "commitCount": 66,
+  "commitCount": 76,
   "releaseCount": 6,
   "releases": [
     {
@@ -171,6 +171,66 @@
   ],
   "recentCommits": [
     {
+      "sha": "9cbf093c",
+      "date": "2026-12-05",
+      "tags": [],
+      "title": "docs: document Smithers/zmux stack fit and sync formal/bench/fuzz docs"
+    },
+    {
+      "sha": "0080bb4c",
+      "date": "2026-12-05",
+      "tags": [],
+      "title": "chore(quality): add Lean 4 formal proofs, zig build bench/fuzz, and docs"
+    },
+    {
+      "sha": "c42e4bb3",
+      "date": "2026-12-05",
+      "tags": [],
+      "title": "chore(factory): add Smithers Cloud gardening and deps-rebuild workflows"
+    },
+    {
+      "sha": "91312aa6",
+      "date": "2026-12-05",
+      "tags": [],
+      "title": "fix(driver,wiki): unify validateOptions flag rejection, tighten TigerStyle invariants, and sync wiki snapshot"
+    },
+    {
+      "sha": "29320e18",
+      "date": "2026-11-30",
+      "tags": [],
+      "title": "docs,test(cli): document provider env inheritance and test --model forwarding (#9)"
+    },
+    {
+      "sha": "c747f7b0",
+      "date": "2026-11-27",
+      "tags": [],
+      "title": "fix(fuzz,wiki): upgrade all remaining <4B fuzz corpus seeds for Zig 0.15.2 stability and sync wiki snapshot"
+    },
+    {
+      "sha": "c1b3af15",
+      "date": "2026-11-27",
+      "tags": [],
+      "title": "fix(fuzz): ensure >=4B corpus seeds for Zig 0.15.2 fuzzer and print full crash context in fuzz-linux.sh"
+    },
+    {
+      "sha": "685d94a1",
+      "date": "2026-11-27",
+      "tags": [],
+      "title": "fix(fuzz): remove empty corpus seeds and guard empty inputs across new Zig 0.15.2 fuzz targets"
+    },
+    {
+      "sha": "b5f45a9c",
+      "date": "2026-11-27",
+      "tags": [],
+      "title": "fix(docs): preserve Expressive Code line breaks when rendering Mermaid SVG diagrams"
+    },
+    {
+      "sha": "4b4d20ed",
+      "date": "2026-11-27",
+      "tags": [],
+      "title": "style(ui,docs,audit): render Mermaid SVG diagrams, prevent commit/hero clipping, and hide empty filtered audit categories"
+    },
+    {
       "sha": "c141c40f",
       "date": "2026-11-27",
       "tags": [],
@@ -261,67 +321,7 @@
       "date": "2026-11-23",
       "tags": [],
       "title": "fix(review): remediate full-codebase review Rounds 1-3 (Astra + Fable + Neon) (#12)"
-    },
-    {
-      "sha": "0905c0fc",
-      "date": "2026-11-22",
-      "tags": [],
-      "title": "fix: deduplicate transcript turns and validate JSONL output"
-    },
-    {
-      "sha": "03301481",
-      "date": "2026-11-22",
-      "tags": [],
-      "title": "docs(readme): link to live GitHub Pages docs near top and in Zig API section"
-    },
-    {
-      "sha": "7574c860",
-      "date": "2026-11-22",
-      "tags": [],
-      "title": "docs: rewrite README/SPEC/CLAUDE.md, add Starlight docs site, and deploy to GitHub Pages"
-    },
-    {
-      "sha": "651d3830",
-      "date": "2026-11-22",
-      "tags": [],
-      "title": "test(prop): add comprehensive property & fuzz test suites (8 Astra/Fable suites) and fix 14 bugs found"
-    },
-    {
-      "sha": "545e0b11",
-      "date": "2026-11-22",
-      "tags": [],
-      "title": "feat(factory): add local-first Smithers factory and incremental CI for smithers.sh/smithersai/claude-p"
-    },
-    {
-      "sha": "06eb729f",
-      "date": "2026-11-22",
-      "tags": [],
-      "title": "feat(v0.1.3): Claude Code 2.1 compatibility, prompt delivery & daemon hardening, CLI parity, CI/SHA256 release pipeline"
-    },
-    {
-      "sha": "d34370fe",
-      "date": "2026-06-17",
-      "tags": [],
-      "title": "Merge pull request #4 from madogao/main"
-    },
-    {
-      "sha": "1b5cee72",
-      "date": "2026-06-14",
-      "tags": [],
-      "title": "Merge branch 'smithersai:main' into main"
-    },
-    {
-      "sha": "4a6ecc95",
-      "date": "2026-06-12",
-      "tags": [],
-      "title": "Merge pull request #1 from madogao/fix/bypass-permissions-dialog"
-    },
-    {
-      "sha": "c37f3844",
-      "date": "2026-06-06",
-      "tags": [],
-      "title": "feat(daemon): gate PTY byte-rate trace behind CLAUDE_P_PTY_TRACE"
     }
   ],
-  "digest": "9a18bd6ebea28214eb1fdb0ef5b70e6def5682e35f846a5b365e2baadd11c801"
+  "digest": "c6de480f340de552090cbf4faa797b8684fc900a3d4a90cbd6650b197cef0f4f"
 }

@@ -161,6 +161,11 @@ const payload = {
 const digest = crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex");
 const fullHistory = { ...payload, digest };
 
+// Commit subjects and tags are literal text inside Markdown and MDX tables.
+function tableText(value) {
+  return value.replace(/[&<>{}|`\\[\]*_~]/g, (ch) => `&#${ch.codePointAt(0)};`);
+}
+
 function renderChronicle(data) {
   const epochBlocks = data.epochs
     .map((ep) => {
@@ -186,7 +191,7 @@ ${pts}`;
   const ledgerRows = data.recentCommits
     .map(
       (c) =>
-        `| [\`${c.sha}\`](https://github.com/smithersai/claude-p/commit/${c.sha}) | \`${c.date}\` | ${c.tags.join(", ") || "-"} | ${c.title.replace(/\|/g, "\\|")} |`,
+        `| [\`${c.sha}\`](https://github.com/smithersai/claude-p/commit/${c.sha}) | \`${c.date}\` | ${tableText(c.tags.join(", ")) || "-"} | ${tableText(c.title)} |`,
     )
     .join("\n");
 

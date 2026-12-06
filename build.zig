@@ -150,6 +150,40 @@ pub fn build(b: *std.Build) void {
     fuzz_step.dependOn(&run_fuzz.step);
 
     // ------------------------------------------------------------------
+    // OOM-injection and multi-threaded havoc fuzzer (`zig build fuzz-havoc`)
+    // ------------------------------------------------------------------
+    const havoc_exe = b.addExecutable(.{
+        .name = "claude-p-havoc",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/havoc.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{.{ .name = "claude_p", .module = claude_p }},
+        }),
+    });
+    const run_havoc = b.addRunArtifact(havoc_exe);
+    if (b.args) |args| run_havoc.addArgs(args);
+    const havoc_step = b.step("fuzz-havoc", "Run allocation-failure injection and multi-threaded havoc fuzzing (pass -- --smoke)");
+    havoc_step.dependOn(&run_havoc.step);
+
+    // ------------------------------------------------------------------
+    // Zig side of the Lean differential oracle (`zig build oracle -p <dir>`)
+    // ------------------------------------------------------------------
+    const oracle_exe = b.addExecutable(.{
+        .name = "claude-p-oracle",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("verify/oracle.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{.{ .name = "claude_p", .module = claude_p }},
+        }),
+    });
+    const oracle_step = b.step("oracle", "Install the production oracle used by verify/differential.py");
+    oracle_step.dependOn(&b.addInstallArtifact(oracle_exe, .{}).step);
+
+    // ------------------------------------------------------------------
     // Microbenchmark suite (`zig build bench`)
     // ------------------------------------------------------------------
     const bench_exe = b.addExecutable(.{
