@@ -112,7 +112,7 @@
       "inputs": {
         ".smithers/WORKSPACE.ts": "8871f00efe67180a608bac58307301daeb41ef8d433f6ae05b99884b0677ad61",
         ".smithers/PACKAGE.ts": "0fa9f933b74bd051ca49564e344de56823e0de94c0fa92843eea6608d5eb727f",
-        ".smithers/FACTORY.ts": "feedd03c0c19d31c07abc6991d2fc90548a53682ca872ccbaaa9b5312aa066a2",
+        ".smithers/FACTORY.ts": "3ccb8d4c1a8011317d43df52b6acbe89a9378b36d80243544634d02af41bfe8b",
         ".smithers/trust-policy.json": "3c1b69e81eca95bccaed51be6f0fd69fa713ff39907772ba8fcfa52c8f3180e9"
       }
     },
@@ -123,11 +123,11 @@
       "document": ".smithers/wiki/pages/contributing-and-triage.md",
       "sha256": "94fbf0b87e36ec5776c4163a95fb9d74af86cad2b49bf84f0649655959e52d30",
       "inputs": {
-        ".smithers/FACTORY.ts": "feedd03c0c19d31c07abc6991d2fc90548a53682ca872ccbaaa9b5312aa066a2",
+        ".smithers/FACTORY.ts": "3ccb8d4c1a8011317d43df52b6acbe89a9378b36d80243544634d02af41bfe8b",
         ".smithers/trust-policy.json": "3c1b69e81eca95bccaed51be6f0fd69fa713ff39907772ba8fcfa52c8f3180e9",
         ".smithers/instructions/agent.md": "3350788c81c5a6f213f4e8ebb059f675adb8581464c2395a0914731a2dd48ef9"
       }
     }
   ],
-  "digest": "b88a8b0c271ae8828fb3ce7df494082f61aa3b7e6f5e204daf467618613f709a"
+  "digest": "f106d8385e568dc1e617e248adf018abb908872c2d9b252ee98f91a09dcf9212"
 }

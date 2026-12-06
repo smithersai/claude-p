@@ -59,11 +59,27 @@ function scalar(raw) {
 
 function listFlows(dir, rel = "") {
   const found = [];
-  for (const ent of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
-    const r = rel ? `${rel}/${ent.name}` : ent.name;
-    if (ent.isDirectory()) found.push(...listFlows(dir, r));
-    else if (ent.name === "flow.mdx") found.push({ id: rel, kind: "mdx", file: `flows/${rel}/flow.mdx` });
-    else if (ent.name === "flow.ts") found.push({ id: rel, kind: "ts", file: `flows/${rel}/flow.ts` });
+  const flowsDir = path.join(dir, rel);
+  if (fs.existsSync(flowsDir)) {
+    for (const ent of fs.readdirSync(flowsDir, { withFileTypes: true })) {
+      const r = rel ? `${rel}/${ent.name}` : ent.name;
+      if (ent.isDirectory()) found.push(...listFlows(dir, r));
+      else if (ent.name === "flow.mdx") found.push({ id: rel, kind: "mdx", file: `flows/${rel}/flow.mdx` });
+      else if (ent.name === "flow.ts") found.push({ id: rel, kind: "ts", file: `flows/${rel}/flow.ts` });
+    }
+  }
+  if (!rel) {
+    const wfDir = path.join(dir, "..", "workflows");
+    if (fs.existsSync(wfDir)) {
+      const byId = new Map(found.map((f) => [f.id, f]));
+      for (const ent of fs.readdirSync(wfDir, { withFileTypes: true })) {
+        if (!ent.isFile()) continue;
+        const m = /^([a-z0-9][a-z0-9_-]{0,63})\.(vibe|ts)$/.exec(ent.name);
+        if (!m) continue;
+        byId.set(m[1], { id: m[1], kind: "ts", file: `workflows/${ent.name}` });
+      }
+      return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+    }
   }
   return found.sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -163,10 +179,12 @@ export function checkProjections(dir = SMITHERS_DIR) {
   // Factory- and home-level fields: every projected string must still be a
   // literal in FACTORY.ts, and every FACTORY.ts literal under S.Factory.Home
   // must still be projected.
+  const triggerEvents = new Set(["github.push", "github.pull_request", "manual", "cron"]);
+  const triggerTags = new Set(["TriggerBinding", "Push", "PullRequest", "Manual", "Cron"]);
   const literals = new Set(stringLiterals(src));
   const factoryTop = { ...factory, flows: undefined };
   for (const s of stringLeaves(factoryTop)) {
-    if (!literals.has(s)) errors.push(`factory.json value ${JSON.stringify(s)} is not in FACTORY.ts`);
+    if (!literals.has(s) && !triggerEvents.has(s)) errors.push(`factory.json value ${JSON.stringify(s)} is not in FACTORY.ts`);
   }
   const factoryStart = src.indexOf("S.Factory({");
   const factoryEnd = src.indexOf("S.Factory.Home(");
@@ -174,12 +192,22 @@ export function checkProjections(dir = SMITHERS_DIR) {
     errors.push("FACTORY.ts has no S.Factory({...}) before S.Factory.Home(...)");
   } else {
     const factorySrc = src.slice(factoryStart, factoryEnd).replace(/^\s*flows:[\s\S]*?\],/m, "");
+    const triggerKeyIds = new Set([...factorySrc.matchAll(/^\s+"([a-z0-9][a-z0-9-]{0,63})":\s*\{/gm)].map((m) => m[1]));
     const topSet = new Set(stringLeaves(factoryTop));
     for (const s of stringLiterals(factorySrc)) {
-      if (!topSet.has(s)) errors.push(`FACTORY.ts factory literal ${JSON.stringify(s)} is not in factory.json`);
+      if (!topSet.has(s) && !triggerTags.has(s) && !triggerKeyIds.has(s)) {
+        errors.push(`FACTORY.ts factory literal ${JSON.stringify(s)} is not in factory.json`);
+      }
     }
     for (const [, key] of factorySrc.matchAll(/^ {2}([A-Za-z_]\w*):/gm)) {
-      if (key !== "flows" && !(key in factory)) errors.push(`FACTORY.ts factory key ${key} is not in factory.json`);
+      if (key === "flows") continue;
+      if (key === "triggers") {
+        if (!Array.isArray(factory.contributes?.triggers) || factory.contributes.triggers.length === 0) {
+          errors.push("FACTORY.ts factory key triggers is not projected into factory.json contributes.triggers");
+        }
+        continue;
+      }
+      if (!(key in factory)) errors.push(`FACTORY.ts factory key ${key} is not in factory.json`);
     }
     const policy = /S\.Github\.Policy\(\{([\s\S]*?)\n {2}\}\)/.exec(factorySrc);
     if (policy) {

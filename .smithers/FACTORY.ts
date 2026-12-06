@@ -74,6 +74,18 @@ export const sandboxAuth = S.Flow({
   summary: "Mint short-lived attenuated one-time auth and Cloud MCP bootstrap config for sandboxes and agents."
 })
 
+export const gardening = S.Flow({
+  flow: "gardening",
+  featured: true,
+  summary: "Daily claude-p gardening: verify prompt, version hygiene, factory/wiki/history/trust/JS tests, Zig suites, and Uphill."
+})
+
+export const depsRebuild = S.Flow({
+  flow: "deps-rebuild",
+  featured: false,
+  summary: "Check claude-p zmux pin and version hygiene, verify wiki/history/factory integrity, run Zig tests, and check Uphill."
+})
+
 export const factory = S.Factory({
   summary: "claude-p: Zig/JS CI on Smithers Cloud, Lighthouse audit backpressure, wiki, mythical history, and MCP flows.",
   flows: [
@@ -83,12 +95,52 @@ export const factory = S.Factory({
     prTriage,
     compatProbe,
     uphill,
+    gardening,
+    depsRebuild,
     wiki,
     mythicalHistory,
     docsDeploy,
     release,
     sandboxAuth
   ],
+  triggers: {
+    "gardening-cron": {
+      _tag: "TriggerBinding",
+      flow: "gardening",
+      on: {
+        _tag: "Cron",
+        cron: "35 8 * * *",
+        timezone: "America/Los_Angeles",
+        overlap: "skip",
+        catchUp: "none"
+      },
+      title: "Daily repository gardening"
+    },
+    "gardening-manual": {
+      _tag: "TriggerBinding",
+      flow: "gardening",
+      on: { _tag: "Manual" },
+      title: "Run daily repository gardening"
+    },
+    "deps-rebuild-cron": {
+      _tag: "TriggerBinding",
+      flow: "deps-rebuild",
+      on: {
+        _tag: "Cron",
+        cron: "20 4 * * *",
+        timezone: "America/Los_Angeles",
+        overlap: "skip",
+        catchUp: "none"
+      },
+      title: "Daily zmux pin, hygiene, Zig test, and Uphill check"
+    },
+    "deps-rebuild-manual": {
+      _tag: "TriggerBinding",
+      flow: "deps-rebuild",
+      on: { _tag: "Manual" },
+      title: "Run zmux pin, hygiene, Zig test, and Uphill check"
+    }
+  },
   on: {
     "issue.labeled:todo": {
       flow: "issue/poc",

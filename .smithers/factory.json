@@ -1,4 +1,5 @@
 {
+  "apiVersion": 1,
   "summary": "claude-p: Zig/JS CI on Smithers Cloud, Lighthouse audit backpressure, wiki, mythical history, and MCP flows.",
   "flows": [
     {
@@ -211,6 +212,98 @@
       "flows": []
     },
     {
+      "id": "gardening",
+      "description": "Daily claude-p gardening: verify prompt, version hygiene, factory/wiki/history/trust/JS tests, Zig suites, and Uphill.",
+      "summary": "Daily claude-p gardening: verify prompt, version hygiene, factory/wiki/history/trust/JS tests, Zig suites, and Uphill.",
+      "featured": true,
+      "kind": "ts",
+      "path": ".smithers/workflows/gardening.ts",
+      "capabilities": [
+        "sandbox:job"
+      ],
+      "model": null,
+      "modelInvocable": true,
+      "inputSchema": {
+        "dialect": "draft-2020-12",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "run": {
+              "type": "string"
+            },
+            "repo": {
+              "type": "string"
+            },
+            "sha": {
+              "type": "string"
+            },
+            "ref": {
+              "type": "string"
+            },
+            "event": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "run",
+            "repo",
+            "sha",
+            "ref",
+            "event"
+          ],
+          "additionalProperties": true
+        },
+        "definitions": {}
+      },
+      "flows": []
+    },
+    {
+      "id": "deps-rebuild",
+      "description": "Check claude-p zmux pin and version hygiene, verify wiki/history/factory integrity, run Zig tests, and check Uphill.",
+      "summary": "Check claude-p zmux pin and version hygiene, verify wiki/history/factory integrity, run Zig tests, and check Uphill.",
+      "featured": false,
+      "kind": "ts",
+      "path": ".smithers/workflows/deps-rebuild.ts",
+      "capabilities": [
+        "sandbox:job"
+      ],
+      "model": null,
+      "modelInvocable": true,
+      "inputSchema": {
+        "dialect": "draft-2020-12",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "run": {
+              "type": "string"
+            },
+            "repo": {
+              "type": "string"
+            },
+            "sha": {
+              "type": "string"
+            },
+            "ref": {
+              "type": "string"
+            },
+            "event": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "run",
+            "repo",
+            "sha",
+            "ref",
+            "event"
+          ],
+          "additionalProperties": true
+        },
+        "definitions": {}
+      },
+      "flows": []
+    },
+    {
       "id": "wiki",
       "description": "Verify Engineering Wiki citations, source freshness digests, and wikilinks, then sync Obsidian-compatible pages into Starlight docs and llms.txt.",
       "summary": "Verify Engineering Wiki citations and source digests, then sync pages into Starlight docs and llms.txt.",
@@ -371,6 +464,38 @@
     ],
     "maintainers": [
       "roninjin10"
+    ]
+  },
+  "contributes": {
+    "triggers": [
+      {
+        "on": "cron",
+        "flow": "gardening",
+        "title": "Daily repository gardening",
+        "cron": "35 8 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none"
+      },
+      {
+        "on": "manual",
+        "flow": "gardening",
+        "title": "Run daily repository gardening"
+      },
+      {
+        "on": "cron",
+        "flow": "deps-rebuild",
+        "title": "Daily zmux pin, hygiene, Zig test, and Uphill check",
+        "cron": "20 4 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none"
+      },
+      {
+        "on": "manual",
+        "flow": "deps-rebuild",
+        "title": "Run zmux pin, hygiene, Zig test, and Uphill check"
+      }
     ]
   }
 }
