@@ -62,6 +62,49 @@ Behind an HTTP(S) proxy, set `NODE_USE_ENV_PROXY=1` (Node `>= 22.21` or `>= 24`)
 
 ---
 
+## AI Agent Skill & Local MCP Server
+
+Use `claude-p` directly from Claude Code, Codex CLI, Cursor, or Antigravity as an **Agent Skill** (`SKILL.md`) or a zero-dependency **local stdio MCP server** (`claude-p-mcp`).
+
+### Install the Agent Skill
+
+```bash
+npx skills add smithersai/claude-p
+# Hosted raw skill: https://smithersai.github.io/claude-p/SKILL.md
+```
+
+The repo ships identical copies at [`SKILL.md`](./SKILL.md), [`skills/claude-p/SKILL.md`](./skills/claude-p/SKILL.md), and [`docs/public/SKILL.md`](./docs/public/SKILL.md).
+
+### Connect `claude-p-mcp` (Local Stdio MCP)
+
+`claude-p-mcp` exposes 7 tools (`claude_p_run`, `claude_p_daemon_start`, `claude_p_daemon_send`, `claude_p_daemon_interrupt`, `claude_p_daemon_list`, `claude_p_daemon_stop`, `claude_p_help`), 2 resources (`claude-p://skill`, `claude-p://spec`), and 2 prompts (`claude_p_one_shot_review`, `claude_p_daemon_workflow`). Set `CLAUDE_P_BIN` to override the target binary path.
+
+- **Claude Code:**
+  ```bash
+  claude mcp add claude-p -- npx -y -p claude-p claude-p-mcp
+  ```
+- **Codex CLI (`~/.codex/config.toml`):**
+  ```toml
+  [mcp_servers.claude-p]
+  command = "npx"
+  args = ["-y", "-p", "claude-p", "claude-p-mcp"]
+  ```
+- **Cursor (`.cursor/mcp.json`) / Antigravity (`mcp_config.json`):**
+  ```json
+  {
+    "mcpServers": {
+      "claude-p": {
+        "command": "npx",
+        "args": ["-y", "-p", "claude-p", "claude-p-mcp"]
+      }
+    }
+  }
+  ```
+
+See the [AI Agents, Skill & MCP Server guide](https://smithersai.github.io/claude-p/guides/ai-agents/) for full details and `npm run test:mcp` to run the MCP test suite.
+
+---
+
 ## How `claude-p` fits in the Smithers stack
 
 `claude-p` works both as a standalone CLI/Zig library and as the headless Claude Code runner inside the [Smithers ecosystem](https://smithers.sh):

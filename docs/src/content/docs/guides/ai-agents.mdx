@@ -1,0 +1,95 @@
+---
+title: AI Agents, Skill & MCP Server
+description: Install the claude-p Agent Skill or connect claude-p-mcp as a local stdio MCP server in Claude Code, Codex CLI, Cursor, and Antigravity.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+`claude-p` ships as both an **Agent Skill** (`SKILL.md`) and a zero-dependency **local stdio MCP server** (`claude-p-mcp`) so coding agents can invoke headless one-shot Claude Code runs or drive persistent multi-turn NDJSON daemon sessions without mutating `~/.claude/`.
+
+## Install the Agent Skill
+
+<Tabs>
+  <TabItem label="Skills CLI">
+    ```bash
+    npx skills add smithersai/claude-p
+    ```
+  </TabItem>
+  <TabItem label="Raw /SKILL.md URL">
+    ```bash
+    curl -fsSL https://smithersai.github.io/claude-p/SKILL.md
+    ```
+  </TabItem>
+</Tabs>
+
+The published docs site serves [`/SKILL.md`](/claude-p/SKILL.md) alongside [`/llms.txt`](/claude-p/llms.txt), matching `SKILL.md` and `skills/claude-p/SKILL.md` in the repository and npm package.
+
+## Connect `claude-p-mcp` (Local Stdio MCP)
+
+`claude-p-mcp` requires only Node `>= 18` with zero npm runtime dependencies. It supports both newline-delimited JSON and `Content-Length` stdio framing, sanitizes `extraArgs`, strips dangerous permission flags unless explicitly opted in, and redacts secret tokens from stderr.
+
+<Tabs>
+  <TabItem label="Claude Code">
+    ```bash
+    claude mcp add claude-p -- npx -y -p claude-p claude-p-mcp
+    ```
+  </TabItem>
+  <TabItem label="Codex CLI">
+    Add to `~/.codex/config.toml`:
+
+    ```toml
+    [mcp_servers.claude-p]
+    command = "npx"
+    args = ["-y", "-p", "claude-p", "claude-p-mcp"]
+    ```
+  </TabItem>
+  <TabItem label="Cursor">
+    Add to `.cursor/mcp.json`:
+
+    ```json
+    {
+      "mcpServers": {
+        "claude-p": {
+          "command": "npx",
+          "args": ["-y", "-p", "claude-p", "claude-p-mcp"]
+        }
+      }
+    }
+    ```
+  </TabItem>
+  <TabItem label="Antigravity">
+    Add to `mcp_config.json`:
+
+    ```json
+    {
+      "mcpServers": {
+        "claude-p": {
+          "command": "npx",
+          "args": ["-y", "-p", "claude-p", "claude-p-mcp"]
+        }
+      }
+    }
+    ```
+  </TabItem>
+</Tabs>
+
+If `claude-p` is installed globally (`npm install -g claude-p`), invoke `"command": "claude-p-mcp"` directly. To point the MCP server at a custom source build, set `CLAUDE_P_BIN=/path/to/claude-p`.
+
+## Exposed MCP Surface
+
+### Tools
+
+| Tool | Purpose |
+| --- | --- |
+| `claude_p_run` | Run a one-shot prompt via `claude-p --output-format json` (`prompt`, `stdin`, `cwd`, `model`, `timeoutSec`, `resume`, `continueSession`, `dangerouslySkipPermissions`, `extraArgs`). |
+| `claude_p_daemon_start` | Start a named `claude-p daemon` NDJSON session and wait for `system/init`. |
+| `claude_p_daemon_send` | Send a follow-up turn to an active daemon session and return the turn `result` envelope (optionally with bounded transcript `events`). |
+| `claude_p_daemon_interrupt` | Send `{"type":"interrupt"}` to a busy daemon session so it returns to idle. |
+| `claude_p_daemon_list` | List active and exited daemon sessions managed by the MCP process. |
+| `claude_p_daemon_stop` | Close stdin cleanly (or `force: true` for immediate `SIGTERM`) and tear down a session. |
+| `claude_p_help` | Return verified CLI flags, NDJSON daemon protocol, exit codes, and MCP reference (`topic`: `all` \| `cli` \| `daemon` \| `exit-codes` \| `mcp`). |
+
+### Resources & Prompts
+
+- **Resources:** `claude-p://skill` (embedded `SKILL.md`) and `claude-p://spec` (full `SPEC.md`).
+- **Prompts:** `claude_p_one_shot_review` and `claude_p_daemon_workflow`.

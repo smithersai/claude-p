@@ -5,6 +5,8 @@
 ## Quick facts
 
 - One-shot CLI: `claude-p [OPTIONS] [PROMPT]` (stdin or `--input-file` up to 16 MiB).
+- Agent Skill: `https://smithersai.github.io/claude-p/SKILL.md` (`npx skills add smithersai/claude-p`).
+- Local stdio MCP server: `claude-p-mcp` (`npx -y -p claude-p claude-p-mcp`) exposing 7 tools (`claude_p_run`, `claude_p_daemon_start`, `claude_p_daemon_send`, `claude_p_daemon_interrupt`, `claude_p_daemon_list`, `claude_p_daemon_stop`, `claude_p_help`), 2 resources (`claude-p://skill`, `claude-p://spec`), and 2 prompts.
 - Output formats: `text` (default), `json`, `stream-json` (requires `--verbose` in one-shot mode).
 - Daemon CLI: `claude-p daemon [OPTIONS]` speaks NDJSON on stdin (`user`, `ping`, `interrupt`) and stdout (`system/init`, live transcript lines, per-turn `result`, `pong`, structured `interrupted` / watchdog error `result` frames).
 - Rejected CLI flags (exit `2`): `-p`, `--print`, `--settings` (use `--extra-hook` or `--setting-json`), `--bare`, `--safe-mode`, `--no-session-persistence`, and the print-mode-only `--input-format`, `--json-schema`, `--max-budget-usd`, `--max-turns`, `--fallback-model`, `--include-partial-messages`, `--forward-subagent-text`, `--replay-user-messages`, `--verbose-thinking`.
@@ -40,6 +42,7 @@
 
 ## How-to guides
 
+- [AI Agents, Skill & MCP Server](https://smithersai.github.io/claude-p/guides/ai-agents/): Install the Agent Skill (`npx skills add smithersai/claude-p` / `/SKILL.md`) and connect `claude-p-mcp` in Claude Code, Codex CLI, Cursor, and Antigravity.
 - [Stream Live JSON Output](https://smithersai.github.io/claude-p/guides/streaming-json/): Live per-message transcript streaming with `--output-format stream-json --verbose` and `jq`.
 - [Resume and Continue Sessions](https://smithersai.github.io/claude-p/guides/resuming-sessions/): Using `--resume`, `--continue`, and `--session-id` with byte-offset isolation.
 - [Nested Sessions and Auth](https://smithersai.github.io/claude-p/guides/nested-sessions-and-auth/): Running inside Claude Code or CI while preserving OAuth, Bedrock, Vertex, and Foundry env vars.

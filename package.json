@@ -9,7 +9,9 @@
     "cli",
     "zig",
     "pty",
-    "zmux"
+    "zmux",
+    "mcp",
+    "agent-skill"
   ],
   "license": "MIT",
   "author": "William Cory <will@tevm.tech>",
@@ -22,11 +24,16 @@
     "url": "https://github.com/smithersai/claude-p/issues"
   },
   "bin": {
-    "claude-p": "bin/claude-p.js"
+    "claude-p": "bin/claude-p.js",
+    "claude-p-mcp": "bin/claude-p-mcp.mjs"
   },
   "files": [
     "bin/claude-p.js",
+    "bin/claude-p-mcp.mjs",
     "scripts/install.js",
+    "skills/claude-p/SKILL.md",
+    "SKILL.md",
+    "SPEC.md",
     "checksums.json",
     "README.md",
     "LICENSE"
@@ -35,6 +42,7 @@
     "postinstall": "node scripts/install.js",
     "prepublishOnly": "node -e \"const fs=require('fs'); if(!fs.existsSync('checksums.json')){console.error('Refusing raw npm publish without checksums.json; use npm run release'); process.exit(1);}\"",
     "test": "zig build test",
+    "test:mcp": "node --test test/mcp.test.mjs",
     "build": "zig build -Doptimize=ReleaseSafe",
     "release": "node scripts/publish.mjs",
     "release:dry-run": "node scripts/publish.mjs --dry-run",
