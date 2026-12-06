@@ -243,14 +243,23 @@ The Zig API (`claude_p.Options`) also exposes hook/settings composition via `ext
 ```bash
 git clone https://github.com/smithersai/claude-p
 cd claude-p
-zig build -Doptimize=ReleaseSafe   # requires Zig 0.15.2
-zig build test --summary all       # unit, property & fuzz-corpus tests (no external claude needed)
-./scripts/fuzz-linux.sh            # Linux: coverage-guided fuzzing of every target
+zig build -Doptimize=ReleaseSafe               # requires Zig 0.15.2
+zig build test --summary all                   # unit, property & fuzz-corpus tests (no external claude needed)
+zig build fuzz                                 # deterministic adversarial fuzzer (CLI, flags, env, JSONL, PTY)
+zig build bench -Doptimize=ReleaseFast         # hot-path benchmarks (pass `-- --smoke` for fast CI check)
+./scripts/fuzz-linux.sh                        # Linux: coverage-guided fuzzing of every target
+lake --dir formal build                        # Lean 4 formal proofs (0 sorry, 0 custom axioms)
 CLAUDE_P_E2E=1 zig build test-integration --summary all  # real-claude end-to-end tests
 node --test .smithers/tests/install-checksum.test.mjs tests/prop/js_supplychain_prop.mjs
 ```
 
 `--summary all` prints the current test counts.
+
+### Verification pillars
+
+- **Formal verification ([`formal/ClaudePFormal.lean`](./formal/ClaudePFormal.lean)):** Lean 4.32.0 machine-checked proofs (compiled with `-DwarningAsError=true`, zero `sorry`, zero custom axioms) covering `isRejectedFlag` completeness & soundness across bare, `=value`, and bundled short `-p` flags (`-pc`, `-cp`); `buildChildEnv` nested-session env stripping & `TERM`/`CLAUDE_CODE_FORCE_SESSION_PERSISTENCE` invariants; and `SessionRunner` hook state-machine safety (premature `Stop` rejection, single `SessionStart` injection, fail-closed `PermissionRequest`, and monotonic prompt acceptance).
+- **Adversarial fuzzing (`zig build fuzz` & `./scripts/fuzz-linux.sh`):** Cross-platform deterministic fuzzer in [`tests/fuzz.zig`](./tests/fuzz.zig) exercising CLI parsing, bundled flags, env sanitization, arbitrary JSONL transcripts, and split-chunk PTY/hook framing under `GeneralPurposeAllocator` leak detection, complementing Linux coverage-guided fuzzing (`zig build test-prop --fuzz`).
+- **Benchmarks (`zig build bench`):** Reproducible warmup + percentile (p50/p95/p99 ns/op, ops/sec) benchmark suite in [`bench/bench.zig`](./bench/bench.zig) covering CLI flag parsing, multi-turn JSONL transcript parsing, PTY DEC query scanning, and hook/daemon NDJSON framing.
 
 ### Releases
 

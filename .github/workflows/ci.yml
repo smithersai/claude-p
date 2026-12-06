@@ -68,13 +68,19 @@ jobs:
           version: 0.15.2
 
       - name: zig fmt --check
-        run: zig fmt --check src/ tests/
+        run: zig fmt --check src/ tests/ bench/
 
       - name: zig build
         run: zig build -Doptimize=ReleaseSafe
 
       - name: zig build test
         run: zig build test --summary all
+
+      - name: zig build fuzz
+        run: zig build fuzz
+
+      - name: zig build bench (smoke)
+        run: zig build bench -Doptimize=ReleaseFast -- --smoke
 
       - name: Coverage-guided Zig fuzz (all targets, 60s)
         if: runner.os == 'Linux'

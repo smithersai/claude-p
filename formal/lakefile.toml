@@ -1,0 +1,7 @@
+name = "claude_p_formal"
+version = "0.1.0"
+defaultTargets = ["ClaudePFormal"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "ClaudePFormal"

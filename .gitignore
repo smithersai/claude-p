@@ -13,3 +13,4 @@ zig-pkg/
 .smithers/reports/
 .flows/
 .uphill/
+formal/.lake/

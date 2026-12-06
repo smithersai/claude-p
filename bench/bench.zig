@@ -1,0 +1,234 @@
+//! Microbenchmark suite for `claude-p` hot paths.
+//!
+//! Measures CLI flag parsing, JSONL transcript parsing, PTY DEC/XTerm query
+//! framing, and hook/daemon event framing using warmup rounds and sorted
+//! sample latency percentiles (p50/p95/p99 ns/op and ops/sec).
+//!
+//! Run:
+//!   zig build bench -Doptimize=ReleaseFast
+//!   zig build bench -- --smoke
+const std = @import("std");
+const claude_p = @import("claude_p");
+
+const BenchResult = struct {
+    name: []const u8,
+    total_ops: u64,
+    mean_ns: f64,
+    p50_ns: f64,
+    p95_ns: f64,
+    p99_ns: f64,
+    ops_per_sec: f64,
+};
+
+const BenchConfig = struct {
+    warmup_batches: usize,
+    measure_batches: usize,
+    ops_per_batch: usize,
+};
+
+const sample_argv = [_][]const u8{
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model=claude-sonnet-4-5",
+    "--permission-mode",
+    "acceptEdits",
+    "--allowedTools",
+    "Read",
+    "Grep",
+    "--disallowed-tools=Bash(rm*)",
+    "--add-dir",
+    "/tmp/workspace",
+    "--mcp-config",
+    "mcp.json",
+    "--extra-hook",
+    "PostToolUse=env A=1 true",
+    "--setting-json",
+    "{\"cleanupPeriodDays\":7}",
+    "--timeout=120",
+    "--",
+    "Audit the parser and summarize invariants.",
+};
+
+const sample_transcript =
+    "{\"type\":\"system\",\"subtype\":\"init\",\"sessionId\":\"sess-bench-001\",\"uuid\":\"u0\"}\n" ++
+    "{\"type\":\"user\",\"uuid\":\"u1\",\"message\":{\"role\":\"user\",\"content\":\"Audit src/\"}}\n" ++
+    "{\"type\":\"assistant\",\"uuid\":\"u2\",\"message\":{\"id\":\"msg_01\",\"model\":\"claude-sonnet-4-5\"," ++
+    "\"content\":[{\"type\":\"thinking\",\"thinking\":\"Inspecting modules\"}," ++
+    "{\"type\":\"text\",\"text\":\"Inspecting CLI flags and PTY framing.\"}]," ++
+    "\"usage\":{\"input_tokens\":1200,\"output_tokens\":45,\"cache_read_input_tokens\":800}}}\n" ++
+    "{\"type\":\"assistant\",\"uuid\":\"u2\",\"message\":{\"id\":\"msg_01\",\"model\":\"claude-sonnet-4-5\"," ++
+    "\"content\":[{\"type\":\"text\",\"text\":\"Duplicate UUID should be skipped.\"}]}}\n" ++
+    "{\"type\":\"assistant\",\"uuid\":\"u3\",\"message\":{\"id\":\"msg_02\",\"model\":\"claude-sonnet-4-5\"," ++
+    "\"content\":[{\"type\":\"text\",\"text\":\"All 3 invariants hold with zero regressions.\"}]," ++
+    "\"usage\":{\"input_tokens\":1350,\"output_tokens\":62,\"cache_creation_input_tokens\":120}}}\n" ++
+    "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"num_turns\":2," ++
+    "\"total_cost_usd\":0.0124,\"duration_api_ms\":842," ++
+    "\"result\":\"All 3 invariants hold with zero regressions.\"}\n";
+
+const sample_pty_stream =
+    "\x1b[?2026h\x1b[2J\x1b[HWelcome to Claude Code\r\n" ++
+    "\x1b[c\x1b[>0c\x1b[6n\x1b[>q\x1b[18t" ++
+    "\x1b[38;2;217;119;87m❯\x1b[0m Ready for prompt\r\n" ++
+    "\x1b[0c\x1b[>c\x1b[6n\x1b[>0q\x1b[18t\x1b[?2026l";
+
+const sample_nonce = "0123456789abcdef";
+const sample_hook_line =
+    sample_nonce ++ "\tStop\t{\"session_id\":\"sess-bench-001\",\"transcript_path\":\"/tmp/t.jsonl\"," ++
+    "\"last_assistant_message\":\"All 3 invariants hold.\"}";
+const sample_daemon_line =
+    "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Run check\"}]}}";
+
+fn percentile(sorted: []const f64, pct: f64) f64 {
+    std.debug.assert(sorted.len > 0);
+    std.debug.assert(pct >= 0.0 and pct <= 100.0);
+    const max_idx: f64 = @floatFromInt(sorted.len - 1);
+    const idx: usize = @intFromFloat(@round((pct / 100.0) * max_idx));
+    return sorted[@min(idx, sorted.len - 1)];
+}
+
+fn runBench(
+    allocator: std.mem.Allocator,
+    name: []const u8,
+    cfg: BenchConfig,
+    comptime body: fn (std.mem.Allocator) anyerror!usize,
+) !BenchResult {
+    std.debug.assert(cfg.measure_batches > 0 and cfg.ops_per_batch > 0);
+    var sink: usize = 0;
+
+    for (0..cfg.warmup_batches) |_| {
+        for (0..cfg.ops_per_batch) |_| {
+            sink +%= try body(allocator);
+        }
+    }
+
+    const samples = try allocator.alloc(f64, cfg.measure_batches);
+    defer allocator.free(samples);
+
+    var total_ns: u64 = 0;
+    for (0..cfg.measure_batches) |batch| {
+        var timer = try std.time.Timer.start();
+        for (0..cfg.ops_per_batch) |_| {
+            sink +%= try body(allocator);
+        }
+        const elapsed_ns = timer.read();
+        total_ns += elapsed_ns;
+        samples[batch] = @as(f64, @floatFromInt(elapsed_ns)) / @as(f64, @floatFromInt(cfg.ops_per_batch));
+    }
+    std.mem.doNotOptimizeAway(&sink);
+
+    std.mem.sort(f64, samples, {}, std.sort.asc(f64));
+    const total_ops: u64 = @as(u64, cfg.measure_batches) * @as(u64, cfg.ops_per_batch);
+    const mean_ns = @as(f64, @floatFromInt(total_ns)) / @as(f64, @floatFromInt(total_ops));
+    const ops_per_sec = if (mean_ns > 0.0) 1_000_000_000.0 / mean_ns else 0.0;
+
+    return .{
+        .name = name,
+        .total_ops = total_ops,
+        .mean_ns = mean_ns,
+        .p50_ns = percentile(samples, 50.0),
+        .p95_ns = percentile(samples, 95.0),
+        .p99_ns = percentile(samples, 99.0),
+        .ops_per_sec = ops_per_sec,
+    };
+}
+
+fn benchCliFlagParsing(allocator: std.mem.Allocator) !usize {
+    var opts = try claude_p.args.parse(allocator, &sample_argv);
+    defer opts.deinit(allocator);
+    const rejected = claude_p.args.flags.isRejectedFlag("-pc") and
+        claude_p.args.flags.isRejectedFlag("--settings={}") and
+        !claude_p.args.flags.isRejectedFlag("--model=opus");
+    std.debug.assert(rejected);
+    std.debug.assert(opts.passthrough.items.len == 6);
+    return opts.passthrough.items.len + opts.add_dirs.items.len + opts.extra_hooks.items.len;
+}
+
+fn benchTranscriptJsonlParse(allocator: std.mem.Allocator) !usize {
+    var summary = try claude_p.transcript.parse(allocator, sample_transcript);
+    defer summary.deinit(allocator);
+    std.debug.assert(summary.final_text.len > 0 and !summary.is_error);
+    return summary.final_text.len + @as(usize, @intCast(summary.usage.input_tokens));
+}
+
+fn benchPtyDecFraming(allocator: std.mem.Allocator) !usize {
+    var dec: claude_p.terminal.DecDecoder = .{ .rows = 40, .cols = 120 };
+    var out: std.ArrayList(u8) = .{};
+    defer out.deinit(allocator);
+    // Feed in realistic 17-byte PTY read chunks to exercise split-CSI carry paths.
+    var pos: usize = 0;
+    while (pos < sample_pty_stream.len) {
+        const end = @min(pos + 17, sample_pty_stream.len);
+        try dec.feed(allocator, sample_pty_stream[pos..end], &out);
+        pos = end;
+    }
+    std.debug.assert(out.items.len > 0);
+    return out.items.len;
+}
+
+fn benchHookAndDaemonFraming(allocator: std.mem.Allocator) !usize {
+    const ev = claude_p.hook.parseLineWithNonce(sample_hook_line, sample_nonce) orelse
+        return error.HookParseFailed;
+    const msg = (try claude_p.daemon.protocol.parseUserMessageContent(allocator, sample_daemon_line)) orelse
+        return error.DaemonParseFailed;
+    defer allocator.free(msg);
+    std.debug.assert(ev.event == .stop and msg.len > 0);
+    return ev.payload.len + msg.len;
+}
+
+pub fn main() !void {
+    var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
+    defer {
+        const leak = gpa.deinit();
+        std.debug.assert(leak == .ok);
+    }
+    const allocator = gpa.allocator();
+
+    var smoke = false;
+    var arg_it = try std.process.argsWithAllocator(allocator);
+    defer arg_it.deinit();
+    _ = arg_it.next();
+    while (arg_it.next()) |arg| {
+        if (std.mem.eql(u8, arg, "--smoke")) smoke = true;
+    }
+
+    const cli_cfg: BenchConfig = if (smoke)
+        .{ .warmup_batches = 2, .measure_batches = 10, .ops_per_batch = 50 }
+    else
+        .{ .warmup_batches = 5, .measure_batches = 40, .ops_per_batch = 250 };
+
+    const transcript_cfg: BenchConfig = if (smoke)
+        .{ .warmup_batches = 2, .measure_batches = 10, .ops_per_batch = 20 }
+    else
+        .{ .warmup_batches = 5, .measure_batches = 40, .ops_per_batch = 100 };
+
+    const pty_cfg: BenchConfig = if (smoke)
+        .{ .warmup_batches = 2, .measure_batches = 10, .ops_per_batch = 100 }
+    else
+        .{ .warmup_batches = 5, .measure_batches = 40, .ops_per_batch = 1000 };
+
+    const results = [_]BenchResult{
+        try runBench(allocator, "cli_flag_parsing", cli_cfg, benchCliFlagParsing),
+        try runBench(allocator, "transcript_jsonl_parse", transcript_cfg, benchTranscriptJsonlParse),
+        try runBench(allocator, "pty_dec_query_framing", pty_cfg, benchPtyDecFraming),
+        try runBench(allocator, "hook_daemon_event_framing", cli_cfg, benchHookAndDaemonFraming),
+    };
+
+    var buf: [4096]u8 = undefined;
+    var stdout_w = std.fs.File.stdout().writer(&buf);
+    const out = &stdout_w.interface;
+    try out.print(
+        "claude-p benchmarks (mode={s})\n" ++
+            "--------------------------------------------------------------------------------------------\n" ++
+            "{s:<28} {s:>10} {s:>12} {s:>12} {s:>12} {s:>12} {s:>14}\n" ++
+            "--------------------------------------------------------------------------------------------\n",
+        .{ if (smoke) "smoke" else "full", "benchmark", "ops", "mean ns/op", "p50 ns/op", "p95 ns/op", "p99 ns/op", "ops/sec" },
+    );
+    for (results) |r| {
+        try out.print(
+            "{s:<28} {d:>10} {d:>12.1} {d:>12.1} {d:>12.1} {d:>12.1} {d:>14.0}\n",
+            .{ r.name, r.total_ops, r.mean_ns, r.p50_ns, r.p95_ns, r.p99_ns, r.ops_per_sec },
+        );
+    }
+    try out.flush();
+}

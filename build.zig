@@ -127,4 +127,46 @@ pub fn build(b: *std.Build) void {
     run_integ_tests.setEnvironmentVariable("CLAUDE_P_BIN", b.getInstallPath(.bin, exe.out_filename));
     const integ_step = b.step("test-integration", "Run integration tests against the real `claude` binary (set CLAUDE_P_E2E=1)");
     integ_step.dependOn(&run_integ_tests.step);
+
+    // ------------------------------------------------------------------
+    // Standalone deterministic adversarial fuzzer (`zig build fuzz`)
+    // ------------------------------------------------------------------
+    const fuzz_exe = b.addExecutable(.{
+        .name = "claude-p-fuzz",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/fuzz.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "claude_p", .module = claude_p },
+                .{ .name = "zmux", .module = zmux_mod },
+            },
+        }),
+    });
+    const run_fuzz = b.addRunArtifact(fuzz_exe);
+    if (b.args) |args| run_fuzz.addArgs(args);
+    const fuzz_step = b.step("fuzz", "Run deterministic adversarial fuzz harness across CLI args, flags, env, transcript JSONL, and PTY framing");
+    fuzz_step.dependOn(&run_fuzz.step);
+
+    // ------------------------------------------------------------------
+    // Microbenchmark suite (`zig build bench`)
+    // ------------------------------------------------------------------
+    const bench_exe = b.addExecutable(.{
+        .name = "claude-p-bench",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("bench/bench.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "claude_p", .module = claude_p },
+                .{ .name = "zmux", .module = zmux_mod },
+            },
+        }),
+    });
+    const run_bench = b.addRunArtifact(bench_exe);
+    if (b.args) |args| run_bench.addArgs(args);
+    const bench_step = b.step("bench", "Run CLI, transcript JSONL, and PTY framing benchmarks (pass -- --smoke for fast CI mode)");
+    bench_step.dependOn(&run_bench.step);
 }

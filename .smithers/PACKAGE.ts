@@ -11,7 +11,8 @@ const zigSources = S.Filegroup({
     S.file("//build.zig"),
     S.file("//build.zig.zon"),
     S.glob("//src/**/*.zig"),
-    S.glob("//tests/**/*.zig")
+    S.glob("//tests/**/*.zig"),
+    S.glob("//bench/**/*.zig")
   ]
 })
 

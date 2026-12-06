@@ -11,10 +11,10 @@
       "document": ".smithers/wiki/pages/index.md",
       "sha256": "0b618790ad90ea1013030de6c37e0f8b95bd33bc37f73fd5d6ec60e8ae7de4c5",
       "inputs": {
-        "README.md": "49a16906a230015bb819cb5125e575bbb773c27d02c6917468c37ea1687782fd",
+        "README.md": "9650be66d23635faee641f52a0c282d921a8f04e9ad8c794e768c30f8a746db3",
         "SPEC.md": "399ec4291c9f11cda899df734e36e8dbe90dbb5674886e08cee656bb6da4261c",
         "CLAUDE.md": "537fd0c6bb2ab86bceb3df710c8afd5e99fe00191188ab023791f95f79a6fd93",
-        "build.zig": "bb9b208893aca3323c7eb2e59350fb237d00d8fcb7607fb5ae0d6eef34bb5192",
+        "build.zig": "919db2ac1adb0e93ce8dbf14f088b66928e8491e69f639cc77d73f07c36902ff",
         "src/root.zig": "1286ae5de11679c4776e3d69b005064ff6767451fa9d6a19a8536f55a0c6ad67"
       }
     },
@@ -111,7 +111,7 @@
       "sha256": "3cce61aea53553e1a42b232207b1429c98d1af995a9c14675e784146632bd18f",
       "inputs": {
         ".smithers/WORKSPACE.ts": "8871f00efe67180a608bac58307301daeb41ef8d433f6ae05b99884b0677ad61",
-        ".smithers/PACKAGE.ts": "0fa9f933b74bd051ca49564e344de56823e0de94c0fa92843eea6608d5eb727f",
+        ".smithers/PACKAGE.ts": "ed4950b76ac840e3ccf3f5093234e33b1b1294dfc6661acd4eefe34f38dccb30",
         ".smithers/FACTORY.ts": "3ccb8d4c1a8011317d43df52b6acbe89a9378b36d80243544634d02af41bfe8b",
         ".smithers/trust-policy.json": "3c1b69e81eca95bccaed51be6f0fd69fa713ff39907772ba8fcfa52c8f3180e9"
       }
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "f106d8385e568dc1e617e248adf018abb908872c2d9b252ee98f91a09dcf9212"
+  "digest": "03c492f31dd476c39da75cc7476ea4fa1cb16acc7ccbd7c453b5ef38bfc27935"
 }
