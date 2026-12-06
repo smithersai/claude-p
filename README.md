@@ -62,6 +62,18 @@ Behind an HTTP(S) proxy, set `NODE_USE_ENV_PROXY=1` (Node `>= 22.21` or `>= 24`)
 
 ---
 
+## How `claude-p` fits in the Smithers stack
+
+`claude-p` works both as a standalone CLI/Zig library and as the headless Claude Code runner inside the [Smithers ecosystem](https://smithers.sh):
+
+| Package | Role | Connection to `claude-p` |
+| --- | --- | --- |
+| **[`zmux`][zmux]** | Zero-dependency Zig PTY multiplexer and terminal state engine | Embedded directly via `build.zig.zon` (`zmux.NativeSession`) to give interactive `claude` a real POSIX PTY without running a separate `zmuxd` daemon. |
+| **[Smithers][smithers]** (`smithers.sh`) | Durable TypeScript and [VibeLang](https://vibelang.sh) workflow engine and coding factory | Invokes `claude-p` in one-shot (`text`/`json`/`stream-json`) or multi-turn `claude-p daemon` NDJSON mode for reliable headless Claude Code steps inside durable workflows. |
+| **[`dangerouslyusebrowser`](https://github.com/smithersai/dangerouslyusebrowser)** | Native Chromium runtime and `incur` MCP for autonomous browser workflows | Companion agent-runtime primitive in the same Smithers tool layer (terminal/agent execution + native browser automation). |
+
+---
+
 ## Architecture
 
 `claude-p` never modifies `~/.claude/`. For each run it spawns `claude` on a real PTY, answers the terminal queries Ink issues at boot, passes inline `--settings` hooks wired to a per-run FIFO, and reads the session transcript JSONL.
@@ -257,9 +269,9 @@ node --test .smithers/tests/install-checksum.test.mjs tests/prop/js_supplychain_
 
 ### Verification pillars
 
-- **Formal verification ([`formal/ClaudePFormal.lean`](./formal/ClaudePFormal.lean)):** Lean 4.32.0 machine-checked proofs (compiled with `-DwarningAsError=true`, zero `sorry`, zero custom axioms) covering `isRejectedFlag` completeness & soundness across bare, `=value`, and bundled short `-p` flags (`-pc`, `-cp`); `buildChildEnv` nested-session env stripping & `TERM`/`CLAUDE_CODE_FORCE_SESSION_PERSISTENCE` invariants; and `SessionRunner` hook state-machine safety (premature `Stop` rejection, single `SessionStart` injection, fail-closed `PermissionRequest`, and monotonic prompt acceptance).
+- **Formal verification ([`formal/ClaudePFormal.lean`](./formal/ClaudePFormal.lean)):** 32 machine-checked Lean 4.32.0 theorems (compiled with `-DwarningAsError=true`, zero `sorry`, zero custom axioms) covering `isRejectedFlag` completeness & soundness across bare, `=value`, and bundled short `-p` flags (`-pc`, `-cp`); `buildChildEnv` nested-session env stripping & `TERM`/`CLAUDE_CODE_FORCE_SESSION_PERSISTENCE` invariants; and `SessionRunner` hook state-machine safety (premature `Stop` rejection, single `SessionStart` injection, fail-closed `PermissionRequest`, and monotonic prompt acceptance).
 - **Adversarial fuzzing (`zig build fuzz` & `./scripts/fuzz-linux.sh`):** Cross-platform deterministic fuzzer in [`tests/fuzz.zig`](./tests/fuzz.zig) exercising CLI parsing, bundled flags, env sanitization, arbitrary JSONL transcripts, and split-chunk PTY/hook framing under `GeneralPurposeAllocator` leak detection, complementing Linux coverage-guided fuzzing (`zig build test-prop --fuzz`).
-- **Benchmarks (`zig build bench`):** Reproducible warmup + percentile (p50/p95/p99 ns/op, ops/sec) benchmark suite in [`bench/bench.zig`](./bench/bench.zig) covering CLI flag parsing, multi-turn JSONL transcript parsing, PTY DEC query scanning, and hook/daemon NDJSON framing.
+- **Benchmarks (`zig build bench`):** Reproducible warmup + percentile (p50/p95/p99 ns/op, ops/sec) benchmark suite in [`bench/bench.zig`](./bench/bench.zig) (`cli_flag_parsing`, `transcript_jsonl_parse`, `pty_dec_query_framing`, `hook_daemon_event_framing`).
 
 ### Releases
 

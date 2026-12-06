@@ -50,6 +50,13 @@ printf '%s\n' '{"type":"user","message":{"role":"user","content":"List the Zig m
 | **Daemon CLI** | `claude-p daemon [OPTIONS]` | Multi-turn controllers, chat bridges, agent hubs over NDJSON (`user`, `ping`, `interrupt`). | 1 PTY boot across all turns |
 | **Zig library** | `claude_p.run()` / `claude_p.daemon.run()` | Native Zig 0.15.2 binaries with direct `std.Io.Writer` streaming. | In-process, zero subprocess shim |
 
+## In the Smithers ecosystem
+
+`claude-p` runs standalone in any shell or CI job and acts as the headless Claude Code execution primitive in the [Smithers](https://smithers.sh) stack:
+
+- **Built on [`zmux`](https://github.com/smithersai/zmux):** Imports `zmux` as a Zig dependency (`build.zig.zon`) and runs `zmux.NativeSession` in-process so interactive `claude` gets a real POSIX PTY with zero external daemon.
+- **Built for [Smithers](https://github.com/smithersai/smithers):** Durable TypeScript and [VibeLang](https://vibelang.sh) workflows invoke `claude-p` (one-shot or `claude-p daemon`) for repeatable headless Claude Code runs alongside companion runtimes like [`dangerouslyusebrowser`](https://github.com/smithersai/dangerouslyusebrowser).
+
 ## Pick your track
 
 <CardGrid>

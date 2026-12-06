@@ -49,3 +49,7 @@ The PTY exists only to keep Ink alive, dismiss startup modals, and deliver keyst
 | `stream.zig` | Non-blocking `pread`-based line-buffered transcript `Tailer`. |
 | `emit.zig` | `text`, `json`, and `stream-json` output formatters. |
 | `root.zig` | Public Zig library facade and semantic version (`0.1.3`). |
+
+## Role in the Smithers stack & verification
+
+`claude-p` sits between **[`zmux`](https://github.com/smithersai/zmux)** (the Zig PTY library it embeds via `zmux.NativeSession`) and **[Smithers](https://smithers.sh)** ([`smithersai/smithers`](https://github.com/smithersai/smithers)), whose durable TypeScript and [VibeLang](https://vibelang.sh) workflows call `claude-p` (one-shot or multi-turn `daemon` NDJSON) for headless Claude Code steps. Core invariants are verified with 32 Lean 4.32.0 theorems (`formal/ClaudePFormal.lean`), deterministic and coverage-guided fuzzers (`tests/fuzz.zig`, `tests/prop_fuzz.zig`), and hot-path benchmarks (`bench/bench.zig`).

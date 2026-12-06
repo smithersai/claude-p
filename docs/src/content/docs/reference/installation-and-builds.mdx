@@ -90,6 +90,15 @@ zig build test -Dtest-filter="daemon"
 # Property and fuzz suites only (tests/prop_fuzz.zig); on macOS this replays the fuzz corpora
 zig build test-prop
 
+# Cross-platform deterministic adversarial fuzzer (tests/fuzz.zig, GPA leak-checked)
+zig build fuzz
+
+# Hot-path microbenchmarks (bench/bench.zig; pass `-- --smoke` for fast CI mode)
+zig build bench -Doptimize=ReleaseFast
+
+# Machine-checked Lean 4.32.0 formal proofs (formal/ClaudePFormal.lean, 32 theorems, 0 sorry)
+lake --dir formal build
+
 # Linux only: coverage-guided fuzzing of every std.testing.fuzz target (FUZZ_SECONDS, default 60)
 ./scripts/fuzz-linux.sh
 

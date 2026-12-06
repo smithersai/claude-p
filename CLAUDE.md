@@ -11,13 +11,15 @@ For Smithers Cloud MCP workflows (authenticated `https://smithers.sh/api/mcp`, o
 
 ## Project
 
-`claude-p` (`0.1.3`) — a Zig 0.15.2 library and CLI that emulates `claude -p`
+`claude-p` (`0.1.3`) — a Zig 0.15.2 library and CLI in the [Smithers](https://github.com/smithersai/smithers) ecosystem that emulates `claude -p`
 by driving the interactive `claude` binary inside an in-process
 [zmux][zmux] PTY session, reading lifecycle events over a per-run hook FIFO,
 and emitting `claude -p`-shaped `text`/`json` results. `stream-json` is
 filtered session-transcript JSONL plus a `claude -p`-shaped final `result`
 envelope, not native `claude -p` stream-json (transcript lines use
 `sessionId`, not `session_id`). Never call it wire-compatible or drop-in.
+It works standalone and as the headless Claude Code execution layer for
+Smithers workflows and scripts.
 
 [zmux]: https://github.com/smithersai/zmux
 
@@ -50,6 +52,15 @@ zig build test -Dtest-filter="daemon"
 # Property + fuzz suites only (tests/prop_fuzz.zig -> tests/prop/*.zig).
 # On macOS this replays every fuzz corpus; it does not mutate inputs.
 zig build test-prop
+
+# Standalone deterministic adversarial fuzzer (cross-platform, GPA leak-checked)
+zig build fuzz
+
+# Hot-path microbenchmarks (pass `-- --smoke` for fast CI verification)
+zig build bench -Doptimize=ReleaseFast
+
+# Machine-checked Lean 4.32.0 formal proofs (32 theorems, 0 sorry, 0 custom axioms)
+lake --dir formal build
 
 # Live coverage-guided fuzzing (Linux only in Zig 0.15.2). Runs every
 # std.testing.fuzz target in parallel; corpus persists in ~/.cache/claude-p-fuzz.
@@ -96,6 +107,9 @@ cd docs && npm run build
 | `tests/fixtures.zig`, `tests/{args_cli_tests,daemon_fixtures,driver_fixtures,main_launcher_test,module_fixtures}.zig` | Multi-module behavioral and launcher fixture suite run under `zig build test`. |
 | `tests/integration.zig` | Real-`claude` end-to-end suite (`CLAUDE_P_E2E=1`). |
 | `tests/prop_fuzz.zig`, `tests/prop/*.zig` | Property suites and `std.testing.fuzz` targets for every module, plus concurrency and mock-PTY end-to-end fuzzing. |
+| `tests/fuzz.zig` | Standalone deterministic adversarial fuzzer (`zig build fuzz`) across CLI flags, env sanitization, JSONL transcripts, and PTY/hook framing. |
+| `bench/bench.zig` | Hot-path microbenchmarks (`zig build bench`) with warmup and p50/p95/p99 latency reporting. |
+| `formal/ClaudePFormal.lean` | 32 machine-checked Lean 4.32.0 proofs (`lake --dir formal build`) for flag rejection, child env invariants, and `SessionRunner` hook state-machine safety. |
 | `scripts/fuzz-linux.sh` | Linux coverage-guided fuzz campaign runner (all targets, one instrumented binary). |
 | `bin/claude-p.js` | Node shim spawning `prebuilt/<platform>-<arch>/claude-p` and forwarding signals. |
 | `scripts/install.js` | Postinstall binary downloader; verifies against bundled `checksums.json`, else required `SHA256SUMS`; reuses a binary only on exact `binSha256` match and unlinks a mismatched one before downloading; only connectivity failures (`isConnectivityError`) warn and exit `0` unless `CLAUDE_P_STRICT_INSTALL=1`; filesystem errors exit `1`. |
