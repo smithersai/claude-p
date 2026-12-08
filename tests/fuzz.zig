@@ -7,7 +7,7 @@
 //!   4. Arbitrary JSONL transcript lines (`transcript.parse` / `parseWithOptions`)
 //!   5. PTY DEC query chunk-boundary framing and hook FIFO nonce authentication
 //!
-//! Runs with `GeneralPurposeAllocator` leak detection enabled and TigerStyle
+//! Runs with `DebugAllocator` leak detection enabled and TigerStyle
 //! invariant assertions on every iteration. Zero crashes, zero panics, zero leaks.
 const std = @import("std");
 const claude_p = @import("claude_p");
@@ -144,7 +144,7 @@ fn fuzzEnvSanitization(allocator: std.mem.Allocator, rand: std.Random, iters: us
     var val_buf: [64]u8 = undefined;
 
     for (0..iters) |_| {
-        var env_map = std.process.EnvMap.init(allocator);
+        var env_map = std.process.Environ.Map.init(allocator);
         defer env_map.deinit();
 
         // Inject random subset of forbidden exact keys.
@@ -157,7 +157,7 @@ fn fuzzEnvSanitization(allocator: std.mem.Allocator, rand: std.Random, iters: us
                 const suffix = randomAsciiSlice(rand, &key_buf, 1, 12);
                 const full_k = try std.fmt.allocPrint(allocator, "{s}{s}", .{ pre, suffix });
                 defer allocator.free(full_k);
-                try env_map.put(full_k, "leaked");
+                if (std.process.Environ.Map.validateKeyForPut(full_k)) try env_map.put(full_k, "leaked");
             }
         }
         // Randomly set TERM and persistence override.
@@ -165,7 +165,7 @@ fn fuzzEnvSanitization(allocator: std.mem.Allocator, rand: std.Random, iters: us
         if (rand.boolean()) try env_map.put("CLAUDE_CODE_FORCE_SESSION_PERSISTENCE", "custom");
 
         // Inject safe keys and record expectations.
-        var expected_safe: [safe_keys.len]bool = .{false} ** safe_keys.len;
+        var expected_safe: [safe_keys.len]bool = @splat(false);
         for (safe_keys, 0..) |k, idx| {
             if (rand.boolean()) {
                 expected_safe[idx] = true;
@@ -178,7 +178,7 @@ fn fuzzEnvSanitization(allocator: std.mem.Allocator, rand: std.Random, iters: us
 
         var term_count: usize = 0;
         var persistence_count: usize = 0;
-        var seen_safe: [safe_keys.len]bool = .{false} ** safe_keys.len;
+        var seen_safe: [safe_keys.len]bool = @splat(false);
 
         for (child.items) |entry| {
             const eq = std.mem.indexOfScalar(u8, entry, '=') orelse unreachable;
@@ -224,7 +224,7 @@ fn fuzzTranscriptJsonl(allocator: std.mem.Allocator, rand: std.Random, iters: us
     };
 
     var raw_buf: [512]u8 = undefined;
-    var doc: std.ArrayList(u8) = .{};
+    var doc: std.ArrayList(u8) = .empty;
     defer doc.deinit(allocator);
 
     for (0..iters) |_| {
@@ -285,12 +285,12 @@ fn fuzzPtyAndHookFraming(allocator: std.mem.Allocator, rand: std.Random, iters: 
         const data = stream_buf[0..len];
 
         var whole_dec: claude_p.terminal.DecDecoder = .{ .rows = 40, .cols = 120 };
-        var whole_out: std.ArrayList(u8) = .{};
+        var whole_out: std.ArrayList(u8) = .empty;
         defer whole_out.deinit(allocator);
         try whole_dec.feed(allocator, data, &whole_out);
 
         var split_dec: claude_p.terminal.DecDecoder = .{ .rows = 40, .cols = 120 };
-        var split_out: std.ArrayList(u8) = .{};
+        var split_out: std.ArrayList(u8) = .empty;
         defer split_out.deinit(allocator);
         var pos: usize = 0;
         while (pos < data.len) {
@@ -308,8 +308,8 @@ fn fuzzPtyAndHookFraming(allocator: std.mem.Allocator, rand: std.Random, iters: 
     }
 }
 
-pub fn main() !void {
-    var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
+pub fn main(init: std.process.Init) !void {
+    var gpa: std.heap.DebugAllocator(.{}) = .init;
     defer {
         const leak = gpa.deinit();
         std.debug.assert(leak == .ok);
@@ -317,7 +317,7 @@ pub fn main() !void {
     const allocator = gpa.allocator();
 
     var iters: usize = default_iterations;
-    var arg_it = try std.process.argsWithAllocator(allocator);
+    var arg_it = try init.minimal.args.iterateAllocator(allocator);
     defer arg_it.deinit();
     _ = arg_it.next();
     while (arg_it.next()) |arg| {
@@ -337,7 +337,7 @@ pub fn main() !void {
     try fuzzPtyAndHookFraming(allocator, rand, @max(iters / 2, 1));
 
     var buf: [512]u8 = undefined;
-    var stdout_w = std.fs.File.stdout().writer(&buf);
+    var stdout_w = std.Io.File.stdout().writerStreaming(platform.io(), &buf);
     const out = &stdout_w.interface;
     try out.print(
         "claude-p fuzz: PASS (5 targets, {d} base iterations/target, 0 crashes, 0 leaks)\n",
@@ -345,3 +345,5 @@ pub fn main() !void {
     );
     try out.flush();
 }
+
+const platform = @import("platform");

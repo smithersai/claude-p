@@ -54,7 +54,7 @@ pub fn settleBeforePrompt(
         const last: i64 = shared.last_output_ns.load(.seq_cst);
         const quiet_since = if (last == 0) started else last;
         if (now - quiet_since > quiet_ns) break;
-        std.Thread.sleep(step_ns);
+        platform.sleep(step_ns);
     }
     const settle_end: i128 = monotonicNs() + @as(i128, settle_ms) * std.time.ns_per_ms;
     while (true) {
@@ -62,13 +62,13 @@ pub fn settleBeforePrompt(
         driver_mod.flushPendingToPty(shared, session);
         const remaining = settle_end - monotonicNs();
         if (remaining <= 0) break;
-        std.Thread.sleep(@intCast(@min(remaining, @as(i128, step_ns))));
+        platform.sleep(@intCast(@min(remaining, @as(i128, step_ns))));
     }
 }
 
 /// Bounded FIFO queue of owned prompt buffers with amortized O(1) head compaction.
 pub const PromptQueue = struct {
-    items: std.ArrayList([]u8) = .{},
+    items: std.ArrayList([]u8) = .empty,
     head: usize = 0,
     bytes: usize = 0,
 
@@ -324,3 +324,5 @@ test "settleBeforePrompt: returns immediately when interrupted" {
     defer driver_mod.clearInterrupt();
     settleBeforePrompt(&sh, undefined, 1000, 1000, 1000);
 }
+
+const platform = @import("platform");

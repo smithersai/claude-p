@@ -19,11 +19,11 @@ fn monotonicNs() i64 {
 
 /// Read the byte range `[start_pos..end_pos)` from a file via `pread`.
 /// Caller owns the returned slice.
-pub fn readFileRange(allocator: std.mem.Allocator, file: std.fs.File, start_pos: u64, end_pos: u64) ![]u8 {
+pub fn readFileRange(allocator: std.mem.Allocator, file: std.Io.File, start_pos: u64, end_pos: u64) ![]u8 {
     const len = std.math.cast(usize, end_pos -| start_pos) orelse return error.OutOfMemory;
     const buf = try allocator.alloc(u8, len);
     errdefer allocator.free(buf);
-    const done = try file.preadAll(buf, start_pos);
+    const done = try file.readPositionalAll(platform.io(), buf, start_pos);
     std.debug.assert(done <= len);
     return if (done == len) buf else try allocator.realloc(buf, done);
 }
@@ -32,7 +32,7 @@ pub fn readFileRange(allocator: std.mem.Allocator, file: std.fs.File, start_pos:
 pub const TurnTranscript = struct {
     path: ?[]u8 = null,
     tailer: ?stream_mod.Tailer = null,
-    inode: ?std.fs.File.INode = null,
+    inode: ?std.Io.File.INode = null,
     start: ?u64 = null,
     size: u64 = 0,
     initial_resume: bool,
@@ -81,7 +81,7 @@ pub const TurnTranscript = struct {
             self.allow_zero_offset = err == error.FileNotFound and fresh;
             return;
         };
-        const stat = t.file.stat() catch {
+        const stat = t.file.stat(platform.io()) catch {
             t.deinit();
             return;
         };
@@ -104,8 +104,8 @@ pub const TurnTranscript = struct {
             if (err != error.FileNotFound or self.inode != null) self.reset();
             return;
         };
-        defer file.close();
-        const stat = file.stat() catch return;
+        defer file.close(platform.io());
+        const stat = file.stat(platform.io()) catch return;
         if ((self.inode != null and self.inode != stat.inode) or stat.size < self.size or
             (self.tailer != null and stat.size < self.tailer.?.pos)) self.reset();
         self.size = stat.size;
@@ -116,7 +116,7 @@ pub const TurnTranscript = struct {
             if (self.allow_zero_offset) @as(u64, 0) else return;
         if (offset < self.minimum_prompt_offset) return;
         var t = stream_mod.Tailer.open(allocator, path) catch return;
-        const opened = t.file.stat() catch {
+        const opened = t.file.stat(platform.io()) catch {
             t.deinit();
             return;
         };
@@ -136,7 +136,7 @@ pub const TurnTranscript = struct {
 pub const PendingStop = struct {
     payload: []u8,
     deadline: i128,
-    inode: ?std.fs.File.INode,
+    inode: ?std.Io.File.INode,
     scan_pos: u64,
 
     pub fn status(
@@ -151,8 +151,8 @@ pub const PendingStop = struct {
         }
         if (transcript.size <= self.scan_pos) return .none;
         const file = transcript_mod.openTranscriptRegularFile(transcript.path orelse return .none) catch return .none;
-        defer file.close();
-        if ((file.stat() catch return .none).inode != self.inode) return .none;
+        defer file.close(platform.io());
+        if ((file.stat(platform.io()) catch return .none).inode != self.inode) return .none;
         const last = try hook_mod.extractLastAssistantMessage(allocator, self.payload);
         defer if (last) |text| allocator.free(text);
         return driver_mod.scanStopRecords(allocator, file, &self.scan_pos, transcript.size, last, prompt) catch |err|
@@ -205,7 +205,7 @@ fn pollTurnSummary(
         }
         const t = if (transcript.tailer) |*t| t else {
             if (transcript.path == null or attempt + 1 == 30) break;
-            std.Thread.sleep(25 * std.time.ns_per_ms);
+            platform.sleep(25 * std.time.ns_per_ms);
             continue;
         };
         _ = try pumpTranscript(t, writer);
@@ -233,7 +233,7 @@ fn pollTurnSummary(
                 else => {},
             }
         }
-        if (attempt + 1 < 30) std.Thread.sleep(25 * std.time.ns_per_ms);
+        if (attempt + 1 < 30) platform.sleep(25 * std.time.ns_per_ms);
     }
     return summary;
 }
@@ -322,9 +322,9 @@ const testing = std.testing;
 test "readFileRange: returns exact owned bytes on short reads and EOF" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t", .data = "abc" });
-    const file = try tmp.dir.openFile("t", .{});
-    defer file.close();
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t", .data = "abc" });
+    const file = try tmp.dir.openFile(platform.io(), "t", .{});
+    defer file.close(platform.io());
     const s1 = try readFileRange(testing.allocator, file, 1, 300);
     defer testing.allocator.free(s1);
     try testing.expectEqualStrings("bc", s1);
@@ -336,9 +336,9 @@ test "readFileRange: returns exact owned bytes on short reads and EOF" {
 test "readFileRange: start past end returns empty slice" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t", .data = "hello" });
-    const file = try tmp.dir.openFile("t", .{});
-    defer file.close();
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t", .data = "hello" });
+    const file = try tmp.dir.openFile(platform.io(), "t", .{});
+    defer file.close(platform.io());
     const s = try readFileRange(testing.allocator, file, 5, 2);
     defer testing.allocator.free(s);
     try testing.expectEqualStrings("", s);
@@ -347,9 +347,9 @@ test "readFileRange: start past end returns empty slice" {
 test "readFileRange: reads middle window accurately" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t", .data = "0123456789" });
-    const file = try tmp.dir.openFile("t", .{});
-    defer file.close();
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t", .data = "0123456789" });
+    const file = try tmp.dir.openFile(platform.io(), "t", .{});
+    defer file.close(platform.io());
     const s = try readFileRange(testing.allocator, file, 2, 7);
     defer testing.allocator.free(s);
     try testing.expectEqualStrings("23456", s);
@@ -401,8 +401,8 @@ test "TurnTranscript: begin on missing resumed file keeps allow_zero_offset fals
 test "TurnTranscript: begin opens existing file at EOF" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = "{\"a\":1}\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "{\"a\":1}\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var tr: TurnTranscript = .{ .initial_resume = false, .path = try testing.allocator.dupe(u8, path) };
     defer tr.deinit(testing.allocator);
@@ -415,8 +415,8 @@ test "TurnTranscript: begin opens existing file at EOF" {
 test "TurnTranscript: begin after_interrupt records minimum_prompt_offset without tailer" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = "{\"old\":1}\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "{\"old\":1}\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var tr: TurnTranscript = .{ .initial_resume = false, .path = try testing.allocator.dupe(u8, path) };
     defer tr.deinit(testing.allocator);
@@ -429,13 +429,13 @@ test "TurnTranscript: refresh detects truncation and recovers matched prompt" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const rec = "{\"type\":\"user\",\"message\":{\"content\":\"hi\"}}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = rec ++ rec });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = rec ++ rec });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var tr: TurnTranscript = .{ .initial_resume = false, .path = try testing.allocator.dupe(u8, path) };
     defer tr.deinit(testing.allocator);
     tr.begin(testing.allocator, false);
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = rec });
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = rec });
     tr.refresh(testing.allocator, "hi", true);
     try testing.expect(tr.tailer != null);
     try testing.expectEqual(@as(?u64, 0), tr.start);
@@ -459,8 +459,8 @@ test "PendingStop: status confirms stop_hook_summary record" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const line = "{\"type\":\"system\",\"subtype\":\"stop_hook_summary\",\"preventedContinuation\":false}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = line });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = line });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var tr: TurnTranscript = .{ .initial_resume = false, .path = try testing.allocator.dupe(u8, path) };
     defer tr.deinit(testing.allocator);
@@ -473,8 +473,8 @@ test "PendingStop: status confirms stop_hook_summary record" {
 test "pumpTranscript: returns zero on empty file and writes complete lines" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = "{\"ok\":1}\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "{\"ok\":1}\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try stream_mod.Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -488,8 +488,8 @@ test "PendingStop: status resets scan_pos when inode changes" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const line = "{\"type\":\"system\",\"subtype\":\"stop_hook_summary\",\"preventedContinuation\":false}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = line });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = line });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var tr: TurnTranscript = .{ .initial_resume = false, .path = try testing.allocator.dupe(u8, path) };
     defer tr.deinit(testing.allocator);
@@ -539,3 +539,5 @@ test "emitTurnResult: synthesizes StopFailure summary when transcript missing" {
     try testing.expect(std.mem.indexOf(u8, aw.written(), "\"error\":\"stop_failure\"") != null);
     try testing.expect(std.mem.indexOf(u8, aw.written(), "\"result\":\"quota exceeded\"") != null);
 }
+
+const platform = @import("platform");

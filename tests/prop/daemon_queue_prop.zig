@@ -38,8 +38,8 @@ fn fuzzPromptQueue(_: void, ops: []const u8) anyerror!void {
 }
 
 test "fuzz: PromptQueue preserves len/bytes invariants under arbitrary push/pop sequences" {
-    try std.testing.fuzz({}, fuzzPromptQueue, .{
-        .corpus = &.{ "\x00\x02\x01\x01", "\x00" ** 100 ++ "\x01" ** 70, "\x04\x06\x01\x08\x01\x01" },
+    try raw_fuzz.run({}, fuzzPromptQueue, .{
+        .corpus = &.{ "\x00\x02\x01\x01", repeat("\x00", 100) ++ repeat("\x01", 70), "\x04\x06\x01\x08\x01\x01" },
     });
 }
 
@@ -65,3 +65,7 @@ fn exerciseQueueAllocations(allocator: std.mem.Allocator) !void {
 test "PromptQueue owns every accepted prompt across allocation failures" {
     try testing.checkAllAllocationFailures(testing.allocator, exerciseQueueAllocations, .{});
 }
+
+const repeat = @import("repeat").bytes;
+
+const raw_fuzz = @import("../raw_fuzz.zig");

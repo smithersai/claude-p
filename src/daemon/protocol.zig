@@ -120,7 +120,7 @@ fn extractContent(allocator: std.mem.Allocator, obj: std.json.ObjectMap) !?[]u8 
     if (content == .string) return try allocator.dupe(u8, content.string);
     if (content != .array) return null;
 
-    var buf: std.ArrayList(u8) = .{};
+    var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(allocator);
     for (content.array.items) |item| {
         if (item != .object) return error.UnsupportedContentBlock;
@@ -183,7 +183,7 @@ fn parseInputFrame(allocator: std.mem.Allocator, line: []const u8) !InputFrame {
 pub const LineBuffer = struct {
     pub const limit = 16 * 1024 * 1024;
     pub const Event = union(enum) { line: []const u8, oversized };
-    bytes: std.ArrayList(u8) = .{},
+    bytes: std.ArrayList(u8) = .empty,
     discarding: bool = false,
     delivered: bool = false,
 
@@ -270,7 +270,7 @@ pub fn emitPong(writer: *std.Io.Writer) !void {
     try jw.objectField("type");
     try jw.write("pong");
     try jw.objectField("ts");
-    try jw.write(std.time.milliTimestamp());
+    try jw.write(platform.wallMillis());
     try jw.endObject();
     try writer.writeAll("\n");
 }
@@ -309,7 +309,7 @@ pub fn startupFailure(writer: *std.Io.Writer, reason: []const u8, stage: []const
 }
 
 /// Map a stdout write error to daemon exit code (`BrokenPipe` exits 0, others 2).
-pub fn writeFailureExit(cause: ?std.fs.File.WriteError) u8 {
+pub fn writeFailureExit(cause: ?std.Io.File.Writer.Error) u8 {
     return if ((cause orelse return 2) == error.BrokenPipe) 0 else 2;
 }
 
@@ -505,3 +505,5 @@ test "writeFailureExit and startupFailure map codes cleanly" {
     try testing.expectEqual(@as(u8, 2), try startupFailure(&out.writer, "spawn_failed", "cwd"));
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"stage\":\"cwd\"") != null);
 }
+
+const platform = @import("platform");

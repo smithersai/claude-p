@@ -15,7 +15,7 @@ fn fuzzStopScan(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: stop_scan never crashes or leaks on arbitrary JSONL/payload input" {
-    try std.testing.fuzz({}, fuzzStopScan, .{
+    try raw_fuzz.run({}, fuzzStopScan, .{
         .corpus = &.{
             "{\"ok\":true}",
             "{\"type\":\"tool_use\"}",
@@ -24,3 +24,5 @@ test "fuzz: stop_scan never crashes or leaks on arbitrary JSONL/payload input" {
         },
     });
 }
+
+const raw_fuzz = @import("../raw_fuzz.zig");

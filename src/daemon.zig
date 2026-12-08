@@ -111,7 +111,7 @@ fn prepareSpawnCommand(
 /// Daemon entry. Runs until stdin EOF or until the child `claude` exits.
 pub fn run(allocator: std.mem.Allocator, opts: Options) RunError!u8 {
     var stdout_buf: [16 * 1024]u8 = undefined;
-    var stdout_writer = std.fs.File.stdout().writer(&stdout_buf);
+    var stdout_writer = std.Io.File.stdout().writerStreaming(platform.io(), &stdout_buf);
     return runWithIo(allocator, opts, std.posix.STDIN_FILENO, &stdout_writer.interface) catch |e| switch (e) {
         error.WriteFailed => protocol.writeFailureExit(stdout_writer.err),
         error.OutOfMemory, error.InvalidExtraSettings, error.InvalidOptions => |err| return err,
@@ -133,7 +133,7 @@ pub fn runWithIo(
         driver_mod.clearInterrupt();
         return 130;
     }
-    var thread_safe: std.heap.ThreadSafeAllocator = .{ .child_allocator = backing_allocator };
+    var thread_safe: platform.LockedAllocator = .{ .child_allocator = backing_allocator };
     const allocator = thread_safe.allocator();
     const drv_opts = toDriverOptions(opts);
     driver_mod.validateOptions(drv_opts) catch return error.InvalidOptions;
@@ -170,14 +170,15 @@ pub fn runWithIo(
     };
     defer driver_mod.freeChildEnv(allocator, &env_list);
 
-    const fifo_z = try allocator.dupeZ(u8, harness.fifo_path);
+    const fifo_z = try allocator.dupeSentinel(u8, harness.fifo_path, 0);
     defer allocator.free(fifo_z);
-    const fifo_fd = std.posix.openZ(
+    const fifo_fd = std.posix.openatZ(
+        std.c.AT.FDCWD,
         fifo_z,
         .{ .ACCMODE = .RDONLY, .NONBLOCK = true, .CLOEXEC = true },
         0,
     ) catch return protocol.startupFailure(stdout, "spawn_failed", "fifo_open");
-    defer std.posix.close(fifo_fd);
+    defer platform.close(fifo_fd);
 
     return runSessionLoop(
         allocator,
@@ -214,7 +215,7 @@ fn runSessionLoop(
     };
     defer shared.deinitBuffers();
     const sink: zmux.native.EventSink = .{ .context = @ptrCast(&shared), .emit = driver_mod.onZmuxEvent };
-    const session = zmux.NativeSession.create(allocator, .{
+    const session = zmux.NativeSession.create(allocator, platform.io(), .{
         .id = "claude-p-daemon",
         .shell = "/bin/sh",
         .command = shell_cmd,
@@ -230,7 +231,7 @@ fn runSessionLoop(
 
     const start_deadline = trace_start +
         @as(i128, @intCast(opts.session_start_timeout_ms)) * std.time.ns_per_ms;
-    const interval = protocol.ptyTraceInterval(opts.debug, std.posix.getenv("CLAUDE_P_PTY_TRACE"));
+    const interval = protocol.ptyTraceInterval(opts.debug, platform.getenv("CLAUDE_P_PTY_TRACE"));
     var loop: runtime.DaemonLoop = .{
         .allocator = allocator,
         .opts = opts,
@@ -402,10 +403,12 @@ test "re-export: readInputFrame returns ping" {
 test "re-export: readFileRange reads slice from temporary file" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "a", .data = "hello" });
-    const f = try tmp.dir.openFile("a", .{});
-    defer f.close();
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "a", .data = "hello" });
+    const f = try tmp.dir.openFile(platform.io(), "a", .{});
+    defer f.close(platform.io());
     const s = try readFileRange(testing.allocator, f, 1, 4);
     defer testing.allocator.free(s);
     try testing.expectEqualStrings("ell", s);
 }
+
+const platform = @import("platform");

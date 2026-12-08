@@ -9,12 +9,12 @@
       "title": "System Overview and World Model",
       "kind": "overview",
       "document": ".smithers/wiki/pages/index.md",
-      "sha256": "0b618790ad90ea1013030de6c37e0f8b95bd33bc37f73fd5d6ec60e8ae7de4c5",
+      "sha256": "4e7d3c402cced910875b1d9037df0740fac002ed3b8a085872ce4409f93df786",
       "inputs": {
-        "README.md": "266beaffe13b8abc794b88d8d8df9d9a165e5a43595918c198497438e992c5ce",
-        "SPEC.md": "5417284c3098d197aaeecebd981280db4f07825e11cfada12ba00c54e3e01584",
-        "CLAUDE.md": "90b2e86f15c5b2f986056adaf142971587b27410813d498489f2eacc225ccfe3",
-        "build.zig": "d9d0f9dc2b92ef6fd9364254b9ea8cb4063f8b0fbbf62fa51f3e2daae2d996cf",
+        "README.md": "be602441d91d71b0f533109fd2535a7a3cb82c4ef022233800754d4dac51a2ea",
+        "SPEC.md": "8b6a141993526d0a134e77c47c999c08d5a53320cb80344205cd960284983676",
+        "CLAUDE.md": "7e727d214c6dfd62d3136a9b9481ad01b335e841ce5ec7387990fa29e47f5c07",
+        "build.zig": "e51c908dd2e0a47391b5edf5ef61fbffed2d378f3416a0740a34a2f5de769204",
         "src/root.zig": "1286ae5de11679c4776e3d69b005064ff6767451fa9d6a19a8536f55a0c6ad67"
       }
     },
@@ -23,11 +23,11 @@
       "title": "PTY Lifecycle, zmux Threading, and DEC Queries",
       "kind": "subsystem",
       "document": ".smithers/wiki/pages/pty-and-zmux.md",
-      "sha256": "b1cc63bbea71ab65782aca7f9a6d896f0fc181f3ee4dfb8a054bd9803c7fbb81",
+      "sha256": "838034f8b80dd27e457fa6b0c85279e524681f375d8fcd87ecb2939b8dd677b8",
       "inputs": {
-        "src/terminal.zig": "be5a1f8a4c7096582424dc5f5b8a6de3774d32871395d2d390bd0a0fa702327b",
-        "src/driver.zig": "e99ec1d56eec83448d9f84f9966153fe61bd1b2c281379e887a66a14db8d3811",
-        "build.zig.zon": "50c91239704786a2e292aa34c0488da21da254a0cdebe9672c04518340d529cc"
+        "src/terminal.zig": "d9212c0f3a3daa9a60a6091a85348c9dc43aba5944c4327a4e83811c35d2ff40",
+        "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca",
+        "build.zig.zon": "e38d3036f790c51cbb9626f828c16b1e0ebb39c1e5cfdb0672ff833ed745440d"
       }
     },
     {
@@ -37,8 +37,8 @@
       "document": ".smithers/wiki/pages/startup-dialogs-and-paste.md",
       "sha256": "85121a19e013cac83f6f84e397d8c55f7d4395465121b7058a88e731e89227bc",
       "inputs": {
-        "src/driver.zig": "e99ec1d56eec83448d9f84f9966153fe61bd1b2c281379e887a66a14db8d3811",
-        "src/args.zig": "be2fb9b25598468c95cce438541ffb1140dded56e1678409625e4c84874921af"
+        "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca",
+        "src/args.zig": "c5422cf777fdabdbc36382bdae3d0e10b6919eea99ca351f63df0cf2eeea4f57"
       }
     },
     {
@@ -48,8 +48,8 @@
       "document": ".smithers/wiki/pages/hook-relay-and-fifo.md",
       "sha256": "9cf70b557e23849ca405e339c95edc65596e10d883f119976e581881f4a7fd28",
       "inputs": {
-        "src/hook.zig": "0284e18cfc4b9c0dcda95ec1a632d55ae7a9386c2453ef4616ffa1750cf64cdf",
-        "src/driver.zig": "e99ec1d56eec83448d9f84f9966153fe61bd1b2c281379e887a66a14db8d3811"
+        "src/hook.zig": "520f727c0f98d15b79e0a420fecf0484b8c4315633918516df0fa2d393d10ffb",
+        "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca"
       }
     },
     {
@@ -59,8 +59,8 @@
       "document": ".smithers/wiki/pages/transcript-and-streaming.md",
       "sha256": "cf922251d783d2310805cb0b1addd90f2b7bf778a0ce86457ca7ebd4b9c04d39",
       "inputs": {
-        "src/transcript.zig": "f2757cb6e827b180b59da31be4603b1b2b4eb1954c28f72a4c59055eb5a6777c",
-        "src/stream.zig": "221ce6df6710f87dcafca7ba6a7c2c408090fe5afde95b41abf4fcef8891bf30",
+        "src/transcript.zig": "d0f07112f005bc2960f37afdbb95ae8149ab9397845b045427122dfd082c45ee",
+        "src/stream.zig": "81cccbcceb17b83ba78d87521fb913b5763ab45fa24ea5c63ff5fb6eba968c4a",
         "src/emit.zig": "aa50c3a2608cab832145e2e5c2937bd0eb20a091b23fe01c8e4b4d751f041d0a"
       }
     },
@@ -71,8 +71,8 @@
       "document": ".smithers/wiki/pages/daemon-protocol.md",
       "sha256": "9105654cdc90d062c914a0621157dd8025925a3969662a24aa1926769e45b89d",
       "inputs": {
-        "src/daemon.zig": "b686a5433ccea217262d575efde1a334255a35d28e89cec34e7799e1a44721aa",
-        "src/main.zig": "249732378fdcc1b58bc1c5ffd8d6910600a4dad1f70a91c3bb5e722661fa2f57",
+        "src/daemon.zig": "86ccb77b039eefd556427cb9b403853f9afadc7bf2819fec8ac518bf24c7de41",
+        "src/main.zig": "001685067e49bf3141b50bed2ecfd6ad31989439f0e33b81f47f55db0e8482f9",
         "src/emit.zig": "aa50c3a2608cab832145e2e5c2937bd0eb20a091b23fe01c8e4b4d751f041d0a"
       }
     },
@@ -81,13 +81,13 @@
       "title": "Supply-Chain Trust Root and Automated Releases",
       "kind": "operations",
       "document": ".smithers/wiki/pages/supply-chain-and-releases.md",
-      "sha256": "4de7dcdbf04599d86d23ac2a83eac80e99e12a3091e2469bf33b3ead55a54cad",
+      "sha256": "4d8518c7dd814e0eac6072f0890a0f79ce98ea42f05690f4e3903b50cbe7c73a",
       "inputs": {
         "package.json": "7442fc884987c019042b8a99e28bd311008081815bcdf061b19540bb0fcb4a72",
         "bin/claude-p.js": "3a7427f1fa020ddd013c387b164d9075ef5b11beda6e18ef518da3456e5dd813",
         "scripts/install.js": "4d110b8e9f8351cf179128bfc5bd3925480f4e36acda94907ebaeaf66bca3815",
         "scripts/publish.mjs": "3ab011c13c70ec1e92b9a82f4462f8037f9dbd36b6381d17a249731281081156",
-        ".github/workflows/release.yml": "1046d0dce236a3d7a8395b341ca1b39472861e0177f7f4cffc7b2b0b6fd9f96d"
+        ".github/workflows/release.yml": "e48275d33dca38c7ac43a435cb20dcf240a6480c079f4b889cc33ab6800cdf16"
       }
     },
     {
@@ -95,11 +95,11 @@
       "title": "Property Suites, Coverage-Guided Fuzzing, and Lighthouse Backpressure",
       "kind": "quality",
       "document": ".smithers/wiki/pages/fuzzing-and-verification.md",
-      "sha256": "95b7f33edb8c336bdaa25facf856421a5e53ec578af519d38d4a0a3a8486e66e",
+      "sha256": "5783fdf7206875c0c90d20095ba835b465829a4ed31594f5ff83663ef3aa8cca",
       "inputs": {
         "tests/prop_fuzz.zig": "5db1d1edccd1585bf5839c783da4f14be4d6cc122102aebbf066dd2615593a60",
-        "tests/integration.zig": "fae01c73fff7b1ff4f75c510147bb62c316ab200a5d1ef2f5e42a96d36bef764",
-        "scripts/fuzz-linux.sh": "c110f842f713fbeb2f51598a56433ef90fb4d4ceb8f5111854c1e48dcd08b098",
+        "tests/integration.zig": "0cf9132e8e7c96c5414b24263d5c197818cb36b91b551c36b5d84582c124c805",
+        "scripts/fuzz-linux.sh": "b73315e9b98a0e57db854ca8ca8afe80f659d1eb0d185f19cd093efc32404e77",
         ".agents/uphill/uphill.yaml": "4eb8a91e1c67efea92c6a02f8e5bc4963ff4f8cf493cf485b74b0bd36e1405ac"
       }
     },
@@ -111,8 +111,8 @@
       "sha256": "3cce61aea53553e1a42b232207b1429c98d1af995a9c14675e784146632bd18f",
       "inputs": {
         ".smithers/WORKSPACE.ts": "8871f00efe67180a608bac58307301daeb41ef8d433f6ae05b99884b0677ad61",
-        ".smithers/PACKAGE.ts": "ed4950b76ac840e3ccf3f5093234e33b1b1294dfc6661acd4eefe34f38dccb30",
-        ".smithers/FACTORY.ts": "3ccb8d4c1a8011317d43df52b6acbe89a9378b36d80243544634d02af41bfe8b",
+        ".smithers/PACKAGE.ts": "1636525f3c49561c8508c43acc24928a13a9d6bdec86b453d37db8fc1f46a09b",
+        ".smithers/FACTORY.ts": "09040a1a0b33d07088cf7bc48568257266147a1069bed75c237f0ebf82aa008b",
         ".smithers/trust-policy.json": "3c1b69e81eca95bccaed51be6f0fd69fa713ff39907772ba8fcfa52c8f3180e9"
       }
     },
@@ -123,11 +123,11 @@
       "document": ".smithers/wiki/pages/contributing-and-triage.md",
       "sha256": "94fbf0b87e36ec5776c4163a95fb9d74af86cad2b49bf84f0649655959e52d30",
       "inputs": {
-        ".smithers/FACTORY.ts": "3ccb8d4c1a8011317d43df52b6acbe89a9378b36d80243544634d02af41bfe8b",
+        ".smithers/FACTORY.ts": "09040a1a0b33d07088cf7bc48568257266147a1069bed75c237f0ebf82aa008b",
         ".smithers/trust-policy.json": "3c1b69e81eca95bccaed51be6f0fd69fa713ff39907772ba8fcfa52c8f3180e9",
         ".smithers/instructions/agent.md": "3350788c81c5a6f213f4e8ebb059f675adb8581464c2395a0914731a2dd48ef9"
       }
     }
   ],
-  "digest": "13c30e740b6ffbd6bafc1545d7e81bd1a1b7dddae710d40a5da02d3305cc8847"
+  "digest": "1022a2fc4326ef70357099b2b515c01ebd83e7f6a46abd2523ec409a310e35de"
 }

@@ -20,7 +20,7 @@ fn fuzzRecordAndFallback(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: FinalizerState recordStop + resolveFinalSummary never crashes or leaks" {
-    try std.testing.fuzz({}, fuzzRecordAndFallback, .{
+    try raw_fuzz.run({}, fuzzRecordAndFallback, .{
         .corpus = &.{
             "\x00{\"session_id\":\"s\",\"last_assistant_message\":\"ok\"}",
             "\x01{\"session_id\":\"s\",\"error\":\"overloaded\"}",
@@ -29,3 +29,5 @@ test "fuzz: FinalizerState recordStop + resolveFinalSummary never crashes or lea
         },
     });
 }
+
+const raw_fuzz = @import("../raw_fuzz.zig");

@@ -225,7 +225,7 @@ fn runSession(caller_allocator: std.mem.Allocator, opts: Options) RunError!Resul
     defer if (cwd) |dir| caller_allocator.free(dir);
     const debug_screen = debugScreenEnabled(opts.debug);
 
-    var tsa: std.heap.ThreadSafeAllocator = .{ .child_allocator = caller_allocator };
+    var tsa: platform.LockedAllocator = .{ .child_allocator = caller_allocator };
     const allocator = tsa.allocator();
     const trace_start: i128 = monotonicNs();
     const deadline_ns = if (opts.timeout_ms == 0)
@@ -291,14 +291,15 @@ fn spawnAndExecute(
     env_items: []const []const u8,
 ) RunError!Result {
     std.debug.assert(opts.prompt.len > 0 and harness.nonce.len == hook_mod.nonce_len);
-    const fifo_z = try allocator.dupeZ(u8, harness.fifo_path);
+    const fifo_z = try allocator.dupeSentinel(u8, harness.fifo_path, 0);
     defer allocator.free(fifo_z);
-    const fifo_fd = std.posix.openZ(
+    const fifo_fd = std.posix.openatZ(
+        std.c.AT.FDCWD,
         fifo_z,
         .{ .ACCMODE = .RDONLY, .NONBLOCK = true, .CLOEXEC = true },
         0,
     ) catch return RunError.SpawnFailed;
-    defer std.posix.close(fifo_fd);
+    defer platform.close(fifo_fd);
     std.debug.assert(fifo_fd >= 0);
 
     var shared: SharedState = .{
@@ -311,7 +312,7 @@ fn spawnAndExecute(
     defer shared.deinitBuffers();
 
     const sink: zmux.native.EventSink = .{ .context = @ptrCast(&shared), .emit = runtime.onZmuxEvent };
-    const pty = zmux.NativeSession.create(allocator, .{
+    const pty = zmux.NativeSession.create(allocator, platform.io(), .{
         .id = "claude-p",
         .shell = "/bin/sh",
         .command = shell_cmd,
@@ -446,7 +447,7 @@ test "isContinuationRecord: ignores matching user prompt" {
 test "onZmuxEvent: queues DEC replies and tracks byte count" {
     var shared: SharedState = .{ .session = undefined, .debug = false };
     defer shared.deinitBuffers();
-    onZmuxEvent(@ptrCast(&shared), .{ .pane_output = .{ .pane_id = "p", .data = "hi\x1b[c" } });
+    onZmuxEvent(@ptrCast(&shared), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "p", .data = "hi\x1b[c" } });
     try testing.expectEqualStrings("\x1b[?1;2c", shared.pending_to_pty.items);
     try testing.expectEqual(@as(u64, 5), shared.bytes_seen.load(.seq_cst));
 }
@@ -454,8 +455,8 @@ test "onZmuxEvent: queues DEC replies and tracks byte count" {
 test "pumpStream: writes complete lines and propagates write error" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = "{\"a\":1}\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "{\"a\":1}\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var tailer = try stream_mod.Tailer.open(testing.allocator, path);
     defer tailer.deinit();
@@ -480,3 +481,5 @@ test "promptWatchdogAction: waits, reinjects, then gives up" {
     try testing.expectEqual(WatchdogAction.reinject, promptWatchdogAction(false, 1, prompt_accept_timeout_ms + 1));
     try testing.expectEqual(WatchdogAction.give_up, promptWatchdogAction(false, max_prompt_injections, prompt_accept_timeout_ms + 1));
 }
+
+const platform = @import("platform");

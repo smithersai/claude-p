@@ -33,7 +33,7 @@ fn fuzzSessionHandleEvent(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: SessionRunner.handleHookEvent never crashes or leaks on arbitrary payloads" {
-    try std.testing.fuzz({}, fuzzSessionHandleEvent, .{
+    try raw_fuzz.run({}, fuzzSessionHandleEvent, .{
         .corpus = &.{
             "\x00{\"prompt\":\"hello world\"}",
             "\x01{\"last_assistant_message\":\"done\"}",
@@ -43,3 +43,5 @@ test "fuzz: SessionRunner.handleHookEvent never crashes or leaks on arbitrary pa
         },
     });
 }
+
+const raw_fuzz = @import("../raw_fuzz.zig");

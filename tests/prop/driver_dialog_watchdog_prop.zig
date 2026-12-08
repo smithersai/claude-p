@@ -26,7 +26,8 @@ const ansi = [_][]const u8{ "\x1b[0m", "\x1b[38;5;153m", "\x1b[?25l", "\x1b[4G",
 const escapes = [_][]const u8{
     "\x1b",             "\x1b[",           "\x1b[38;5;",       "\x1b[ !",                "\x1b[?25h",      "\x1b[0m",
     "\x1b]0;title\x07", "\x1b]unfinished", "\x1b]title\x1b\\", "\x1bPpayload\x07\x1b\\", "\x1bXabc\x1b\\", "\x1b^abc\x1b\\",
-    "\x1b_abc\x1b\\",   "\x1bP\x1b",       "\x1b\xff",         "\x1b\x1b[",              "\x00\xff",       "❯",
+    "\x1b_abc\x1b\\",   "\x1bP\x1b",       "\x1b\xff",         "\x1b\x1b[",              "\x00\xff",
+    "❯",
     "a\r\nb",
 };
 
@@ -63,11 +64,13 @@ const escapes_fuzz_corpus = [_][]const u8{
     "\x1b[38;5;",       "\x1b[ !",         "\x1b[?25h",        "\x1b[0m",
     "\x1b]0;title\x07", "\x1b]unfinished", "\x1b]title\x1b\\", "\x1bPpayload\x07\x1b\\",
     "\x1bXabc\x1b\\",   "\x1b^abc\x1b\\",  "\x1b_abc\x1b\\",   "\x1bP\x1b\\",
-    "\x1b\xff\x1b[",    "\x00\xff❯a",    "a\r\nb",
+    "\x1b\xff\x1b[",
+    "\x00\xff❯a",
+    "a\r\nb",
 };
 
 test "fuzz stripping arbitrary raw PTY bytes into bounded buffers" {
-    try testing.fuzz({}, checkStrip, .{ .corpus = &escapes_fuzz_corpus });
+    try raw_fuzz.run({}, checkStrip, .{ .corpus = &escapes_fuzz_corpus });
 }
 
 test "strip properties across 3000 mixed binary and truncated control streams" {
@@ -89,7 +92,7 @@ test "strip properties across 3000 mixed binary and truncated control streams" {
         }
         try checkStrip({}, raw);
     }
-    try checkStrip({}, "x" ** 8193);
+    try checkStrip({}, repeat("x", 8193));
 }
 
 fn allocatingStrip(allocator: std.mem.Allocator) !void {
@@ -135,10 +138,16 @@ fn checkDialogBytes(_: void, input: []const u8) !void {
 }
 
 test "fuzz classification and decisions on arbitrary PTY screens and partial repaints" {
-    try testing.fuzz({}, checkDialogBytes, .{ .corpus = &.{
-        "\x00\xff\xe2\x9d",                                           "❯ Yes",                                                      "\x1b]trust folder\x07\x1bP❯ Yes, I trust\x1b\\",
-        "folder trust\r\n❯\x1b[4GNo,\nexit\r\nYes, I trust",        "folder trust ❯ Yes, proceed\r❯ No, exit",                  "bypass permissions\n❯ 2. Yes, I accept",
-        "loading development channels\n❯ 1. I am using\r\n2. Exit", "Trust folder\n❯ No, exit\n❯ Yes, I trust\n? FORSHORTCUTS", "1" ** 80 ++ ". Yes, I trust this folder\n❯ 9 . No, exit\x1b[38;",
+    try raw_fuzz.run({}, checkDialogBytes, .{ .corpus = &.{
+        "\x00\xff\xe2\x9d",
+        "❯ Yes",
+        "\x1b]trust folder\x07\x1bP❯ Yes, I trust\x1b\\",
+        "folder trust\r\n❯\x1b[4GNo,\nexit\r\nYes, I trust",
+        "folder trust ❯ Yes, proceed\r❯ No, exit",
+        "bypass permissions\n❯ 2. Yes, I accept",
+        "loading development channels\n❯ 1. I am using\r\n2. Exit",
+        "Trust folder\n❯ No, exit\n❯ Yes, I trust\n? FORSHORTCUTS",
+        repeat("1", 80) ++ ". Yes, I trust this folder\n❯ 9 . No, exit\x1b[38;",
     } });
 }
 
@@ -511,7 +520,7 @@ fn checkFailureScreen(_: void, raw: []const u8) anyerror!void {
 }
 
 test "fuzz failure screens stay bounded, printable, and free of blank lines" {
-    try testing.fuzz({}, checkFailureScreen, .{ .corpus = &.{
+    try raw_fuzz.run({}, checkFailureScreen, .{ .corpus = &.{
         "\r\n\r\n",
         "\x1b[31msh: claude: command not found\x1b[0m\r\n",
         "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\nn\no\np\nq\nr\n",
@@ -533,7 +542,9 @@ test "failure screens over 3000 random PTY captures keep the last lines in order
         const lines = r.uintLessThan(usize, 60);
         for (0..lines) |i| {
             try raw.appendSlice(testing.allocator, noise[r.uintLessThan(usize, noise.len)]);
-            try raw.writer(testing.allocator).print("row{d}", .{i});
+            var row_buf: [32]u8 = undefined;
+            const row = try std.fmt.bufPrint(&row_buf, "row{d}", .{i});
+            try raw.appendSlice(testing.allocator, row);
             try raw.appendSlice(testing.allocator, noise[r.uintLessThan(usize, noise.len)]);
             try raw.appendSlice(testing.allocator, "\r\n");
         }
@@ -564,7 +575,7 @@ test "failure screens over 3000 random PTY captures keep the last lines in order
 test "hook traces carry the event name and payload size and nothing else" {
     var prng = std.Random.DefaultPrng.init(0x11_0001);
     const r = prng.random();
-    const events = std.enums.values(@typeInfo(@TypeOf(driver.formatHookTrace)).@"fn".params[1].type.?);
+    const events = std.enums.values(@typeInfo(@TypeOf(driver.formatHookTrace)).@"fn".param_types[1].?);
     for (0..2000) |_| {
         const event = events[r.uintLessThan(usize, events.len)];
         const len = r.int(usize);
@@ -615,3 +626,7 @@ test "dialog intent honors value boundaries, the end of options and the final pe
         .extra_args = &.{ "--permission-mode=bypassPermissions", "--permission-mode", "default" },
     }, .bypass_permissions));
 }
+
+const repeat = @import("repeat").bytes;
+
+const raw_fuzz = @import("../raw_fuzz.zig");

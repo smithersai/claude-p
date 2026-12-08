@@ -171,28 +171,28 @@ pub fn respondToDecQueriesSized(
 const testing = std.testing;
 
 test "DA1 query gets a response" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "\x1b[c", &out);
     try testing.expectEqualStrings("\x1b[?1;2c", out.items);
 }
 
 test "DA2 query gets a response" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "\x1b[>c", &out);
     try testing.expectEqualStrings("\x1b[>0;0;0c", out.items);
 }
 
 test "DSR cursor position responds with 1;1" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "\x1b[6n", &out);
     try testing.expectEqualStrings("\x1b[1;1R", out.items);
 }
 
 test "XTVERSION query responds with DCS string" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "\x1b[>q", &out);
     try testing.expect(std.mem.startsWith(u8, out.items, "\x1bP>|claude-p"));
@@ -200,14 +200,14 @@ test "XTVERSION query responds with DCS string" {
 }
 
 test "ignores non-CSI bytes" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "hello world without esc", &out);
     try testing.expectEqual(@as(usize, 0), out.items.len);
 }
 
 test "multiple queries in one chunk" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "hi\x1b[cthere\x1b[>cyo", &out);
     try testing.expect(std.mem.indexOf(u8, out.items, "\x1b[?1;2c") != null);
@@ -215,7 +215,7 @@ test "multiple queries in one chunk" {
 }
 
 test "window-size reply reports the configured rows and cols" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "\x1b[18t", &out);
     try testing.expectEqualStrings("\x1b[8;40;120t", out.items);
@@ -231,7 +231,7 @@ test "window-size reply reports the configured rows and cols" {
 }
 
 test "DecDecoder answers a query split across two feeds" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
 
     // The stateless scanner drops both halves.
@@ -253,17 +253,17 @@ test "DecDecoder answers a query split across two feeds" {
 }
 
 test "DecDecoder drops an overlong CSI and still answers the next query" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     var decoder: DecDecoder = .{};
-    try decoder.feed(testing.allocator, "\x1b[" ++ "0;" ** 64, &out);
+    try decoder.feed(testing.allocator, "\x1b[" ++ repeat("0;", 64), &out);
     try testing.expectEqual(@as(usize, 0), decoder.carry_len);
     try decoder.feed(testing.allocator, "0c\x1b[c", &out);
     try testing.expectEqualStrings("\x1b[?1;2c", out.items);
 }
 
 test "DecDecoder reset drops the pending sequence" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     var decoder: DecDecoder = .{};
     try decoder.feed(testing.allocator, "\x1b[6", &out);
@@ -274,77 +274,77 @@ test "DecDecoder reset drops the pending sequence" {
 }
 
 test "DA1 explicit 0 parameter gets a response" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "\x1b[0c", &out);
     try testing.expectEqualStrings("\x1b[?1;2c", out.items);
 }
 
 test "DA1 non-zero parameter is ignored" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "\x1b[1c\x1b[2c", &out);
     try testing.expectEqualStrings("", out.items);
 }
 
 test "DA2 explicit 0 parameter gets a response" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "\x1b[>0c", &out);
     try testing.expectEqualStrings("\x1b[>0;0;0c", out.items);
 }
 
 test "DA2 non-zero parameter is ignored" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "\x1b[>1c", &out);
     try testing.expectEqualStrings("", out.items);
 }
 
 test "XTVERSION explicit 0 parameter responds and non-zero is ignored" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "\x1b[>0q\x1b[>1q\x1b[q", &out);
     try testing.expectEqualStrings("\x1bP>|claude-p\x1b\\", out.items);
 }
 
 test "DSR non-6 and private-gt 6n are ignored" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "\x1b[5n\x1b[>6n\x1b[n", &out);
     try testing.expectEqualStrings("", out.items);
 }
 
 test "window-size query ignores non-18 and private-gt 18t" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "\x1b[19t\x1b[>18t\x1b[t", &out);
     try testing.expectEqualStrings("", out.items);
 }
 
 test "ESC interrupting an incomplete CSI starts a fresh query" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "\x1b[6\x1b[c", &out);
     try testing.expectEqualStrings("\x1b[?1;2c", out.items);
 }
 
 test "repeated ESC bytes before bracket still recognise CSI" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "\x1b\x1b[6n", &out);
     try testing.expectEqualStrings("\x1b[1;1R", out.items);
 }
 
 test "intermediate bytes after params prevent false matches" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     try respondToDecQueries(testing.allocator, "\x1b[0 c\x1b[6 n\x1b[18 t", &out);
     try testing.expectEqualStrings("", out.items);
 }
 
 test "empty chunk and non-bracket ESC sequence produce no reply" {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     var decoder: DecDecoder = .{};
     try decoder.feed(testing.allocator, "", &out);
@@ -352,3 +352,5 @@ test "empty chunk and non-bracket ESC sequence produce no reply" {
     try testing.expectEqualStrings("", out.items);
     try testing.expectEqual(@as(usize, 0), decoder.carry_len);
 }
+
+const repeat = @import("repeat").bytes;

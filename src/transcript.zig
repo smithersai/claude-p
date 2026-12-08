@@ -54,12 +54,12 @@ pub fn parseWithOptions(allocator: std.mem.Allocator, bytes: []const u8, opts: P
 
 const RecordAcc = struct {
     allocator: std.mem.Allocator,
-    final_text: std.ArrayList(u8) = .{},
-    session_id: std.ArrayList(u8) = .{},
-    replay: std.ArrayList(u8) = .{},
+    final_text: std.ArrayList(u8) = .empty,
+    session_id: std.ArrayList(u8) = .empty,
+    replay: std.ArrayList(u8) = .empty,
     usage: Usage = .{},
     result_usage: Usage = .{},
-    result_fields: std.EnumSet(std.meta.FieldEnum(Usage)) = .initEmpty(),
+    result_fields: std.EnumSet(std.meta.FieldEnum(Usage)) = .empty,
     permission_denials: ?[]u8 = null,
     usage_by_id: std.StringHashMapUnmanaged(Usage) = .{},
     id_arena: std.heap.ArenaAllocator,
@@ -91,7 +91,7 @@ const RecordAcc = struct {
     }
 
     fn resetTerminalOverrides(self: *RecordAcc) void {
-        self.result_fields = .initEmpty();
+        self.result_fields = .empty;
         self.result_turns = null;
         self.total_cost_usd = 0;
         self.duration_api_ms = 0;
@@ -102,7 +102,7 @@ const RecordAcc = struct {
 
     fn applyAssistant(self: *RecordAcc, obj: std.json.ObjectMap) ParseError!?[]const u8 {
         self.saw_assistant = true;
-        const msg = objectField(obj, "message") orelse std.json.ObjectMap.init(self.allocator);
+        const msg = objectField(obj, "message") orelse std.json.ObjectMap.empty;
         const id = stringField(msg, "id");
         if (id == null or self.last_msg_id == null or !std.mem.eql(u8, id.?, self.last_msg_id.?)) {
             self.final_text.clearRetainingCapacity();
@@ -116,9 +116,9 @@ const RecordAcc = struct {
                 self.num_turns +|= 1;
             }
             if (msg_usage) |u| {
-                inline for (std.meta.fields(Usage)) |field| {
-                    const n = unsignedField(u64, u, field.name) orelse 0;
-                    if (n != 0) @field(entry.value_ptr.*, field.name) = n;
+                inline for (@typeInfo(Usage).@"struct".field_names) |field_name| {
+                    const n = unsignedField(u64, u, field_name) orelse 0;
+                    if (n != 0) @field(entry.value_ptr.*, field_name) = n;
                 }
             }
             self.last_msg_id = entry.key_ptr.*;
@@ -148,10 +148,10 @@ const RecordAcc = struct {
         }
         try self.applyResultText(obj);
         if (objectField(obj, "usage")) |u| {
-            inline for (std.meta.fields(Usage)) |field| {
-                if (unsignedField(u64, u, field.name)) |n| {
-                    @field(self.result_usage, field.name) = n;
-                    self.result_fields.insert(@field(std.meta.FieldEnum(Usage), field.name));
+            inline for (@typeInfo(Usage).@"struct".field_names) |field_name| {
+                if (unsignedField(u64, u, field_name)) |n| {
+                    @field(self.result_usage, field_name) = n;
+                    self.result_fields.insert(@field(std.meta.FieldEnum(Usage), field_name));
                 }
             }
         }
@@ -232,9 +232,9 @@ const RecordAcc = struct {
         std.debug.assert(self.saw_assistant);
         var usage_iter = self.usage_by_id.valueIterator();
         while (usage_iter.next()) |u| self.usage.add(u.*);
-        inline for (std.meta.fields(Usage)) |field| {
-            if (self.result_fields.contains(@field(std.meta.FieldEnum(Usage), field.name))) {
-                @field(self.usage, field.name) = @field(self.result_usage, field.name);
+        inline for (@typeInfo(Usage).@"struct".field_names) |field_name| {
+            if (self.result_fields.contains(@field(std.meta.FieldEnum(Usage), field_name))) {
+                @field(self.usage, field_name) = @field(self.result_usage, field_name);
             }
         }
         const final_text = try self.final_text.toOwnedSlice(self.allocator);
@@ -400,8 +400,8 @@ test "parseFileFromOffset: mid-file offset isolates new turn" {
     defer tmp.cleanup();
     const t1 = "{\"type\":\"assistant\",\"sessionId\":\"s1\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"old\"}]}}\n";
     const t2 = "{\"type\":\"assistant\",\"sessionId\":\"s1\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"new\"}]}}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = t1 ++ t2 });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = t1 ++ t2 });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var s = try parseFileFromOffset(testing.allocator, path, t1.len);
     defer s.deinit(testing.allocator);
@@ -413,8 +413,8 @@ test "parseFileFromOffset: offset at EOF returns NoAssistantMessage" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const t1 = "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = t1 });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = t1 });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     try testing.expectError(ParseError.NoAssistantMessage, parseFileFromOffset(testing.allocator, path, t1.len));
 }
@@ -424,8 +424,8 @@ test "parseFileFromOffset: offset inside line skips torn fragment" {
     defer tmp.cleanup();
     const t1 = "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"old\"}]}}\n";
     const t2 = "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"new\"}]}}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = t1 ++ t2 });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = t1 ++ t2 });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var s = try parseFileFromOffset(testing.allocator, path, 10);
     defer s.deinit(testing.allocator);
@@ -435,8 +435,8 @@ test "parseFileFromOffset: offset inside line skips torn fragment" {
 test "parseFile: reads regular file from byte 0" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}}\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}}\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var s = try parseFile(testing.allocator, path);
     defer s.deinit(testing.allocator);
@@ -530,3 +530,5 @@ test "parse: ignores non-object JSON lines and falls back to camelCase sessionId
     try testing.expectEqualStrings("camel-sid", s.session_id);
     try testing.expectEqualStrings("ok", s.final_text);
 }
+
+const platform = @import("platform");

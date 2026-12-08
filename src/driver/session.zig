@@ -39,7 +39,7 @@ pub const SessionRunner = struct {
     trace_start: i128 = 0,
     deadline_ns: i128 = std.math.maxInt(i128),
     fifo_fd: std.posix.fd_t = -1,
-    nonce: []const u8 = "0" ** hook_mod.nonce_len,
+    nonce: []const u8 = repeat("0", hook_mod.nonce_len),
     shared: *SharedState,
     session: *zmux.NativeSession = undefined,
     resumed: bool = false,
@@ -51,7 +51,7 @@ pub const SessionRunner = struct {
     last_progress_ns: i128 = 0,
     last_transcript_size: u64 = 0,
     exited_seen_ns: ?i128 = null,
-    fifo_buf: std.ArrayList(u8) = .{},
+    fifo_buf: std.ArrayList(u8) = .empty,
     fin: finalizer.FinalizerState,
     tailer_open_attempts: u32 = 0,
 
@@ -63,7 +63,7 @@ pub const SessionRunner = struct {
         trace_start: i128 = 0,
         deadline_ns: i128 = std.math.maxInt(i128),
         fifo_fd: std.posix.fd_t = -1,
-        nonce: []const u8 = "0" ** hook_mod.nonce_len,
+        nonce: []const u8 = repeat("0", hook_mod.nonce_len),
         shared: *SharedState,
         session: *zmux.NativeSession = undefined,
         resumed: bool = false,
@@ -339,7 +339,7 @@ pub const SessionRunner = struct {
             const now = watchdog.monotonicNs();
             try self.checkDeadlinesAndExit(now);
             try self.checkWatchdogAndStream(now);
-            std.Thread.sleep(5 * std.time.ns_per_ms);
+            platform.sleep(5 * std.time.ns_per_ms);
         }
         var summary = try self.fin.resolveFinalSummary();
         errdefer summary.deinit(self.allocator);
@@ -391,17 +391,17 @@ test "SessionRunner: onPromptSubmit ignored while waiting" {
 
 test "SessionRunner: onPromptSubmit accepts normal prompt" {
     var sh: SharedState = .{ .session = undefined, .debug = false };
-    var r = SessionRunner.init(.{ .allocator = testing.allocator, .opts = .{ .prompt = "a" ** 80 }, .shared = &sh });
+    var r = SessionRunner.init(.{ .allocator = testing.allocator, .opts = .{ .prompt = repeat("a", 80) }, .shared = &sh });
     defer r.deinit();
     r.state = .awaiting_stop;
     r.prompt_injections = 1;
-    try r.onPromptSubmit("{\"prompt\":\"" ++ "a" ** 80 ++ "\"}");
+    try r.onPromptSubmit("{\"prompt\":\"" ++ repeat("a", 80) ++ "\"}");
     try testing.expect(r.prompt_accepted);
 }
 
 test "SessionRunner: onPromptSubmit rejects truncated prompt" {
     var sh: SharedState = .{ .session = undefined, .debug = false };
-    var r = SessionRunner.init(.{ .allocator = testing.allocator, .opts = .{ .prompt = "a" ** 80 }, .shared = &sh });
+    var r = SessionRunner.init(.{ .allocator = testing.allocator, .opts = .{ .prompt = repeat("a", 80) }, .shared = &sh });
     defer r.deinit();
     r.state = .awaiting_stop;
     r.prompt_injections = 1;
@@ -513,8 +513,8 @@ test "SessionRunner: checkIdleTimeout flags stall and honors 0" {
 test "SessionRunner: updateTranscriptFromEvent sets path and offset" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = "{\"type\":\"assistant\"}\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "{\"type\":\"assistant\"}\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     const payload = try std.fmt.allocPrint(testing.allocator, "{{\"transcript_path\":\"{s}\"}}", .{path});
     defer testing.allocator.free(payload);
@@ -539,12 +539,12 @@ test "SessionRunner: updateTranscriptFromEvent keeps duplicate path" {
 }
 
 test "SessionRunner: drainFifo filters bad nonce and accepts valid" {
-    const fds = try std.posix.pipe2(.{ .NONBLOCK = true, .CLOEXEC = true });
-    defer std.posix.close(fds[0]);
-    defer std.posix.close(fds[1]);
-    const nonce = "a" ** hook_mod.nonce_len;
-    _ = try std.posix.write(fds[1], "b" ** hook_mod.nonce_len ++ "\tStop\t{\"last_assistant_message\":\"bad\"}\n");
-    _ = try std.posix.write(fds[1], nonce ++ "\tStop\t{\"last_assistant_message\":\"ok\"}\n");
+    const fds = try platform.pipe2(.{ .NONBLOCK = true, .CLOEXEC = true });
+    defer platform.close(fds[0]);
+    defer platform.close(fds[1]);
+    const nonce = repeat("a", hook_mod.nonce_len);
+    _ = try platform.write(fds[1], repeat("b", hook_mod.nonce_len) ++ "\tStop\t{\"last_assistant_message\":\"bad\"}\n");
+    _ = try platform.write(fds[1], nonce ++ "\tStop\t{\"last_assistant_message\":\"ok\"}\n");
     var sh: SharedState = .{ .session = undefined, .debug = false };
     var r = SessionRunner.init(.{ .allocator = testing.allocator, .fifo_fd = fds[0], .nonce = nonce, .shared = &sh });
     defer r.deinit();
@@ -555,11 +555,11 @@ test "SessionRunner: drainFifo filters bad nonce and accepts valid" {
 }
 
 test "SessionRunner: drainFifo buffers partial line until newline" {
-    const fds = try std.posix.pipe2(.{ .NONBLOCK = true, .CLOEXEC = true });
-    defer std.posix.close(fds[0]);
-    defer std.posix.close(fds[1]);
-    const nonce = "a" ** hook_mod.nonce_len;
-    _ = try std.posix.write(fds[1], nonce ++ "\tStop\t{\"last_assistant_message\":");
+    const fds = try platform.pipe2(.{ .NONBLOCK = true, .CLOEXEC = true });
+    defer platform.close(fds[0]);
+    defer platform.close(fds[1]);
+    const nonce = repeat("a", hook_mod.nonce_len);
+    _ = try platform.write(fds[1], nonce ++ "\tStop\t{\"last_assistant_message\":");
     var sh: SharedState = .{ .session = undefined, .debug = false };
     var r = SessionRunner.init(.{ .allocator = testing.allocator, .fifo_fd = fds[0], .nonce = nonce, .shared = &sh });
     defer r.deinit();
@@ -567,7 +567,11 @@ test "SessionRunner: drainFifo buffers partial line until newline" {
     var buf: [4096]u8 = undefined;
     try r.drainFifo(&buf);
     try testing.expect(r.fin.stop_last == null);
-    _ = try std.posix.write(fds[1], "\"ok\"}\n");
+    _ = try platform.write(fds[1], "\"ok\"}\n");
     try r.drainFifo(&buf);
     try testing.expectEqualStrings("ok", r.fin.stop_last.?);
 }
+
+const repeat = @import("repeat").bytes;
+
+const platform = @import("platform");
