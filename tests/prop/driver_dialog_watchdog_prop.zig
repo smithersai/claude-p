@@ -508,7 +508,7 @@ fn checkFailureScreen(_: void, raw: []const u8) anyerror!void {
     try testing.expect(std.mem.indexOf(u8, screen, "\n\n") == null);
     if (screen.len > 0) {
         try testing.expect(screen[0] != '\n' and screen[screen.len - 1] != '\n');
-        try testing.expect((screen[0] & 0xC0) != 0x80 or !std.unicode.utf8ValidateSlice(raw));
+        if (std.unicode.utf8ValidateSlice(raw)) try testing.expect(std.unicode.utf8ValidateSlice(screen));
     }
     var it = std.mem.splitScalar(u8, screen, '\n');
     while (it.next()) |line| {

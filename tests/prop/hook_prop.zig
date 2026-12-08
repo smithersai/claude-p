@@ -1389,7 +1389,7 @@ test "prop: relay command shell-quoting matches /bin/sh word splitting" {
             try want.append(a, 0);
         }
     }
-    const res = try std.process.run(a, testing.io, .{
+    const res = try runShell(a, .{
         .argv = &.{ "/bin/sh", "-c", script.items },
         .stdout_limit = .limited(1 << 20),
         .stderr_limit = .limited(1 << 20),
@@ -1591,7 +1591,7 @@ test "prop: payloads relayed through the real hook.sh round-trip end to end" {
         try script.appendSlice(a, payloads[i]);
         try script.appendSlice(a, "\nCLAUDE_P_PROP_EOF\n");
     }
-    const res = try std.process.run(a, testing.io, .{
+    const res = try runShell(a, .{
         .argv = &.{ "/bin/sh", "-c", script.items },
         .environ_map = &env,
     });
@@ -1856,6 +1856,18 @@ test "oom: buildSettingsJson and createWithOptions fail cleanly at every allocat
 // ---------------------------------------------------------------------------
 // Round 1 fixes: nonce relay, StopFailure, disableAllHooks, TMPDIR handling
 // ---------------------------------------------------------------------------
+
+fn runShell(allocator: std.mem.Allocator, options: std.process.RunOptions) !std.process.RunResult {
+    // The TMPDIR tests use libc to change the environment. Darwin spawn scans
+    // the I/O backend's startup block, which can be stale after that change.
+    var env = try platform.getEnvMap(allocator);
+    defer env.deinit();
+    const block = try env.createPosixBlock(allocator, .{});
+    defer block.deinit(allocator);
+    var io: std.Io.Threaded = .init(testing.allocator, .{ .environ = .{ .block = block } });
+    defer io.deinit();
+    return std.process.run(allocator, io.io(), options);
+}
 
 extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
 extern "c" fn unsetenv(name: [*:0]const u8) c_int;
@@ -2175,13 +2187,7 @@ test "createWithOptions: relative TMPDIR yields absolute paths that survive a ch
     const cmd = root.object.get("hooks").?.object.get("StopFailure").?.array.items[0]
         .object.get("hooks").?.array.items[0].object.get("command").?.string;
     const payload = "{\"error\":\"rate_limit\"}";
-    // TMPDIR was changed with libc above. Darwin spawn scans its I/O
-    // backend's initial environment even with an explicit child env map.
-    var child_io: std.Io.Threaded = .init(testing.allocator, .{
-        .environ = .{ .block = try env.createPosixBlock(a, .{}) },
-    });
-    defer child_io.deinit();
-    const res = try std.process.run(a, child_io.io(), .{
+    const res = try runShell(a, .{
         .argv = &.{ "/bin/sh", "-c", try std.mem.concat(a, u8, &.{ "printf '%s' '", payload, "' | ", cmd }) },
         .environ_map = &env,
         .cwd = .{ .path = "/" },
@@ -2219,12 +2225,12 @@ test "hook.sh: ignores CLAUDE_P_FIFO when the embedded FIFO is gone" {
     const argv = [_][]const u8{ "/bin/sh", script_path, "Stop" };
 
     // No embedded FIFO and no CLAUDE_P_FIFO: fail loudly, write nothing.
-    const missing = try std.process.run(a, testing.io, .{ .argv = &argv, .environ_map = &env });
+    const missing = try runShell(a, .{ .argv = &argv, .environ_map = &env });
     try testing.expect(missing.term.exited != 0);
     try testing.expectError(error.FileNotFound, tmp.dir.access(platform.io(), "sink", .{}));
 
     try env.put("CLAUDE_P_FIFO", sink);
-    const res = try std.process.run(a, testing.io, .{ .argv = &argv, .environ_map = &env });
+    const res = try runShell(a, .{ .argv = &argv, .environ_map = &env });
     try testing.expect(res.term.exited != 0);
     try testing.expectError(error.FileNotFound, tmp.dir.access(platform.io(), "sink", .{}));
 }

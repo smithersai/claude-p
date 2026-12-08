@@ -23,7 +23,11 @@ pub fn formatHookTrace(buf: []u8, event: hook_mod.HookEvent, payload_len: usize)
 pub fn formatFailureScreen(out: *[failure_screen_max_bytes]u8, raw: []const u8) []const u8 {
     std.debug.assert(out.len == failure_screen_max_bytes);
     var stripped_buf: [recent_capacity]u8 = undefined;
-    const tail = raw[raw.len -| recent_capacity..];
+    var start = raw.len -| recent_capacity;
+    if (start > 0) {
+        while (start < raw.len and (raw[start] & 0xC0) == 0x80) start += 1;
+    }
+    const tail = raw[start..];
     const stripped = dialog_mod.stripCsiInto(&stripped_buf, tail);
     var n: usize = 0;
     var line_start: usize = 0;
@@ -168,6 +172,18 @@ test "formatFailureScreen: preserves UTF-8 lead byte when truncating" {
     try testing.expect(s.len <= failure_screen_max_bytes);
     try testing.expect((s[0] & 0xC0) != 0x80);
     try testing.expect(std.unicode.utf8ValidateSlice(s));
+}
+
+test "formatFailureScreen: preserves UTF-8 after incomplete escape sequences" {
+    var out: [failure_screen_max_bytes]u8 = undefined;
+    const s = formatFailureScreen(&out, "a\x1b[31é\x1b猫");
+    try testing.expectEqualStrings("aé猫", s);
+}
+
+test "formatFailureScreen: starts the rolling window at a UTF-8 boundary" {
+    var out: [failure_screen_max_bytes]u8 = undefined;
+    const raw = "éready" ++ repeat("\x01", recent_capacity - "ready".len - 1);
+    try testing.expectEqualStrings("ready", formatFailureScreen(&out, raw));
 }
 
 test "formatFailureScreen: handles input exceeding recent_capacity" {
