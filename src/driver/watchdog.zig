@@ -64,21 +64,29 @@ pub fn isInterrupted() bool {
     return interrupted.load(.seq_cst) or gen_changed;
 }
 
-var clock_once = std.once(initClock);
+var clock_mutex: platform.Mutex = .{};
+var clock_initialized: std.atomic.Value(bool) = .init(false);
 var clock_wall_base_ns: i128 = 0;
 var clock_mono_base_ns: i128 = 0;
 fn rawMonotonicNs() ?i128 {
-    const ts = std.posix.clock_gettime(.MONOTONIC) catch return null;
+    const ts = platform.clockGetTime(.MONOTONIC) catch return null;
     return @as(i128, ts.sec) * std.time.ns_per_s + ts.nsec;
 }
 fn initClock() void {
-    clock_wall_base_ns = std.time.nanoTimestamp();
+    clock_wall_base_ns = platform.wallNanos();
     clock_mono_base_ns = rawMonotonicNs() orelse 0;
 }
 /// Nanoseconds on a monotonic clock anchored near wall-clock time.
 pub fn monotonicNs() i128 {
-    clock_once.call();
-    const mono = rawMonotonicNs() orelse return std.time.nanoTimestamp();
+    if (!clock_initialized.load(.acquire)) {
+        clock_mutex.lock();
+        defer clock_mutex.unlock();
+        if (!clock_initialized.load(.monotonic)) {
+            initClock();
+            clock_initialized.store(true, .release);
+        }
+    }
+    const mono = rawMonotonicNs() orelse return platform.wallNanos();
     return clock_wall_base_ns + (mono - clock_mono_base_ns);
 }
 
@@ -219,7 +227,7 @@ pub fn stopConfirmationNs(hooks: []const hook_mod.ExtraHook) i128 {
 
 /// Return true when failure screen capture is enabled by `--debug` or `CLAUDE_P_DEBUG_SCREEN=1`.
 pub fn debugScreenEnabled(debug: bool) bool {
-    return debug or std.mem.eql(u8, std.posix.getenv("CLAUDE_P_DEBUG_SCREEN") orelse "", "1");
+    return debug or std.mem.eql(u8, platform.getenv("CLAUDE_P_DEBUG_SCREEN") orelse "", "1");
 }
 
 // -------- tests --------
@@ -259,7 +267,7 @@ test "requestInterrupt and clearInterrupt toggle global flag" {
 
 test "monotonicNs: never goes backwards" {
     const a = monotonicNs();
-    std.Thread.sleep(2 * std.time.ns_per_ms);
+    platform.sleep(2 * std.time.ns_per_ms);
     const b = monotonicNs();
     try testing.expect(b >= a);
 }
@@ -307,24 +315,24 @@ test "isPromptTruncated: ignores short prompts" {
 }
 
 test "isPromptTruncated: accepts exact long match" {
-    const long = "a" ** 100;
+    const long = repeat("a", 100);
     try testing.expect(!isPromptTruncated(long, long));
 }
 
 test "isPromptTruncated: flags truncated long prompt" {
-    try testing.expect(isPromptTruncated("a" ** 100, "a" ** 50));
+    try testing.expect(isPromptTruncated(repeat("a", 100), repeat("a", 50)));
 }
 
 test "isPromptTruncated: ignores Claude paste and image placeholders" {
-    const long = "a" ** 100;
+    const long = repeat("a", 100);
     try testing.expect(!isPromptTruncated(long, "[Pasted text #1 +10 lines]"));
     try testing.expect(!isPromptTruncated(long, "[Image #2]"));
     try testing.expect(!isPromptTruncated(long, "<pasted_content id=\"1\">x</pasted_content>"));
 }
 
 test "isPromptTruncated: neutralized ESC[201~ is not flagged as truncation" {
-    const long = "a" ** 70 ++ "\x1b[201~" ++ "b" ** 10;
-    try testing.expect(!isPromptTruncated(long, "a" ** 70 ++ "\x1b[201" ++ "b" ** 10));
+    const long = repeat("a", 70) ++ "\x1b[201~" ++ repeat("b", 10);
+    try testing.expect(!isPromptTruncated(long, repeat("a", 70) ++ "\x1b[201" ++ repeat("b", 10)));
 }
 
 test "hasExtraHook: matches exact event names" {
@@ -343,3 +351,7 @@ test "stopConfirmationNs: extends grace window when extra Stop hook is configure
 test "debugScreenEnabled: honors debug flag" {
     try testing.expect(debugScreenEnabled(true));
 }
+
+const repeat = @import("repeat").bytes;
+
+const platform = @import("platform");

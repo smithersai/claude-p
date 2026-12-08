@@ -15,7 +15,9 @@ fn fuzzValidatePath(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: validateTranscriptPath enforces absolute, NUL-free, traversal-free invariant" {
-    try std.testing.fuzz({}, fuzzValidatePath, .{
+    try raw_fuzz.run({}, fuzzValidatePath, .{
         .corpus = &.{ "/tmp/a.jsonl", "/tmp/../etc/passwd", "/a\x00b/c.jsonl", "relative/path.jsonl" },
     });
 }
+
+const raw_fuzz = @import("../raw_fuzz.zig");

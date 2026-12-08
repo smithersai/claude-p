@@ -16,7 +16,9 @@ fn fuzzShellQuoteAndStrip(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: spawn.shellQuoteArgv and shouldStripChildEnv never crash or leak" {
-    try std.testing.fuzz({}, fuzzShellQuoteAndStrip, .{
+    try raw_fuzz.run({}, fuzzShellQuoteAndStrip, .{
         .corpus = &.{ "it's", "CLAUDECODE", "CLAUDE_CODE_SESSION_1", "CLAUDE_CODE_OAUTH_TOKEN" },
     });
 }
+
+const raw_fuzz = @import("../raw_fuzz.zig");

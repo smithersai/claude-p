@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
-          version: 0.15.2
+          version: 0.17.1
       - name: Deterministic adversarial fuzzer
         run: zig build fuzz -- --iterations=20000
       - name: Allocation-failure injection and multi-threaded havoc (full)
@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
-          version: 0.15.2
+          version: 0.17.1
       - name: Coverage-guided campaign over every std.testing.fuzz target
         env:
           FUZZ_SECONDS: ${{ inputs.seconds || '600' }}

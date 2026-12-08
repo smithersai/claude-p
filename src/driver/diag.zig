@@ -23,7 +23,11 @@ pub fn formatHookTrace(buf: []u8, event: hook_mod.HookEvent, payload_len: usize)
 pub fn formatFailureScreen(out: *[failure_screen_max_bytes]u8, raw: []const u8) []const u8 {
     std.debug.assert(out.len == failure_screen_max_bytes);
     var stripped_buf: [recent_capacity]u8 = undefined;
-    const tail = raw[raw.len -| recent_capacity..];
+    var start = raw.len -| recent_capacity;
+    if (start > 0) {
+        while (start < raw.len and (raw[start] & 0xC0) == 0x80) start += 1;
+    }
+    const tail = raw[start..];
     const stripped = dialog_mod.stripCsiInto(&stripped_buf, tail);
     var n: usize = 0;
     var line_start: usize = 0;
@@ -45,7 +49,7 @@ pub fn formatFailureScreen(out: *[failure_screen_max_bytes]u8, raw: []const u8) 
         n += 1;
     }
     if (!line_has_text) n = line_start;
-    var text: []const u8 = std.mem.trimRight(u8, stripped_buf[0..n], " \n");
+    var text: []const u8 = std.mem.trimEnd(u8, stripped_buf[0..n], " \n");
     var lines: usize = 1;
     var i: usize = text.len;
     while (i > 0) : (i -= 1) {
@@ -58,7 +62,10 @@ pub fn formatFailureScreen(out: *[failure_screen_max_bytes]u8, raw: []const u8) 
     }
     if (text.len > out.len) {
         text = text[text.len - out.len ..];
-        while (text.len > 0 and (text[0] & 0xC0) == 0x80) text = text[1..];
+        // The byte limit can leave the previous line's separator or only its indentation.
+        while (text.len > 0 and ((text[0] & 0xC0) == 0x80 or text[0] == ' ' or text[0] == '\n')) {
+            text = text[1..];
+        }
     }
     std.debug.assert(text.len <= out.len);
     @memcpy(out[0..text.len], text);
@@ -147,23 +154,41 @@ test "formatFailureScreen: keeps at most failure_screen_max_lines lines" {
     try testing.expect(std.mem.endsWith(u8, s, "\n17"));
 }
 
+test "formatFailureScreen: byte limit does not leave an empty first line" {
+    var out: [failure_screen_max_bytes]u8 = undefined;
+    const body = repeat("a", failure_screen_max_bytes - 1);
+    try testing.expectEqualStrings(body, formatFailureScreen(&out, "older\n" ++ body));
+}
+
 test "formatFailureScreen: bounds long ASCII line to failure_screen_max_bytes" {
     var out: [failure_screen_max_bytes]u8 = undefined;
-    const s = formatFailureScreen(&out, "x" ** 2000);
+    const s = formatFailureScreen(&out, repeat("x", 2000));
     try testing.expectEqual(failure_screen_max_bytes, s.len);
 }
 
 test "formatFailureScreen: preserves UTF-8 lead byte when truncating" {
     var out: [failure_screen_max_bytes]u8 = undefined;
-    const s = formatFailureScreen(&out, "é" ** 700);
+    const s = formatFailureScreen(&out, repeat("é", 700));
     try testing.expect(s.len <= failure_screen_max_bytes);
     try testing.expect((s[0] & 0xC0) != 0x80);
     try testing.expect(std.unicode.utf8ValidateSlice(s));
 }
 
+test "formatFailureScreen: preserves UTF-8 after incomplete escape sequences" {
+    var out: [failure_screen_max_bytes]u8 = undefined;
+    const s = formatFailureScreen(&out, "a\x1b[31é\x1b猫");
+    try testing.expectEqualStrings("aé猫", s);
+}
+
+test "formatFailureScreen: starts the rolling window at a UTF-8 boundary" {
+    var out: [failure_screen_max_bytes]u8 = undefined;
+    const raw = "éready" ++ repeat("\x01", recent_capacity - "ready".len - 1);
+    try testing.expectEqualStrings("ready", formatFailureScreen(&out, raw));
+}
+
 test "formatFailureScreen: handles input exceeding recent_capacity" {
     var out: [failure_screen_max_bytes]u8 = undefined;
-    const s = formatFailureScreen(&out, "a" ** (recent_capacity + 500) ++ "\ntail\n");
+    const s = formatFailureScreen(&out, repeat("a", recent_capacity + 500) ++ "\ntail\n");
     try testing.expect(std.mem.endsWith(u8, s, "\ntail"));
 }
 
@@ -177,3 +202,5 @@ test "constants have expected bounds" {
     try testing.expectEqual(@as(usize, 15), failure_screen_max_lines);
     try testing.expectEqual(@as(usize, 1024), failure_screen_max_bytes);
 }
+
+const repeat = @import("repeat").bytes;

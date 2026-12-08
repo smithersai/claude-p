@@ -66,7 +66,7 @@ pub fn pauseUntil(duration_ns: u64, deadline_ns: i128) env_mod.RunError!void {
         try checkDeadline(deadline_ns);
         const remaining = end - watchdog.monotonicNs();
         if (remaining <= 0) return;
-        std.Thread.sleep(@intCast(@min(remaining, @as(i128, 8 * std.time.ns_per_ms))));
+        platform.sleep(@intCast(@min(remaining, @as(i128, 8 * std.time.ns_per_ms))));
     }
 }
 
@@ -139,7 +139,7 @@ test "PasteChunker: short ASCII fits in one chunk" {
 }
 
 test "PasteChunker: splits long text into <=512-byte chunks" {
-    const big = "x" ** 1300;
+    const big = repeat("x", 1300);
     var c: PasteChunker = .{ .text = big };
     var buf: [paste_chunk_bytes]u8 = undefined;
     var total: usize = 0;
@@ -154,7 +154,7 @@ test "PasteChunker: splits long text into <=512-byte chunks" {
 }
 
 test "PasteChunker: never splits 4-byte UTF-8 emoji across chunk boundary" {
-    const text = "a" ** 510 ++ "\xf0\x9f\x9a\x80tail";
+    const text = repeat("a", 510) ++ "\xf0\x9f\x9a\x80tail";
     var c: PasteChunker = .{ .text = text };
     var buf: [paste_chunk_bytes]u8 = undefined;
     const c1 = c.next(&buf).?;
@@ -164,7 +164,7 @@ test "PasteChunker: never splits 4-byte UTF-8 emoji across chunk boundary" {
 }
 
 test "PasteChunker: never splits 3-byte UTF-8 char across chunk boundary" {
-    const text = "a" ** 511 ++ "\xe2\x9c\x93!";
+    const text = repeat("a", 511) ++ "\xe2\x9c\x93!";
     var c: PasteChunker = .{ .text = text };
     var buf: [paste_chunk_bytes]u8 = undefined;
     const c1 = c.next(&buf).?;
@@ -173,7 +173,7 @@ test "PasteChunker: never splits 3-byte UTF-8 char across chunk boundary" {
 }
 
 test "PasteChunker: never splits 2-byte UTF-8 char across chunk boundary" {
-    const text = "a" ** 511 ++ "\xc3\xa9";
+    const text = repeat("a", 511) ++ "\xc3\xa9";
     var c: PasteChunker = .{ .text = text };
     var buf: [paste_chunk_bytes]u8 = undefined;
     try testing.expectEqual(@as(usize, 511), c.next(&buf).?.len);
@@ -189,10 +189,10 @@ test "PasteChunker: neutralizes embedded ESC[201~" {
 }
 
 test "PasteChunker: neutralizes ESC[201~ split across chunk boundary" {
-    const text = "a" ** 509 ++ paste_end ++ "z";
+    const text = repeat("a", 509) ++ paste_end ++ "z";
     var c: PasteChunker = .{ .text = text };
     var buf: [paste_chunk_bytes]u8 = undefined;
-    var joined: std.ArrayList(u8) = .{};
+    var joined: std.ArrayList(u8) = .empty;
     defer joined.deinit(testing.allocator);
     while (c.next(&buf)) |ch| try joined.appendSlice(testing.allocator, ch);
     try testing.expect(std.mem.indexOf(u8, joined.items, paste_end) == null);
@@ -220,7 +220,7 @@ test "PasteChunker: preserves ESC[200~ and benign ESC sequences" {
 }
 
 test "PasteChunker: handles exact 512-byte ASCII boundary" {
-    const text = "b" ** 512;
+    const text = repeat("b", 512);
     var c: PasteChunker = .{ .text = text };
     var buf: [paste_chunk_bytes]u8 = undefined;
     try testing.expectEqual(@as(usize, 512), c.next(&buf).?.len);
@@ -228,7 +228,7 @@ test "PasteChunker: handles exact 512-byte ASCII boundary" {
 }
 
 test "PasteChunker: handles invalid UTF-8 lead bytes without stalling" {
-    const text = "a" ** 511 ++ "\xff\xfe!";
+    const text = repeat("a", 511) ++ "\xff\xfe!";
     var c: PasteChunker = .{ .text = text };
     var buf: [paste_chunk_bytes]u8 = undefined;
     var total: usize = 0;
@@ -238,7 +238,7 @@ test "PasteChunker: handles invalid UTF-8 lead bytes without stalling" {
 
 test "writeBracketedPasteTo: wraps text in paste_start and paste_end" {
     const Sink = struct {
-        out: std.ArrayList(u8) = .{},
+        out: std.ArrayList(u8) = .empty,
         alloc: std.mem.Allocator,
         pub fn writeInput(self: *@This(), data: []const u8) !void {
             try self.out.appendSlice(self.alloc, data);
@@ -252,7 +252,7 @@ test "writeBracketedPasteTo: wraps text in paste_start and paste_end" {
 
 test "writeBracketedPasteTo: empty text still emits start and end" {
     const Sink = struct {
-        out: std.ArrayList(u8) = .{},
+        out: std.ArrayList(u8) = .empty,
         alloc: std.mem.Allocator,
         pub fn writeInput(self: *@This(), data: []const u8) !void {
             try self.out.appendSlice(self.alloc, data);
@@ -266,7 +266,7 @@ test "writeBracketedPasteTo: empty text still emits start and end" {
 
 test "typePromptTo: emits paste frame then separate CR" {
     const Sink = struct {
-        writes: std.ArrayList([]u8) = .{},
+        writes: std.ArrayList([]u8) = .empty,
         alloc: std.mem.Allocator,
         pub fn writeInput(self: *@This(), data: []const u8) !void {
             try self.writes.append(self.alloc, try self.alloc.dupe(u8, data));
@@ -313,3 +313,7 @@ test "writePasteUntil: aborts before start when deadline already expired" {
 test "pauseUntil: completes immediately for zero duration before deadline" {
     try pauseUntil(0, std.math.maxInt(i128));
 }
+
+const repeat = @import("repeat").bytes;
+
+const platform = @import("platform");

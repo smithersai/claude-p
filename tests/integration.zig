@@ -11,7 +11,7 @@ const claude_p = @import("claude_p");
 
 /// True only for `CLAUDE_P_E2E=1`; `0`, empty, or any other value skips.
 fn e2eEnabled() bool {
-    const v = std.process.getEnvVarOwned(std.heap.page_allocator, "CLAUDE_P_E2E") catch return false;
+    const v = platform.getEnvVarOwned(std.heap.page_allocator, "CLAUDE_P_E2E") catch return false;
     defer std.heap.page_allocator.free(v);
     return std.mem.eql(u8, v, "1");
 }
@@ -42,7 +42,7 @@ test "real claude: json output round-trips through std.json" {
     });
     defer result.deinit(std.testing.allocator);
 
-    var buf: std.ArrayList(u8) = .{};
+    var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(std.testing.allocator);
     var aw = std.Io.Writer.Allocating.fromArrayList(std.testing.allocator, &buf);
     try result.write(std.testing.allocator, &aw.writer, .json);
@@ -90,7 +90,7 @@ test "real claude: stream-json arrives as JSONL ending in a result line" {
     // Validate every non-empty line is a parseable JSON object and the LAST
     // non-empty line is the `result` envelope.
     var line_iter = std.mem.splitScalar(u8, streamed, '\n');
-    var last_object_type: std.ArrayList(u8) = .{};
+    var last_object_type: std.ArrayList(u8) = .empty;
     defer last_object_type.deinit(std.testing.allocator);
     var line_count: u32 = 0;
     while (line_iter.next()) |raw| {
@@ -112,7 +112,7 @@ test "real claude: stream-json arrives as JSONL ending in a result line" {
     try std.testing.expectEqualStrings("result", last_object_type.items);
 
     // Re-emitting via Result.write should be a no-op in stream-json mode.
-    var dup: std.ArrayList(u8) = .{};
+    var dup: std.ArrayList(u8) = .empty;
     defer dup.deinit(std.testing.allocator);
     var dup_aw = std.Io.Writer.Allocating.fromArrayList(std.testing.allocator, &dup);
     try result.write(std.testing.allocator, &dup_aw.writer, .stream_json);
@@ -126,19 +126,16 @@ test "real claude: stream-json arrives as JSONL ending in a result line" {
 
 const e2e_timeout_ms: u64 = 120_000;
 
-/// Path to the installed CLI. `zig build test-integration` sets
-/// `CLAUDE_P_BIN` to the install path and depends on the install step.
+/// Path to the CLI artifact built for this integration test.
 fn claudePBinary(allocator: std.mem.Allocator) ![]u8 {
-    return std.process.getEnvVarOwned(allocator, "CLAUDE_P_BIN") catch |err| switch (err) {
-        error.EnvironmentVariableNotFound => allocator.dupe(u8, "zig-out/bin/claude-p"),
-        else => err,
-    };
+    const binary = std.testing.environ.getPosix("CLAUDE_P_BIN") orelse @import("fixture_options").claude_p_bin;
+    return allocator.dupe(u8, binary);
 }
 
 /// Newline-delimited reader over a child pipe with a wall-clock deadline.
 const LineReader = struct {
-    file: std.fs.File,
-    buf: std.ArrayList(u8) = .{},
+    file: std.Io.File,
+    buf: std.ArrayList(u8) = .empty,
     eof: bool = false,
 
     fn deinit(self: *LineReader, allocator: std.mem.Allocator) void {
@@ -159,13 +156,13 @@ const LineReader = struct {
                 const rest = try self.buf.toOwnedSlice(allocator);
                 return rest;
             }
-            const remaining = deadline_ms - std.time.milliTimestamp();
+            const remaining = deadline_ms - platform.wallMillis();
             if (remaining <= 0) return error.Timeout;
             var fds = [_]std.posix.pollfd{.{ .fd = self.file.handle, .events = std.posix.POLL.IN, .revents = 0 }};
             const ready = try std.posix.poll(&fds, @intCast(@min(remaining, 1000)));
             if (ready == 0) continue;
             var tmp: [4096]u8 = undefined;
-            const n = try self.file.read(&tmp);
+            const n = try std.posix.read(self.file.handle, &tmp);
             if (n == 0) {
                 self.eof = true;
             } else {
@@ -176,7 +173,7 @@ const LineReader = struct {
 };
 
 fn deadlineFromNow(timeout_ms: u64) i64 {
-    return std.time.milliTimestamp() + @as(i64, @intCast(timeout_ms));
+    return platform.wallMillis() + @as(i64, @intCast(timeout_ms));
 }
 
 /// Returns the string value of `field` in a JSON object line, or null.
@@ -188,7 +185,7 @@ fn jsonStringField(parsed: *const std.json.Parsed(std.json.Value), field: []cons
 
 fn expectExitedZero(term: std.process.Child.Term) !void {
     switch (term) {
-        .Exited => |code| try std.testing.expectEqual(@as(u8, 0), code),
+        .exited => |code| try std.testing.expectEqual(@as(u8, 0), code),
         else => return error.ChildDidNotExitCleanly,
     }
 }
@@ -201,7 +198,7 @@ test "real claude: large prompt over 4 KB arrives without truncation" {
     if (!e2eEnabled()) return error.SkipZigTest;
     const allocator = std.testing.allocator;
 
-    var prompt: std.ArrayList(u8) = .{};
+    var prompt: std.ArrayList(u8) = .empty;
     defer prompt.deinit(allocator);
     try prompt.appendSlice(allocator, "START_TOKEN_42\n" ++
         "The lines below are filler. Ignore their content.\n");
@@ -264,7 +261,7 @@ test "real claude: CLI survives a nested Claude Code environment" {
     const bin = try claudePBinary(allocator);
     defer allocator.free(bin);
 
-    var env = try std.process.getEnvMap(allocator);
+    var env = try platform.getEnvMap(allocator);
     defer env.deinit();
     try env.put("CLAUDECODE", "1");
     try env.put("CLAUDE_CODE_ENTRYPOINT", "cli");
@@ -278,16 +275,14 @@ test "real claude: CLI survives a nested Claude Code environment" {
         "--dangerously-skip-permissions",
         "Reply with the single word NESTED_OK and nothing else.",
     };
-    var child = std.process.Child.init(&argv, allocator);
-    child.env_map = &env;
-    child.stdin_behavior = .Ignore;
-    child.stdout_behavior = .Pipe;
-    child.stderr_behavior = .Inherit;
-    try child.spawn();
-    var waited = false;
-    errdefer if (!waited) {
-        _ = child.kill() catch {};
-    };
+    var child = try std.process.spawn(std.testing.io, .{
+        .argv = &argv,
+        .environ_map = &env,
+        .stdin = .ignore,
+        .stdout = .pipe,
+        .stderr = .inherit,
+    });
+    defer child.kill(std.testing.io);
 
     var reader: LineReader = .{ .file = child.stdout.? };
     defer reader.deinit(allocator);
@@ -316,8 +311,7 @@ test "real claude: CLI survives a nested Claude Code environment" {
         last_line = line;
     }
 
-    waited = true;
-    try expectExitedZero(try child.wait());
+    try expectExitedZero(try child.wait(std.testing.io));
 
     try std.testing.expect(line_count >= 2);
     var parsed = try std.json.parseFromSlice(std.json.Value, allocator, last_line orelse return error.NoOutput, .{});
@@ -335,22 +329,20 @@ test "real claude: daemon answers ping and runs a user turn" {
     defer allocator.free(bin);
 
     const argv = [_][]const u8{ bin, "daemon", "--dangerously-skip-permissions" };
-    var child = std.process.Child.init(&argv, allocator);
-    child.stdin_behavior = .Pipe;
-    child.stdout_behavior = .Pipe;
-    child.stderr_behavior = .Inherit;
-    try child.spawn();
-    var waited = false;
-    errdefer if (!waited) {
-        _ = child.kill() catch {};
-    };
+    var child = try std.process.spawn(std.testing.io, .{
+        .argv = &argv,
+        .stdin = .pipe,
+        .stdout = .pipe,
+        .stderr = .inherit,
+    });
+    defer child.kill(std.testing.io);
 
     var reader: LineReader = .{ .file = child.stdout.? };
     defer reader.deinit(allocator);
     const deadline = deadlineFromNow(e2e_timeout_ms);
 
     // ----- ping -> pong -----
-    try child.stdin.?.writeAll("{\"type\":\"ping\"}\n");
+    try child.stdin.?.writeStreamingAll(std.testing.io, "{\"type\":\"ping\"}\n");
     var got_pong = false;
     while (!got_pong) {
         const line = (try reader.next(allocator, deadline)) orelse return error.DaemonExitedBeforePong;
@@ -362,7 +354,8 @@ test "real claude: daemon answers ping and runs a user turn" {
     }
 
     // ----- user turn -> result -----
-    try child.stdin.?.writeAll(
+    try child.stdin.?.writeStreamingAll(
+        std.testing.io,
         "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Reply with the single word DAEMON_OK and nothing else.\"}}\n",
     );
     var got_result = false;
@@ -379,10 +372,11 @@ test "real claude: daemon answers ping and runs a user turn" {
     }
 
     // ----- stdin EOF -> clean shutdown -----
-    child.stdin.?.close();
+    child.stdin.?.close(platform.io());
     child.stdin = null;
     while (try reader.next(allocator, deadline)) |line| allocator.free(line);
 
-    waited = true;
-    try expectExitedZero(try child.wait());
+    try expectExitedZero(try child.wait(std.testing.io));
 }
+
+const platform = @import("platform");

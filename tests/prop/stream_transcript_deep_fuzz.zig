@@ -29,7 +29,7 @@ const Cursor = struct {
     }
 
     fn int(self: *Cursor, comptime T: type) T {
-        var buf: [@sizeOf(T)]u8 = [_]u8{0} ** @sizeOf(T);
+        var buf: [@sizeOf(T)]u8 = @as([@sizeOf(T)]u8, @splat(0));
         const n = @min(@sizeOf(T), self.rem());
         if (n > 0) {
             @memcpy(buf[0..n], self.data[self.pos .. self.pos + n]);
@@ -77,7 +77,7 @@ fn fuzzIsForwardable(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: stream.isForwardable matches JSON-object non-result oracle" {
-    try testing.fuzz({}, fuzzIsForwardable, .{
+    try raw_fuzz.run({}, fuzzIsForwardable, .{
         .corpus = &.{
             "{  }",
             "{\"type\":\"assistant\",\"text\":\"hi\"}",
@@ -99,7 +99,7 @@ test "fuzz: stream.isForwardable matches JSON-object non-result oracle" {
 // ============================================================================
 
 fn expectedForwardedFromSlice(allocator: std.mem.Allocator, content: []const u8) ![]u8 {
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
     var start: usize = 0;
     while (std.mem.indexOfScalarPos(u8, content, start, '\n')) |nl| {
@@ -128,17 +128,17 @@ fn fuzzStreamTailer(_: void, input: []const u8) anyerror!void {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    var f1 = try tmp.dir.createFile("a.jsonl", .{ .read = true, .truncate = true });
-    defer f1.close();
-    const p1 = try tmp.dir.realpathAlloc(testing.allocator, "a.jsonl");
+    var f1 = try tmp.dir.createFile(platform.io(), "a.jsonl", .{ .read = true, .truncate = true });
+    defer f1.close(platform.io());
+    const p1 = try platform.realPathAlloc(tmp.dir, "a.jsonl", testing.allocator);
     defer testing.allocator.free(p1);
 
     var tailer = try stream.Tailer.open(testing.allocator, p1);
     defer tailer.deinit();
 
-    var raw1: std.ArrayList(u8) = .{};
+    var raw1: std.ArrayList(u8) = .empty;
     defer raw1.deinit(testing.allocator);
-    var emitted1: std.ArrayList(u8) = .{};
+    var emitted1: std.ArrayList(u8) = .empty;
     defer emitted1.deinit(testing.allocator);
 
     const do_reopen = (cur.byte() & 1) != 0;
@@ -150,7 +150,7 @@ fn fuzzStreamTailer(_: void, input: []const u8) anyerror!void {
         const chunk = cur.data[cur.pos .. cur.pos + sz];
         cur.pos += sz;
 
-        try f1.writeAll(chunk);
+        try f1.writeStreamingAll(platform.io(), chunk);
         try raw1.appendSlice(testing.allocator, chunk);
 
         var step_aw: std.Io.Writer.Allocating = .init(testing.allocator);
@@ -181,10 +181,10 @@ fn fuzzStreamTailer(_: void, input: []const u8) anyerror!void {
     // Optional second phase: reopenAt a new file at a fuzzer-chosen offset!
     if (do_reopen) {
         const rem_bytes = cur.rest();
-        var f2 = try tmp.dir.createFile("b.jsonl", .{ .read = true, .truncate = true });
-        defer f2.close();
-        try f2.writeAll(rem_bytes);
-        const p2 = try tmp.dir.realpathAlloc(testing.allocator, "b.jsonl");
+        var f2 = try tmp.dir.createFile(platform.io(), "b.jsonl", .{ .read = true, .truncate = true });
+        defer f2.close(platform.io());
+        try f2.writeStreamingAll(platform.io(), rem_bytes);
+        const p2 = try platform.realPathAlloc(tmp.dir, "b.jsonl", testing.allocator);
         defer testing.allocator.free(p2);
 
         const off: u64 = if (rem_bytes.len == 0) 0 else @min(rem_bytes.len, rem_bytes[0] % (rem_bytes.len + 1));
@@ -204,7 +204,7 @@ fn fuzzStreamTailer(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: stream.Tailer chunked pump, reopenAt, and flushPartial match reference oracle" {
-    try testing.fuzz({}, fuzzStreamTailer, .{
+    try raw_fuzz.run({}, fuzzStreamTailer, .{
         .corpus = &.{
             "\x00\x08{\"a\":1}\n\x1c{\"type\":\"result\",\"ok\":1}\n",
             "\x01\x06{\"x\":1\x04}\n\x08{\"b\":2}\n",
@@ -264,7 +264,7 @@ fn fuzzTranscriptOptionsAndEmit(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: transcript.parseWithOptions + emitJson strict RFC-8259 round-trip" {
-    try testing.fuzz({}, fuzzTranscriptOptionsAndEmit, .{
+    try raw_fuzz.run({}, fuzzTranscriptOptionsAndEmit, .{
         .corpus = &.{
             "{\"type\":\"result\",\"result\":\"ok\",\"total_cost_usd\":1e400}\n",
             "{\"type\":\"result\",\"result\":\"ok\",\"total_cost_usd\":-1e400}\n",
@@ -290,8 +290,8 @@ fn fuzzTranscriptOffsetFile(_: void, input: []const u8) anyerror!void {
 
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "off.jsonl", .data = content });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "off.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "off.jsonl", .data = content });
+    const path = try platform.realPathAlloc(tmp.dir, "off.jsonl", testing.allocator);
     defer testing.allocator.free(path);
 
     const offset: u64 = if (content.len == 0)
@@ -330,7 +330,7 @@ fn fuzzTranscriptOffsetFile(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: transcript.parseFileFromOffsetWithOptions matches in-memory slice parse" {
-    try testing.fuzz({}, fuzzTranscriptOffsetFile, .{
+    try raw_fuzz.run({}, fuzzTranscriptOffsetFile, .{
         .corpus = &.{
             "\x01\x00\x00{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}\n",
             "\x00\x04\x00{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"old\"}]}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"new\"}]}}\n",
@@ -338,3 +338,7 @@ test "fuzz: transcript.parseFileFromOffsetWithOptions matches in-memory slice pa
         },
     });
 }
+
+const platform = @import("platform");
+
+const raw_fuzz = @import("../raw_fuzz.zig");

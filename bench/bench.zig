@@ -116,12 +116,12 @@ fn runBench(
                 std.mem.doNotOptimizeAway(try body(arena.allocator()));
                 _ = arena.reset(.retain_capacity);
             }
-            var timer = try std.time.Timer.start();
+            const started = std.Io.Clock.awake.now(platform.io());
             for (0..cfg.ops_per_batch) |_| {
                 std.mem.doNotOptimizeAway(try body(arena.allocator()));
                 _ = arena.reset(if (mode == 0) .free_all else .retain_capacity);
             }
-            const elapsed = timer.read();
+            const elapsed: u64 = @intCast(started.durationTo(std.Io.Clock.awake.now(platform.io())).toNanoseconds());
             totals[mode] += elapsed;
             samples[mode * cfg.measure_batches + batch] =
                 @as(f64, @floatFromInt(elapsed)) / @as(f64, @floatFromInt(cfg.ops_per_batch));
@@ -171,7 +171,7 @@ fn benchTranscriptJsonlParse(allocator: std.mem.Allocator) !usize {
 
 fn benchPtyDecFraming(allocator: std.mem.Allocator) !usize {
     var dec: claude_p.terminal.DecDecoder = .{ .rows = 40, .cols = 120 };
-    var out: std.ArrayList(u8) = .{};
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(allocator);
     // Feed in realistic 17-byte PTY read chunks to exercise split-CSI carry paths.
     var pos: usize = 0;
@@ -181,7 +181,7 @@ fn benchPtyDecFraming(allocator: std.mem.Allocator) !usize {
         pos = end;
     }
     const replies = "\x1b[?1;2c\x1b[>0;0;0c\x1b[1;1R\x1bP>|claude-p\x1b\\\x1b[8;40;120t";
-    if (!std.mem.eql(u8, out.items, replies ** 2)) return error.PtyParity;
+    if (!std.mem.eql(u8, out.items, repeat(replies, 2))) return error.PtyParity;
     return out.items.len;
 }
 
@@ -195,7 +195,7 @@ fn benchHookAndDaemonFraming(allocator: std.mem.Allocator) !usize {
     return ev.payload.len + msg.len;
 }
 
-const sample_paste = "refactor caf\xc3\xa9 \x1b[201~ then run \xe6\x97\xa5\xe6\x9c\xac tests\n" ** 64;
+const sample_paste = repeat("refactor caf\xc3\xa9 \x1b[201~ then run \xe6\x97\xa5\xe6\x9c\xac tests\n", 64);
 
 fn benchPasteChunker(allocator: std.mem.Allocator) !usize {
     _ = allocator;
@@ -212,8 +212,8 @@ fn benchPasteChunker(allocator: std.mem.Allocator) !usize {
     return emitted;
 }
 
-pub fn main() !void {
-    var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
+pub fn main(init: std.process.Init) !void {
+    var gpa: std.heap.DebugAllocator(.{}) = .init;
     defer {
         const leak = gpa.deinit();
         std.debug.assert(leak == .ok);
@@ -221,7 +221,7 @@ pub fn main() !void {
     const allocator = gpa.allocator();
 
     var smoke = false;
-    var arg_it = try std.process.argsWithAllocator(allocator);
+    var arg_it = try init.minimal.args.iterateAllocator(allocator);
     defer arg_it.deinit();
     _ = arg_it.next();
     while (arg_it.next()) |arg| {
@@ -252,7 +252,7 @@ pub fn main() !void {
     };
 
     var buf: [4096]u8 = undefined;
-    var stdout_w = std.fs.File.stdout().writer(&buf);
+    var stdout_w = std.Io.File.stdout().writerStreaming(platform.io(), &buf);
     const out = &stdout_w.interface;
     try out.print(
         "claude-p benchmarks (mode={s})\n" ++
@@ -271,3 +271,7 @@ pub fn main() !void {
     }
     try out.flush();
 }
+
+const repeat = @import("repeat").bytes;
+
+const platform = @import("platform");

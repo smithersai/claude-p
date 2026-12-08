@@ -30,8 +30,8 @@ pub fn extractSafeTranscriptPath(allocator: std.mem.Allocator, payload_json: []c
 /// Return the current regular-file byte size of `path`, or null if unavailable.
 pub fn transcriptSize(path: ?[]const u8) ?u64 {
     const file = transcript_mod.openTranscriptRegularFile(path orelse return null) catch return null;
-    defer file.close();
-    return (file.stat() catch return null).size;
+    defer file.close(platform.io());
+    return (file.stat(platform.io()) catch return null).size;
 }
 
 /// Classification of a post-Stop transcript record during blocking-Stop detection.
@@ -50,7 +50,7 @@ fn userPromptMatches(allocator: std.mem.Allocator, obj: std.json.ObjectMap, prom
     const content = message.object.get("content") orelse return false;
     if (content == .string) return normalizedPromptEqual(content.string, prompt);
     if (content != .array) return false;
-    var joined: std.ArrayList(u8) = .{};
+    var joined: std.ArrayList(u8) = .empty;
     defer joined.deinit(allocator);
     for (content.array.items) |block| {
         if (block != .object) continue;
@@ -111,7 +111,7 @@ fn classifyAssistantContinuation(
     const message = obj.get("message") orelse return .none;
     if (message != .object) return .none;
     const content = message.object.get("content") orelse return .none;
-    var joined: std.ArrayList(u8) = .{};
+    var joined: std.ArrayList(u8) = .empty;
     defer joined.deinit(allocator);
     const text = switch (content) {
         .string => content.string,
@@ -143,7 +143,7 @@ fn classifyAssistantContinuation(
 /// Only consume complete records from `file` up to `size`, advancing `pos`.
 pub fn scanStopRecords(
     allocator: std.mem.Allocator,
-    file: std.fs.File,
+    file: std.Io.File,
     pos: *u64,
     size: u64,
     stop_last: ?[]const u8,
@@ -151,7 +151,7 @@ pub fn scanStopRecords(
 ) !StopSummaryStatus {
     std.debug.assert(pos.* <= size);
     var buf: [8192]u8 = undefined;
-    var reader = file.reader(&buf);
+    var reader = file.reader(platform.io(), &buf);
     try reader.seekTo(pos.*);
     var line: std.Io.Writer.Allocating = .init(allocator);
     defer line.deinit();
@@ -190,9 +190,9 @@ fn matchesPrompt(allocator: std.mem.Allocator, line: []const u8, prompt: []const
 fn scanForPrompt(allocator: std.mem.Allocator, path: []const u8, prompt: []const u8) !?u64 {
     std.debug.assert(path.len > 0);
     const file = try transcript_mod.openTranscriptRegularFile(path);
-    defer file.close();
+    defer file.close(platform.io());
     var buf: [8192]u8 = undefined;
-    var reader = file.reader(&buf);
+    var reader = file.reader(platform.io(), &buf);
     var line: std.Io.Writer.Allocating = .init(allocator);
     defer line.deinit();
     var last: ?u64 = null;
@@ -304,8 +304,8 @@ test "extractSafeTranscriptPath: returns clean path and drops unsafe" {
 test "transcriptSize: measures file size and returns null for null/missing" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "a.jsonl", .data = "12345" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "a.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "a.jsonl", .data = "12345" });
+    const path = try platform.realPathAlloc(tmp.dir, "a.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     try testing.expectEqual(@as(?u64, 5), transcriptSize(path));
     try testing.expectEqual(@as(?u64, null), transcriptSize(null));
@@ -354,9 +354,9 @@ test "scanStopRecords: confirms preventedContinuation false" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const data = "{\"type\":\"system\",\"subtype\":\"stop_hook_summary\",\"preventedContinuation\":false}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "s.jsonl", .data = data });
-    const f = try tmp.dir.openFile("s.jsonl", .{});
-    defer f.close();
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "s.jsonl", .data = data });
+    const f = try tmp.dir.openFile(platform.io(), "s.jsonl", .{});
+    defer f.close(platform.io());
     var pos: u64 = 0;
     try testing.expectEqual(StopSummaryStatus.confirmed, try scanStopRecords(testing.allocator, f, &pos, data.len, null, "p"));
     try testing.expectEqual(@as(u64, data.len), pos);
@@ -366,9 +366,9 @@ test "scanStopRecords: flags continuation when preventedContinuation true" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const data = "{\"type\":\"system\",\"subtype\":\"stop_hook_summary\",\"preventedContinuation\":true}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "s.jsonl", .data = data });
-    const f = try tmp.dir.openFile("s.jsonl", .{});
-    defer f.close();
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "s.jsonl", .data = data });
+    const f = try tmp.dir.openFile(platform.io(), "s.jsonl", .{});
+    defer f.close(platform.io());
     var pos: u64 = 0;
     try testing.expectEqual(StopSummaryStatus.continued, try scanStopRecords(testing.allocator, f, &pos, data.len, null, "p"));
 }
@@ -377,9 +377,9 @@ test "scanStopRecords: returns none on incomplete line without newline" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const data = "{\"type\":\"tool_use\"}";
-    try tmp.dir.writeFile(.{ .sub_path = "s.jsonl", .data = data });
-    const f = try tmp.dir.openFile("s.jsonl", .{});
-    defer f.close();
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "s.jsonl", .data = data });
+    const f = try tmp.dir.openFile(platform.io(), "s.jsonl", .{});
+    defer f.close(platform.io());
     var pos: u64 = 0;
     try testing.expectEqual(StopSummaryStatus.none, try scanStopRecords(testing.allocator, f, &pos, data.len, null, "p"));
 }
@@ -389,8 +389,8 @@ test "findPromptTurnOffset: finds last matching user offset" {
     defer tmp.cleanup();
     const l1 = "{\"type\":\"user\",\"message\":{\"content\":\"ping\"}}\n";
     const l2 = "{\"type\":\"assistant\",\"message\":{\"content\":\"pong\"}}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = l1 ++ l2 ++ l1 });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = l1 ++ l2 ++ l1 });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     try testing.expectEqual(@as(?u64, l1.len + l2.len), findPromptTurnOffset(testing.allocator, path, "ping"));
 }
@@ -433,3 +433,5 @@ test "preferStopText: replaces stale text and resets error metadata" {
     try testing.expect(s.subtype == null);
     try testing.expectEqual(@as(u64, 0), s.usage.input_tokens);
 }
+
+const platform = @import("platform");

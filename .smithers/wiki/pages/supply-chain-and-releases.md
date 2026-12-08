@@ -5,7 +5,7 @@ flowchart LR
   Merge["Merge Version Bump to main"] --> AutoRel[".github/workflows/auto-release.yml"]
   AutoRel --> Tag["Create Annotated Tag v<version>"]
   Tag --> Rel[".github/workflows/release.yml"]
-  Rel --> Cross["4-Target Zig 0.15.2 Cross-Compile"]
+  Rel --> Cross["4-Target Zig 0.17.1 Cross-Compile"]
   Cross --> Sums["Generate SHA256SUMS + checksums.json"]
   Sums --> Smoke["macOS arm64 Native Binary Smoke Test"]
   Smoke --> GH["GitHub Release (verify digests, never overwrite)"]

@@ -132,7 +132,7 @@
           "type": "hero",
           "title": "claude-p",
           "tagline": "Emulate claude -p inside an in-process zmux PTY with zero ~/.claude mutation.",
-          "text": "A Zig 0.15.2 CLI and embeddable library driving interactive Claude Code over a nonce-tagged hook FIFO, with one-shot text/json output and a dual-watchdog NDJSON daemon.",
+          "text": "A Zig 0.17.1 CLI and embeddable library driving interactive Claude Code over a nonce-tagged hook FIFO, with one-shot text/json output and a dual-watchdog NDJSON daemon.",
           "install": "npx claude-p \"Summarize this repo\"",
           "actions": [
             {
@@ -175,7 +175,7 @@
               "label": "License"
             },
             {
-              "value": "Zig 0.15.2",
+              "value": "Zig 0.17.1",
               "label": "Native CLI and library"
             },
             {

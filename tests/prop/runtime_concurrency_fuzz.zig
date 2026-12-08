@@ -28,7 +28,7 @@ const Cursor = struct {
     }
 
     fn int(self: *Cursor, comptime T: type) T {
-        var buf: [@sizeOf(T)]u8 = [_]u8{0} ** @sizeOf(T);
+        var buf: [@sizeOf(T)]u8 = @as([@sizeOf(T)]u8, @splat(0));
         const n = @min(@sizeOf(T), self.rem());
         if (n > 0) {
             @memcpy(buf[0..n], self.data[self.pos .. self.pos + n]);
@@ -101,14 +101,14 @@ fn fuzzDriverHelpers(_: void, input: []const u8) anyerror!void {
     // trigger isPromptTruncated when delivered intact!
     var chunker: driver.PasteChunker = .{ .text = input };
     var cbuf: [driver.paste_chunk_bytes]u8 = undefined;
-    var sent: std.ArrayList(u8) = .{};
+    var sent: std.ArrayList(u8) = .empty;
     defer sent.deinit(testing.allocator);
     while (chunker.next(&cbuf)) |ch| try sent.appendSlice(testing.allocator, ch);
     try testing.expect(!driver.isPromptTruncated(input, sent.items));
 }
 
 test "fuzz: driver promptWatchdogAction, finalTextMatchesStop, and isResumeRun" {
-    try testing.fuzz({}, fuzzDriverHelpers, .{
+    try raw_fuzz.run({}, fuzzDriverHelpers, .{
         .corpus = &.{
             "\x00\x04\x00\x00\x00\xff\x7f\x00\x00\x00\x00\x00\x00\x08--resumehello",
             "\x00\x01\x00\x00\x00\xa1\x0f\x00\x00\x00\x00\x00\x00\x0b--resume=id  hello\n",
@@ -179,6 +179,8 @@ test "concurrency fuzz: onZmuxEvent + SharedState ring buffer, DEC replies, and 
                 };
                 if (i % 4 != 3) r.bytes(buf[0..len]);
                 driver.onZmuxEvent(@ptrCast(sh), .{ .pane_output = .{
+                    .offset = 0,
+                    .generation = 0,
                     .pane_id = "0",
                     .data = buf[0..len],
                 } });
@@ -193,7 +195,7 @@ test "concurrency fuzz: onZmuxEvent + SharedState ring buffer, DEC replies, and 
 
     var raw_buf: [driver.recent_capacity]u8 = undefined;
     var strip_buf: [driver.recent_capacity]u8 = undefined;
-    var drained: std.ArrayList(u8) = .{};
+    var drained: std.ArrayList(u8) = .empty;
     defer drained.deinit(testing.allocator);
     var prev_bytes: u64 = 0;
 
@@ -282,12 +284,12 @@ test "e2e runtime fuzz: driver.run over real zmux PTY + FIFO with randomized UTF
         defer tmp.cleanup();
 
         {
-            const f = try tmp.dir.createFile("mock-claude", .{ .mode = 0o700 });
-            defer f.close();
-            try f.writeAll(mock_script);
+            const f = try tmp.dir.createFile(platform.io(), "mock-claude", .{ .permissions = .fromMode(0o700) });
+            defer f.close(platform.io());
+            try f.writeStreamingAll(platform.io(), mock_script);
         }
         if ((round & 1) == 1) {
-            try tmp.dir.writeFile(.{ .sub_path = "with_dialog", .data = "1" });
+            try tmp.dir.writeFile(platform.io(), .{ .sub_path = "with_dialog", .data = "1" });
         }
 
         // Generate randomized prompts crossing 512B chunk & 1024B macOS TTYHOG boundaries,
@@ -298,7 +300,7 @@ test "e2e runtime fuzz: driver.run over real zmux PTY + FIFO with randomized UTF
             2 => 1300,
             else => 2600,
         };
-        var prompt_buf: std.ArrayList(u8) = .{};
+        var prompt_buf: std.ArrayList(u8) = .empty;
         defer prompt_buf.deinit(testing.allocator);
         while (prompt_buf.items.len < target_len) {
             switch (rng.intRangeAtMost(u8, 0, 5)) {
@@ -313,19 +315,19 @@ test "e2e runtime fuzz: driver.run over real zmux PTY + FIFO with randomized UTF
 
         var chunker: driver.PasteChunker = .{ .text = prompt_buf.items };
         var cbuf: [driver.paste_chunk_bytes]u8 = undefined;
-        var expected_body: std.ArrayList(u8) = .{};
+        var expected_body: std.ArrayList(u8) = .empty;
         defer expected_body.deinit(testing.allocator);
         while (chunker.next(&cbuf)) |ch| try expected_body.appendSlice(testing.allocator, ch);
-        try tmp.dir.writeFile(.{ .sub_path = "expected_body", .data = expected_body.items });
+        try tmp.dir.writeFile(platform.io(), .{ .sub_path = "expected_body", .data = expected_body.items });
 
         const submit = try std.json.Stringify.valueAlloc(testing.allocator, .{ .prompt = expected_body.items }, .{});
         defer testing.allocator.free(submit);
-        try tmp.dir.writeFile(.{ .sub_path = "submit.json", .data = submit });
+        try tmp.dir.writeFile(platform.io(), .{ .sub_path = "submit.json", .data = submit });
 
         const reply = "{\"type\":\"assistant\",\"session_id\":\"pty-fuzz\",\"message\":{\"id\":\"m1\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}}\n";
-        try tmp.dir.writeFile(.{ .sub_path = "reply.jsonl", .data = reply });
+        try tmp.dir.writeFile(platform.io(), .{ .sub_path = "reply.jsonl", .data = reply });
 
-        const program = try tmp.dir.realpathAlloc(testing.allocator, "mock-claude");
+        const program = try platform.realPathAlloc(tmp.dir, "mock-claude", testing.allocator);
         defer testing.allocator.free(program);
         const cwd = std.fs.path.dirname(program).?;
 
@@ -342,3 +344,7 @@ test "e2e runtime fuzz: driver.run over real zmux PTY + FIFO with randomized UTF
         try testing.expectEqual(@as(u64, 5), result.summary.usage.input_tokens);
     }
 }
+
+const platform = @import("platform");
+
+const raw_fuzz = @import("../raw_fuzz.zig");

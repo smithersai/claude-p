@@ -336,7 +336,7 @@ fn fuzzPaste(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: PasteChunker / writeBracketedPasteTo / typePromptTo" {
-    try testing.fuzz({}, fuzzPaste, .{ .corpus = &.{
+    try raw_fuzz.run({}, fuzzPaste, .{ .corpus = &.{
         "~~~~",
         "hello",
         paste_end,
@@ -344,21 +344,21 @@ test "fuzz: PasteChunker / writeBracketedPasteTo / typePromptTo" {
         "\x1b[201" ++ paste_end ++ "~",
         "\x1b[201~~~~~",
         "\x1b\x1b[\x1b[2\x1b[20\x1b[201\x1b[201~",
-        "a" ** 507 ++ paste_end ++ "b",
-        "a" ** 508 ++ paste_end ++ "b",
-        "a" ** 509 ++ paste_end ++ "b",
-        "a" ** 510 ++ paste_end ++ "b",
-        "a" ** 511 ++ paste_end ++ "b",
-        "a" ** 512 ++ paste_end ++ "b",
-        "a" ** 511 ++ "\x1b[201" ++ "~" ** 600,
-        "a" ** 510 ++ "中" ++ "中" ** 200,
-        "a" ** 509 ++ "😀" ** 300,
-        "é" ** 255 ++ "x" ++ "é" ** 300,
-        "\xff" ** 700,
-        "\xf0\x9f" ** 300,
-        "a" ** 511 ++ "\xf4",
-        "a" ** 511 ++ "\xf0\x9f\x98",
-        "\x80" ** 513,
+        repeat("a", 507) ++ paste_end ++ "b",
+        repeat("a", 508) ++ paste_end ++ "b",
+        repeat("a", 509) ++ paste_end ++ "b",
+        repeat("a", 510) ++ paste_end ++ "b",
+        repeat("a", 511) ++ paste_end ++ "b",
+        repeat("a", 512) ++ paste_end ++ "b",
+        repeat("a", 511) ++ "\x1b[201" ++ repeat("~", 600),
+        repeat("a", 510) ++ "中" ++ repeat("中", 200),
+        repeat("a", 509) ++ repeat("😀", 300),
+        repeat("é", 255) ++ "x" ++ repeat("é", 300),
+        repeat("\xff", 700),
+        repeat("\xf0\x9f", 300),
+        repeat("a", 511) ++ "\xf4",
+        repeat("a", 511) ++ "\xf0\x9f\x98",
+        repeat("\x80", 513),
     } });
 }
 
@@ -575,10 +575,10 @@ test "prop: isPromptTruncated ignores short prompts and paste placeholders" {
         try testing.expect(!driver.isPromptTruncated(expected.items, ""));
 
         const sample = placeholders[trial % placeholders.len];
-        try testing.expectEqual(!hasPlaceholder(sample), driver.isPromptTruncated("x" ** 200, sample));
+        try testing.expectEqual(!hasPlaceholder(sample), driver.isPromptTruncated(repeat("x", 200), sample));
         try received.insertSlice(a, 0, "prefix");
         try received.appendSlice(a, sample);
-        try testing.expect(driver.isPromptTruncated("x" ** 300, received.items));
+        try testing.expect(driver.isPromptTruncated(repeat("x", 300), received.items));
     }
 }
 
@@ -670,8 +670,8 @@ fn fuzzTruncated(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: isPromptTruncated(expected, received)" {
-    const long = "The quick brown fox jumps over the lazy dog, then writes a property test. " ** 3;
-    try testing.fuzz({}, fuzzTruncated, .{ .corpus = &.{
+    const long = repeat("The quick brown fox jumps over the lazy dog, then writes a property test. ", 3);
+    try raw_fuzz.run({}, fuzzTruncated, .{ .corpus = &.{
         "\x00\x00\x00\x00",
         "\xff\xff\xff\xff",
         "\x80abcabc",
@@ -681,10 +681,10 @@ test "fuzz: isPromptTruncated(expected, received)" {
         "\xc0" ++ long ++ "\r\n \t" ++ long,
         "\xff" ++ long,
         "\x01" ++ long,
-        "\x90" ++ "a" ** 64 ++ "a" ** 63,
-        "\x90" ++ "a" ** 65 ++ "a" ** 64,
-        "\x90" ++ "a \n" ** 65 ++ "a\r\n" ** 64,
-        "\x80" ++ " \t\r\n" ** 80,
+        "\x90" ++ repeat("a", 64) ++ repeat("a", 63),
+        "\x90" ++ repeat("a", 65) ++ repeat("a", 64),
+        "\x90" ++ repeat("a \n", 65) ++ repeat("a\r\n", 64),
+        "\x80" ++ repeat(" \t\r\n", 80),
         "\xff" ++ "\x1b[1;31m" ++ long ++ "\x1b[0m" ++ long,
         "\xff" ++ long[0..70] ++ paste_end ++ "12 hello" ++ long,
         "\xff" ++ long ++ "\x1b]0;title\x07" ++ long ++ "\x1bPq\x1b\\" ++ "\x00\x7f\x1b",
@@ -900,7 +900,7 @@ fn fuzzStripName(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: shouldStripChildEnv" {
-    try testing.fuzz({}, fuzzStripName, .{ .corpus = &.{
+    try raw_fuzz.run({}, fuzzStripName, .{ .corpus = &.{
         "CLAUDECODE",
         "claudecode",
         "CLAUDECODE ",
@@ -929,7 +929,7 @@ test "fuzz: shouldStripChildEnv" {
 }
 
 /// Full contract of `buildChildEnvFromMap` for one input map.
-fn checkChildEnv(scratch: std.mem.Allocator, map: *const std.process.EnvMap, fifo: []const u8) !void {
+fn checkChildEnv(scratch: std.mem.Allocator, map: *const std.process.Environ.Map, fifo: []const u8) !void {
     const a = testing.allocator; // the code under test is always leak-checked
     var list = try driver.buildChildEnvFromMap(a, map, fifo);
     defer driver.freeChildEnv(a, &list);
@@ -966,7 +966,7 @@ fn checkChildEnv(scratch: std.mem.Allocator, map: *const std.process.EnvMap, fif
     try testing.expectEqual(kept + 1 + injected_persistence, list.items.len);
 }
 
-fn childEnvAllocProbe(allocator: std.mem.Allocator, map: *const std.process.EnvMap, fifo: []const u8) !void {
+fn childEnvAllocProbe(allocator: std.mem.Allocator, map: *const std.process.Environ.Map, fifo: []const u8) !void {
     var list = try driver.buildChildEnvFromMap(allocator, map, fifo);
     driver.freeChildEnv(allocator, &list);
 }
@@ -1006,7 +1006,7 @@ fn genEnvValue(a: std.mem.Allocator, out: *Bytes, r: Random) !void {
     }
 }
 
-fn genEnvMap(a: std.mem.Allocator, map: *std.process.EnvMap, r: Random, max_entries: usize) !void {
+fn genEnvMap(a: std.mem.Allocator, map: *std.process.Environ.Map, r: Random, max_entries: usize) !void {
     var name: Bytes = .empty;
     defer name.deinit(a);
     var value: Bytes = .empty;
@@ -1041,7 +1041,7 @@ test "prop: buildChildEnvFromMap filters, injects and preserves over 2000 random
     var trial: usize = 0;
     while (trial < 2000) : (trial += 1) {
         _ = arena_state.reset(.retain_capacity);
-        var map = std.process.EnvMap.init(arena);
+        var map = std.process.Environ.Map.init(arena);
         try genEnvMap(arena, &map, r, 12);
         try genEnvValue(a, &fifo, r);
         checkChildEnv(arena, &map, fifo.items) catch |err| {
@@ -1061,11 +1061,11 @@ test "prop: buildChildEnvFromMap never leaks under allocation failure" {
     var trial: usize = 0;
     while (trial < 100) : (trial += 1) {
         _ = arena_state.reset(.retain_capacity);
-        var map = std.process.EnvMap.init(arena);
+        var map = std.process.Environ.Map.init(arena);
         try genEnvMap(arena, &map, r, 6);
         try testing.checkAllAllocationFailures(a, childEnvAllocProbe, .{ &map, @as([]const u8, "/tmp/claude-p-1-ab/events.fifo") });
     }
-    var empty = std.process.EnvMap.init(a);
+    var empty = std.process.Environ.Map.init(a);
     defer empty.deinit();
     try testing.checkAllAllocationFailures(a, childEnvAllocProbe, .{ &empty, @as([]const u8, "") });
 }
@@ -1077,7 +1077,7 @@ fn fuzzChildEnv(_: void, input: []const u8) anyerror!void {
     const a = testing.allocator;
     var arena_state = std.heap.ArenaAllocator.init(a);
     defer arena_state.deinit();
-    var map = std.process.EnvMap.init(arena_state.allocator());
+    var map = std.process.Environ.Map.init(arena_state.allocator());
     var lines = std.mem.splitScalar(u8, input, '\n');
     const fifo = lines.next() orelse "";
     var entries: usize = 0;
@@ -1086,7 +1086,7 @@ fn fuzzChildEnv(_: void, input: []const u8) anyerror!void {
         const eq = std.mem.indexOfScalar(u8, line, '=') orelse line.len;
         const value = if (eq < line.len) line[eq + 1 ..] else "";
         // `EnvMap.put` asserts WTF-8 keys; such names cannot reach the driver.
-        if (!std.unicode.wtf8ValidateSlice(line[0..eq])) continue;
+        if (!std.process.Environ.Map.validateKeyForPut(line[0..eq])) continue;
         try map.put(line[0..eq], value);
         entries += 1;
     }
@@ -1097,7 +1097,7 @@ fn fuzzChildEnv(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: buildChildEnvFromMap" {
-    try testing.fuzz({}, fuzzChildEnv, .{ .corpus = &.{
+    try raw_fuzz.run({}, fuzzChildEnv, .{ .corpus = &.{
         "/tmp/f",
         "/tmp/f\nPATH=/bin\nHOME=/root",
         "/tmp/f\nTERM=dumb\nCLAUDE_P_FIFO=/evil\nCLAUDECODE=1\nAI_AGENT=x",
@@ -1154,8 +1154,7 @@ fn checkShellQuote(argv: []const []const u8) !void {
     const quoted = try driver.shellQuoteArgv(a, argv);
     defer a.free(quoted);
 
-    var stack = std.heap.stackFallback(4096, a);
-    var arena_state = std.heap.ArenaAllocator.init(stack.get());
+    var arena_state = std.heap.ArenaAllocator.init(a);
     defer arena_state.deinit();
     const tokens = try posixUnquote(arena_state.allocator(), quoted);
     try testing.expectEqual(argv.len, tokens.len);
@@ -1180,7 +1179,8 @@ const nasty_words = [_][]const u8{
     "&&",    "|",                "*",           "~",
     "!",     "#",                "--flag=it's", "-n",
     "\\n",   "'; echo pwned; '", "'$(echo x)'", "\r\n",
-    "a'b'c", "'''''",            "\\\\''\\\\",  "é中😀",
+    "a'b'c", "'''''",            "\\\\''\\\\",
+    "é中😀",
 };
 
 fn genShellWord(a: std.mem.Allocator, r: Random, printable_only: bool) ![]u8 {
@@ -1247,12 +1247,12 @@ test "prop: shellQuoteArgv output is re-read byte-for-byte by the real /bin/sh" 
     }
     const quoted = try driver.shellQuoteArgv(arena, argv);
     const script = try std.fmt.allocPrint(arena, "printf '%s\\0' {s}", .{quoted});
-    const res = std.process.Child.run(.{
-        .allocator = arena,
+    const res = std.process.run(arena, platform.io(), .{
         .argv = &.{ "/bin/sh", "-c", script },
-        .max_output_bytes = 1 << 20,
+        .stdout_limit = .limited(1 << 20),
+        .stderr_limit = .limited(1 << 20),
     }) catch return error.SkipZigTest; // no POSIX shell on this host
-    try testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, res.term);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, res.term);
     try testing.expectEqualStrings("", res.stderr);
 
     var it = std.mem.splitScalar(u8, res.stdout, 0);
@@ -1278,7 +1278,7 @@ fn fuzzShellQuote(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: shellQuoteArgv POSIX round trip" {
-    try testing.fuzz({}, fuzzShellQuote, .{ .corpus = &.{
+    try raw_fuzz.run({}, fuzzShellQuote, .{ .corpus = &.{
         "\x00\x00\x00\x00",
         "''''",
         "''\x00'\\''\x00\\",
@@ -1446,7 +1446,7 @@ fn fuzzBuildArgv(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: buildArgv" {
-    try testing.fuzz({}, fuzzBuildArgv, .{ .corpus = &.{
+    try raw_fuzz.run({}, fuzzBuildArgv, .{ .corpus = &.{
         "\x00\x00\x00\x00\x00\x00\x00\x00",
         "\xff\xff\xff\xff\xff\xff\xff\xffprompt\x00opus\x00Bash,Read\x00sess\x00id\x00sys\x00app\x00plan\x00Write\x00sonnet\x00user\x00/a\x00/b\x00/c\x00m1\x00m2\x00m3\x00--x\x00y",
         "\x02\x00\x00\x00\x00\x00\x00\x00p",
@@ -1455,3 +1455,9 @@ test "fuzz: buildArgv" {
         "\x00\xc0\x03\x00\x00\x00\x00\x00p\x00--model\x00--add-dir\x00--mcp-config\x00'\x00\\",
     } });
 }
+
+const repeat = @import("repeat").bytes;
+
+const raw_fuzz = @import("../raw_fuzz.zig");
+
+const platform = @import("platform");

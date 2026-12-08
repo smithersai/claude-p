@@ -227,7 +227,7 @@ pub fn buildArgv(
     settings_json: []const u8,
     opts: Options,
 ) !Argv {
-    var argv: std.ArrayList([]const u8) = .{};
+    var argv: std.ArrayList([]const u8) = .empty;
     defer argv.deinit(allocator);
     var max_turns_text: ?[]u8 = null;
     errdefer if (max_turns_text) |t| allocator.free(t);

@@ -13,7 +13,7 @@ fn fuzzComposePrompt(_: void, input: []const u8) anyerror!void {
     const out = try stdin_mod.composePrompt(testing.allocator, piped, prompt);
     defer testing.allocator.free(out);
     try testing.expect(std.mem.endsWith(u8, out, prompt));
-    const trimmed = std.mem.trimRight(u8, piped, "\r\n");
+    const trimmed = std.mem.trimEnd(u8, piped, "\r\n");
     if (trimmed.len == 0) {
         try testing.expectEqualStrings(prompt, out);
     } else {
@@ -23,7 +23,7 @@ fn fuzzComposePrompt(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: composePrompt preserves suffix and blank-line separator invariant" {
-    try std.testing.fuzz({}, fuzzComposePrompt, .{
+    try raw_fuzz.run({}, fuzzComposePrompt, .{
         .corpus = &.{ "\n\r\nhi", "diff\n\nsummarize", "a\nb\nc" },
     });
 }
@@ -40,3 +40,5 @@ test "prop: remainingTimeoutMs is monotonic non-increasing and >= 1" {
         }
     }
 }
+
+const raw_fuzz = @import("../raw_fuzz.zig");

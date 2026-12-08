@@ -109,11 +109,11 @@ fn targetDaemonFrame(a: Allocator, input: []const u8) anyerror!void {
 
 fn targetDec(a: Allocator, input: []const u8) anyerror!void {
     var whole: claude_p.terminal.DecDecoder = .{ .rows = 40, .cols = 120 };
-    var whole_out: std.ArrayList(u8) = .{};
+    var whole_out: std.ArrayList(u8) = .empty;
     defer whole_out.deinit(a);
     try whole.feed(a, input, &whole_out);
     var split: claude_p.terminal.DecDecoder = .{ .rows = 40, .cols = 120 };
-    var split_out: std.ArrayList(u8) = .{};
+    var split_out: std.ArrayList(u8) = .empty;
     defer split_out.deinit(a);
     const cut = input.len / 3;
     try split.feed(a, input[0..cut], &split_out);
@@ -134,7 +134,7 @@ fn referenceStrip(name: []const u8) bool {
 }
 
 fn targetEnv(a: Allocator, input: []const u8) anyerror!void {
-    var map = std.process.EnvMap.init(a);
+    var map = std.process.Environ.Map.init(a);
     defer map.deinit();
     var entries = std.mem.splitScalar(u8, input, '\n');
     while (entries.next()) |entry| {
@@ -197,12 +197,12 @@ const targets = [_]Target{
 fn harnessLeftovers() !usize {
     var prefix_buf: [64]u8 = undefined;
     const prefix = try std.fmt.bufPrint(&prefix_buf, "claude-p-{d}-", .{std.c.getpid()});
-    const tmpdir = std.posix.getenv("TMPDIR") orelse "";
-    var dir = try std.fs.cwd().openDir(if (tmpdir.len == 0) "/tmp" else tmpdir, .{ .iterate = true });
-    defer dir.close();
+    const tmpdir = platform.getenv("TMPDIR") orelse "";
+    var dir = try std.Io.Dir.cwd().openDir(platform.io(), if (tmpdir.len == 0) "/tmp" else tmpdir, .{ .iterate = true });
+    defer dir.close(platform.io());
     var count: usize = 0;
     var entries = dir.iterate();
-    while (try entries.next()) |entry| {
+    while (try entries.next(platform.io())) |entry| {
         if (std.mem.startsWith(u8, entry.name, prefix)) count += 1;
     }
     return count;
@@ -370,18 +370,18 @@ fn tailerCase(a: Allocator, path: []const u8, cap: usize, stats: *Stats) !void {
 }
 
 fn runTailerResilience(a: Allocator, rand: std.Random, inputs: usize, stats: *Stats) !void {
-    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
-    const dir = std.mem.trimRight(u8, std.posix.getenv("TMPDIR") orelse "/tmp", "/");
+    var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const dir = std.mem.trimEnd(u8, platform.getenv("TMPDIR") orelse "/tmp", "/");
     const path = try std.fmt.bufPrint(&path_buf, "{s}/claude-p-havoc-{d}.jsonl", .{ dir, std.c.getpid() });
-    defer std.fs.deleteFileAbsolute(path) catch |err| std.debug.print("cleanup {s}: {s}\n", .{ path, @errorName(err) });
+    defer std.Io.Dir.deleteFileAbsolute(platform.io(), path) catch |err| std.debug.print("cleanup {s}: {s}\n", .{ path, @errorName(err) });
     var input: Input = .{};
     for (0..inputs) |i| {
         if (i == 0) input.set(seeds[0]) else input.mutate(rand, seeds[0]);
         {
-            const file = try std.fs.createFileAbsolute(path, .{ .truncate = true });
-            defer file.close();
+            const file = try std.Io.Dir.createFileAbsolute(platform.io(), path, .{ .truncate = true });
+            defer file.close(platform.io());
             // Repeat the document so some cases span several 4096-byte reads.
-            for (0..1 + (i % 4) * 4) |_| try file.writeAll(input.slice());
+            for (0..1 + (i % 4) * 4) |_| try file.writeStreamingAll(platform.io(), input.slice());
         }
         for ([_]usize{ claude_p.stream.default_max_partial_bytes, 48 }) |cap| {
             tailerCase(a, path, cap, stats) catch |err| {
@@ -399,7 +399,7 @@ const Shared = struct {
 };
 
 fn havocLoop(shared: *Shared, seed: u64, iterations: usize) !void {
-    var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
+    var gpa: std.heap.DebugAllocator(.{}) = .init;
     defer if (gpa.deinit() != .ok) shared.failed.store(true, .seq_cst);
     const a = gpa.allocator();
     var prng = std.Random.DefaultPrng.init(seed);
@@ -440,13 +440,13 @@ fn runHavoc(shared: *Shared, comptime thread_count: usize, iterations: usize) !v
 
 const havoc_threads = 4;
 
-pub fn main() !void {
-    var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
+pub fn main(init: std.process.Init) !void {
+    var gpa: std.heap.DebugAllocator(.{}) = .init;
     defer std.debug.assert(gpa.deinit() == .ok);
     const a = gpa.allocator();
 
     var smoke = false;
-    var arg_it = try std.process.argsWithAllocator(a);
+    var arg_it = try init.minimal.args.iterateAllocator(a);
     defer arg_it.deinit();
     _ = arg_it.next();
     while (arg_it.next()) |arg| {
@@ -467,7 +467,7 @@ pub fn main() !void {
     if (shared.failed.load(.seq_cst)) return error.HavocFailed;
 
     var buf: [1024]u8 = undefined;
-    var stdout_w = std.fs.File.stdout().writer(&buf);
+    var stdout_w = std.Io.File.stdout().writerStreaming(platform.io(), &buf);
     const out = &stdout_w.interface;
     try out.print(
         "claude-p havoc: PASS\n" ++
@@ -484,3 +484,5 @@ pub fn main() !void {
     );
     try out.flush();
 }
+
+const platform = @import("platform");

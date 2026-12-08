@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Coverage-guided Zig 0.15.2 fuzz campaign for Linux (Ubuntu CI, or bare-metal
+# Coverage-guided Zig 0.17.1 fuzz campaign for Linux (Ubuntu CI, or bare-metal
 # hosts such as the Latitude box nyc-01).
 #
 # One `zig build test-prop --fuzz` invocation compiles the instrumented test
@@ -12,12 +12,12 @@
 #   ./scripts/fuzz-linux.sh                          # every target, 60s of fuzzing
 #   FUZZ_SECONDS=1800 ./scripts/fuzz-linux.sh        # 30 min campaign
 #   ./scripts/fuzz-linux.sh "transcript"             # only tests matching a filter
-#   ZIG_BIN=~/.local/zig-0.15.2/zig ./scripts/fuzz-linux.sh
+#   ZIG_BIN=~/.local/zig-0.17.1/zig ./scripts/fuzz-linux.sh
 #
 # Exit status: 0 when every fuzzer survived the whole budget, 1 on any failure
 # (crash, failed assertion, leak, or error log), 2 on setup errors.
 #
-# Zig 0.15.2's `--fuzz` engine is Linux-only. On macOS run `zig build test-prop`,
+# Zig 0.17.1's `--fuzz` engine is Linux-only. On macOS run `zig build test-prop`,
 # which replays every fuzz corpus and runs the deterministic property suites.
 set -euo pipefail
 
@@ -31,14 +31,14 @@ FUZZ_STARTUP_TIMEOUT="${FUZZ_STARTUP_TIMEOUT:-2400}"
 FILTER="${1:-}"
 
 if [ "$(uname -s)" != "Linux" ]; then
-  echo "error: Zig 0.15.2 --fuzz requires Linux (this host: $(uname -s))." >&2
+  echo "error: Zig 0.17.1 --fuzz requires Linux (this host: $(uname -s))." >&2
   echo "hint: run on an Ubuntu host, or use 'zig build test-prop' to replay corpora on macOS." >&2
   exit 2
 fi
 
 ZIG_VER="$("$ZIG_BIN" version)"
-if [ "$ZIG_VER" != "0.15.2" ]; then
-  echo "error: zig 0.15.2 is required (zmux pins it); got $ZIG_VER from $ZIG_BIN" >&2
+if [ "$ZIG_VER" != "0.17.1" ]; then
+  echo "error: zig 0.17.1 is required (zmux pins it); got $ZIG_VER from $ZIG_BIN" >&2
   exit 2
 fi
 
@@ -58,7 +58,7 @@ echo "cache=$FUZZ_CACHE_DIR log=$LOG"
   "${filter_args[@]}" --summary none
 
 # Own process group so we can stop the build runner AND every fuzzer child.
-setsid "$ZIG_BIN" build test-prop --fuzz -Doptimize="$FUZZ_OPTIMIZE" \
+setsid "$ZIG_BIN" build test-prop --fuzz --webui=127.0.0.1 -Doptimize="$FUZZ_OPTIMIZE" \
   --cache-dir "$FUZZ_CACHE_DIR" "${filter_args[@]}" >>"$LOG" 2>&1 &
 pgid=$!
 
@@ -110,15 +110,21 @@ done
 read -r runs0 uniq0 pcs <<<"$(read_header "$cov")"
 echo "fuzzing started after ${waited}s (coverage map $(basename "$cov"), $pcs instrumented PCs)"
 
-failure_re='panic|failed with error|error logs detected|leaked|TestExpected|TestUnexpected|error: .*(failed|crashed|terminated)'
+failure_re='panic|failed with error|error logs detected|leaked|TestExpected|TestUnexpected|input saved to|error: .*(failed|crashed|terminated)'
 elapsed=0
 while [ "$elapsed" -lt "$FUZZ_SECONDS" ]; do
-  sleep 10
-  elapsed=$((elapsed + 10))
+  interval=$((FUZZ_SECONDS - elapsed))
+  if [ "$interval" -gt 10 ]; then interval=10; fi
+  sleep "$interval"
+  elapsed=$((elapsed + interval))
   read -r runs uniq _ <<<"$(read_header "$cov")"
   echo "  t+${elapsed}s runs=$((runs - runs0)) new_unique_inputs=$((uniq - uniq0))"
   if grep -qE "$failure_re" "$LOG"; then break; fi
-  if ! kill -0 "$pgid" 2>/dev/null; then break; fi
+  if ! kill -0 "$pgid" 2>/dev/null; then
+    echo "error: fuzz build exited at \${elapsed}s before completing the \${FUZZ_SECONDS}s campaign" >&2
+    tail -n 60 "$LOG" >&2
+    exit 1
+  fi
 done
 
 read -r runs uniq _ <<<"$(read_header "$cov")"
@@ -143,7 +149,7 @@ echo "corpus: $(find "$FUZZ_CACHE_DIR/f" -type f 2>/dev/null | wc -l) saved inpu
 if grep -qE "$failure_re" "$LOG"; then
   echo "FAIL: a fuzzer found a bug. Details:" >&2
   grep -nE -B30 -A30 "$failure_re" "$LOG" | head -n 200 >&2
-  echo "Full log: $LOG. Crashing inputs are the 'in' files under $FUZZ_CACHE_DIR/f/<test>." >&2
+  echo "Full log: $LOG. Zig reports the saved input path in the log." >&2
   exit 1
 fi
 echo "PASS: every fuzzer ran for ${FUZZ_SECONDS}s without a failure."
