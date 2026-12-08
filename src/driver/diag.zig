@@ -58,7 +58,10 @@ pub fn formatFailureScreen(out: *[failure_screen_max_bytes]u8, raw: []const u8) 
     }
     if (text.len > out.len) {
         text = text[text.len - out.len ..];
-        while (text.len > 0 and (text[0] & 0xC0) == 0x80) text = text[1..];
+        // The byte limit can leave the previous line's separator or only its indentation.
+        while (text.len > 0 and ((text[0] & 0xC0) == 0x80 or text[0] == ' ' or text[0] == '\n')) {
+            text = text[1..];
+        }
     }
     std.debug.assert(text.len <= out.len);
     @memcpy(out[0..text.len], text);
@@ -145,6 +148,12 @@ test "formatFailureScreen: keeps at most failure_screen_max_lines lines" {
     try testing.expectEqual(@as(usize, failure_screen_max_lines - 1), std.mem.count(u8, s, "\n"));
     try testing.expect(std.mem.startsWith(u8, s, "3\n"));
     try testing.expect(std.mem.endsWith(u8, s, "\n17"));
+}
+
+test "formatFailureScreen: byte limit does not leave an empty first line" {
+    var out: [failure_screen_max_bytes]u8 = undefined;
+    const body = repeat("a", failure_screen_max_bytes - 1);
+    try testing.expectEqualStrings(body, formatFailureScreen(&out, "older\n" ++ body));
 }
 
 test "formatFailureScreen: bounds long ASCII line to failure_screen_max_bytes" {

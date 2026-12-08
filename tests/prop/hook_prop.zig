@@ -2175,7 +2175,13 @@ test "createWithOptions: relative TMPDIR yields absolute paths that survive a ch
     const cmd = root.object.get("hooks").?.object.get("StopFailure").?.array.items[0]
         .object.get("hooks").?.array.items[0].object.get("command").?.string;
     const payload = "{\"error\":\"rate_limit\"}";
-    const res = try std.process.run(a, testing.io, .{
+    // TMPDIR was changed with libc above. Darwin spawn scans its I/O
+    // backend's initial environment even with an explicit child env map.
+    var child_io: std.Io.Threaded = .init(testing.allocator, .{
+        .environ = .{ .block = try env.createPosixBlock(a, .{}) },
+    });
+    defer child_io.deinit();
+    const res = try std.process.run(a, child_io.io(), .{
         .argv = &.{ "/bin/sh", "-c", try std.mem.concat(a, u8, &.{ "printf '%s' '", payload, "' | ", cmd }) },
         .environ_map = &env,
         .cwd = .{ .path = "/" },
