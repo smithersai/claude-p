@@ -205,7 +205,10 @@ pub fn createWithOptions(allocator: std.mem.Allocator, opts: CreateOptions) !Hoo
 
     // Write the relay script. Exclusive creation never follows or truncates
     // something already at the path.
-    var script_file = try std.Io.Dir.cwd().createFile(platform.io(), script_path, .{ .exclusive = true, .permissions = .fromMode(0o700) });
+    var script_file = try std.Io.Dir.cwd().createFile(platform.io(), script_path, .{
+        .exclusive = true,
+        .permissions = .fromMode(0o700),
+    });
     errdefer cleanupPath(std.Io.Dir.cwd().deleteFile(platform.io(), script_path));
     {
         defer script_file.close(platform.io());

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "repository": "smithersai/claude-p",
-  "currentVersion": "0.1.3",
-  "commitCount": 76,
+  "currentVersion": "0.2.0",
+  "commitCount": 81,
   "releaseCount": 6,
   "releases": [
     {
@@ -171,6 +171,36 @@
   ],
   "recentCommits": [
     {
+      "sha": "fcf6a735",
+      "date": "2026-12-17",
+      "tags": [],
+      "title": "Share a keyboard-scrollable diagram frame and refine tutorial callouts and exercises"
+    },
+    {
+      "sha": "4b4e011b",
+      "date": "2026-12-17",
+      "tags": [],
+      "title": "Upgrade claude-p to Zig 0.17.1 and zmux 0.5.0 (#14)"
+    },
+    {
+      "sha": "abe1a14a",
+      "date": "2026-12-06",
+      "tags": [],
+      "title": "docs(wiki): sync wiki snapshot after adding claude-p Skill and MCP"
+    },
+    {
+      "sha": "030dc05a",
+      "date": "2026-12-06",
+      "tags": [],
+      "title": "feat(skill,mcp): add claude-p Agent Skill, local stdio claude-p-mcp server, tests, and docs"
+    },
+    {
+      "sha": "15ddc502",
+      "date": "2026-12-06",
+      "tags": [],
+      "title": "feat(quality): elevate smithersai/claude-p formal verification, testing, fuzzing, safety audit, and benchmarks toward Guillotine bar"
+    },
+    {
       "sha": "9cbf093c",
       "date": "2026-12-05",
       "tags": [],
@@ -289,39 +319,7 @@
       "date": "2026-11-24",
       "tags": [],
       "title": "docs: fix stale daemon turn-range, trace, exit-code, and CI-check references"
-    },
-    {
-      "sha": "7a573ee9",
-      "date": "2026-11-23",
-      "tags": [],
-      "title": "ci(fuzz): run coverage-guided fuzz-linux.sh only on Linux runners"
-    },
-    {
-      "sha": "a8f06c3e",
-      "date": "2026-11-23",
-      "tags": [],
-      "title": "fix(fuzz): drop empty-string seeds from std.testing.fuzz corpora"
-    },
-    {
-      "sha": "65d7ad89",
-      "date": "2026-11-23",
-      "tags": [],
-      "title": "test(fuzz): coverage-guided fuzzing for every module, Linux campaign runner, and 2 bug fixes"
-    },
-    {
-      "sha": "b336615b",
-      "date": "2026-11-23",
-      "tags": [
-        "v0.1.3"
-      ],
-      "title": "chore: pin zmux v0.2.1 (#11)"
-    },
-    {
-      "sha": "b4ff6a89",
-      "date": "2026-11-23",
-      "tags": [],
-      "title": "fix(review): remediate full-codebase review Rounds 1-3 (Astra + Fable + Neon) (#12)"
     }
   ],
-  "digest": "c6de480f340de552090cbf4faa797b8684fc900a3d4a90cbd6650b197cef0f4f"
+  "digest": "bdbb9aaf6560ef0849dd1af515c9dc494d26a8868bf75cc870ca42b787e99beb"
 }

@@ -16,10 +16,12 @@ the model against the new code and runs `--update-pins`.
     python3 verify/smt/run_smt_suite.py --update-pins
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -29,6 +31,11 @@ PINS = HERE / "model_pins.json"
 
 METHOD = "    }"
 FUNCTION = "}"
+# Explicit Z3 tactic so QF_BV bit-vector arithmetic solves deterministically in
+# milliseconds on both Z3 4.8.x (Ubuntu CI) and Z3 5.4.x (macOS Homebrew), while
+# keeping every `.smt2` proof file pure portable SMT-LIB2.
+Z3_CHECK_SAT = "(check-sat-using (then simplify solve-eqs smt))"
+
 # model -> (claim count, [(source file, signature prefix, closing line)])
 MODELS = {
     "usage": (3, [("src/transcript/file.zig", "pub fn add(", METHOD)]),
@@ -47,6 +54,24 @@ MODELS = {
     ]),
     "paste_chunk": (3, [("src/driver/paste.zig", "pub fn next(", METHOD)]),
     "pause": (3, [("src/driver/paste.zig", "pub fn pauseUntil(", FUNCTION)]),
+    "terminal_dec": (3, [
+        ("src/terminal.zig", "pub fn feed(", METHOD),
+        ("src/terminal.zig", "fn reply(", METHOD),
+    ]),
+    "stream_tailer": (4, [
+        ("src/stream.zig", "pub fn pump(", METHOD),
+        ("src/stream.zig", "fn forwardComplete(", METHOD),
+    ]),
+    "post_start_ring": (3, [
+        ("src/driver/runtime.zig", "fn recordPostStart(", FUNCTION),
+        ("src/driver/runtime.zig", "fn recordPreStart(", FUNCTION),
+    ]),
+    "diag_screen": (3, [("src/driver/diag.zig", "pub fn formatFailureScreen(", FUNCTION)]),
+    "signal_escalation": (4, [
+        ("src/main.zig", "fn laterSignalAction(", FUNCTION),
+        ("src/main.zig", "fn exitIfSignaled(", FUNCTION),
+    ]),
+    "prompt_watchdog": (4, [("src/driver/watchdog.zig", "pub fn promptWatchdogAction(", FUNCTION)]),
 }
 
 
@@ -94,16 +119,26 @@ def check_pins():
 
 def solve(name, claims):
     proof = PROOFS / f"{name}.smt2"
-    if proof.read_text().count("(check-sat)") != claims + 1:
-        fail(f"{name}: expected one witness and {claims} claims")
+    text = proof.read_text()
+    if text.count("(check-sat)") != claims + 1:
+        return (name, claims, 0.0, f"{name}: expected one witness and {claims} claims")
+    script = text.replace("(check-sat)", Z3_CHECK_SAT)
+    t0 = time.monotonic()
     try:
-        result = subprocess.run(["z3", "-T:60", str(proof)], capture_output=True, text=True, timeout=90)
+        result = subprocess.run(
+            ["z3", "-in", "-T:60"],
+            input=script,
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
     except (OSError, subprocess.TimeoutExpired) as error:
-        fail(f"{name}: z3 did not finish ({error})")
+        return (name, claims, 0.0, f"{name}: z3 did not finish ({error})")
+    elapsed_ms = (time.monotonic() - t0) * 1000.0
     answers = result.stdout.split()
     if result.returncode != 0 or result.stderr.strip() or answers != ["sat"] + ["unsat"] * claims:
-        fail(f"{name}: expected sat then {claims} unsat, got {answers} {result.stderr.strip()}")
-    print(f"ok {name}: witness sat, {claims} claims unsat")
+        return (name, claims, elapsed_ms, f"{name}: expected sat then {claims} unsat, got {answers} {result.stderr.strip()}")
+    return (name, claims, elapsed_ms, None)
 
 
 def main():
@@ -120,10 +155,17 @@ def main():
     if args.check:
         print(f"{pins} source pins match")
         return
-    for name, (claims, _) in MODELS.items():
-        solve(name, claims)
+    items = list(MODELS.items())
+    t_suite = time.monotonic()
+    with ThreadPoolExecutor(max_workers=min(8, len(items))) as pool:
+        results = list(pool.map(lambda item: solve(item[0], item[1][0]), items))
+    for name, claims, elapsed_ms, err in results:
+        if err is not None:
+            fail(err)
+        print(f"ok {name}: witness sat, {claims} claims unsat ({elapsed_ms:.0f}ms)")
     total = sum(claims for claims, _ in MODELS.values())
-    print(f"SMT suite: {len(MODELS)} models, {total} claims proved, {pins} source pins match")
+    wall_ms = (time.monotonic() - t_suite) * 1000.0
+    print(f"SMT suite: {len(MODELS)} models, {total} claims proved, {pins} source pins match ({wall_ms:.0f}ms)")
 
 
 if __name__ == "__main__":

@@ -34,7 +34,9 @@ pub fn clockGetTime(clock: c.clockid_t) error{ClockUnavailable}!c.timespec {
 }
 
 pub fn sleep(ns: u64) void {
-    io().sleep(.fromNanoseconds(ns), .awake) catch {};
+    io().sleep(.fromNanoseconds(ns), .awake) catch |err| switch (err) {
+        error.Canceled => {},
+    };
 }
 
 pub fn wallMillis() i64 {

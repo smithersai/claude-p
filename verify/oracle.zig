@@ -1,10 +1,8 @@
 //! Production side of `verify/differential.py`.
 //!
 //! Prints one line per argument for the chosen mode so the Lean models in
-//! `verify/lean/Oracle.lean` can be compared with the shipped Zig code:
-//!   flag   `args.flags.isRejectedFlag`        -> `1` or `0`
-//!   env    `driver.shouldStripChildEnv`       -> `1` or `0`
-//!   paste  `driver.PasteChunker` (hex input)  -> hex of every emitted byte
+//! `verify/lean/Oracle.lean` can be compared with the shipped Zig code across
+//! all 12 executable differential boundaries.
 const std = @import("std");
 const claude_p = @import("claude_p");
 
@@ -12,16 +10,215 @@ fn hexNibble(c: u8) u8 {
     return if (c <= '9') c - '0' else c - 'a' + 10;
 }
 
+fn decodeHexAlloc(allocator: std.mem.Allocator, hex: []const u8) ![]u8 {
+    const out = try allocator.alloc(u8, hex.len / 2);
+    for (out, 0..) |*byte, i| byte.* = hexNibble(hex[2 * i]) * 16 + hexNibble(hex[2 * i + 1]);
+    return out;
+}
+
+fn writeHex(out: *std.Io.Writer, bytes: []const u8) !void {
+    for (bytes) |b| try out.print("{x:0>2}", .{b});
+}
+
 fn pasteLine(allocator: std.mem.Allocator, out: *std.Io.Writer, hex: []const u8) !void {
-    const text = try allocator.alloc(u8, hex.len / 2);
+    const text = try decodeHexAlloc(allocator, hex);
     defer allocator.free(text);
-    for (text, 0..) |*byte, i| byte.* = hexNibble(hex[2 * i]) * 16 + hexNibble(hex[2 * i + 1]);
     var chunker: claude_p.driver.PasteChunker = .{ .text = text };
     var chunk: [claude_p.driver.paste_chunk_bytes]u8 = undefined;
-    while (chunker.next(&chunk)) |bytes| {
-        for (bytes) |b| try out.print("{x:0>2}", .{b});
-    }
+    while (chunker.next(&chunk)) |bytes| try writeHex(out, bytes);
     try out.writeByte('\n');
+}
+
+fn decLine(allocator: std.mem.Allocator, out: *std.Io.Writer, input: []const u8) !void {
+    var it = std.mem.splitScalar(u8, input, ':');
+    const rows = try std.fmt.parseInt(u16, it.next() orelse return error.BadInput, 10);
+    const cols = try std.fmt.parseInt(u16, it.next() orelse return error.BadInput, 10);
+    const hex = it.next() orelse return error.BadInput;
+    const raw = try decodeHexAlloc(allocator, hex);
+    defer allocator.free(raw);
+
+    // Check whole-chunk and 1-byte streaming feed agree before printing.
+    var whole: claude_p.terminal.DecDecoder = .{ .rows = rows, .cols = cols };
+    var whole_out: std.ArrayList(u8) = .empty;
+    defer whole_out.deinit(allocator);
+    try whole.feed(allocator, raw, &whole_out);
+
+    var step: claude_p.terminal.DecDecoder = .{ .rows = rows, .cols = cols };
+    var step_out: std.ArrayList(u8) = .empty;
+    defer step_out.deinit(allocator);
+    for (raw) |b| try step.feed(allocator, &.{b}, &step_out);
+    if (!std.mem.eql(u8, whole_out.items, step_out.items)) return error.DecSplitMismatch;
+
+    try writeHex(out, whole_out.items);
+    try out.writeByte('\n');
+}
+
+fn stripCsiLine(allocator: std.mem.Allocator, out: *std.Io.Writer, hex: []const u8) !void {
+    const raw = try decodeHexAlloc(allocator, hex);
+    defer allocator.free(raw);
+    const stripped = try claude_p.driver.stripCsi(allocator, raw);
+    defer allocator.free(stripped);
+    try writeHex(out, stripped);
+    try out.writeByte('\n');
+}
+
+fn kindOfInt(n: u8) claude_p.driver.DialogKind {
+    return switch (n) {
+        1 => .trust,
+        2 => .bypass_permissions,
+        3 => .dev_channels,
+        else => .none,
+    };
+}
+
+fn dialogActionLine(out: *std.Io.Writer, input: []const u8) !void {
+    var it = std.mem.splitScalar(u8, input, ':');
+    const kind = kindOfInt(try std.fmt.parseInt(u8, it.next() orelse return error.BadInput, 10));
+    const sel_n = try std.fmt.parseInt(u8, it.next() orelse return error.BadInput, 10);
+    const dig_n = try std.fmt.parseInt(u8, it.next() orelse return error.BadInput, 10);
+    const below_n = try std.fmt.parseInt(u8, it.next() orelse return error.BadInput, 10);
+    const last_n = try std.fmt.parseInt(u8, it.next() orelse return error.BadInput, 10);
+
+    const analysis: claude_p.driver.DialogAnalysis = .{
+        .selection = switch (sel_n) {
+            0 => .affirmative,
+            1 => .negative,
+            else => .unknown,
+        },
+        .affirmative_digit = if (dig_n == 0) null else dig_n,
+        .affirmative_below = below_n != 0,
+    };
+    const last: claude_p.driver.DialogAction = switch (last_n) {
+        1 => .confirm,
+        2 => .move_up,
+        3 => .move_down,
+        4 => .{ .digit = '2' },
+        5 => .settled,
+        else => .none,
+    };
+    switch (claude_p.driver.chooseDialogAction(kind, analysis, last)) {
+        .none => try out.writeAll("none\n"),
+        .confirm => try out.writeAll("confirm\n"),
+        .move_up => try out.writeAll("move_up\n"),
+        .move_down => try out.writeAll("move_down\n"),
+        .digit => |d| try out.print("digit:{d}\n", .{d}),
+        .settled => try out.writeAll("settled\n"),
+    }
+}
+
+fn dialogConfirmLine(allocator: std.mem.Allocator, out: *std.Io.Writer, input: []const u8) !void {
+    var it = std.mem.splitScalar(u8, input, ':');
+    const kind = kindOfInt(try std.fmt.parseInt(u8, it.next() orelse return error.BadInput, 10));
+    const skip = std.mem.eql(u8, it.next() orelse return error.BadInput, "1");
+    const mode_hex = it.next() orelse return error.BadInput;
+    const args_hex = it.next() orelse return error.BadInput;
+
+    const mode_owned: ?[]u8 = if (std.mem.eql(u8, mode_hex, "-")) null else try decodeHexAlloc(allocator, mode_hex);
+    defer if (mode_owned) |m| allocator.free(m);
+
+    var extra_owned: std.ArrayList([]u8) = .empty;
+    defer {
+        for (extra_owned.items) |s| allocator.free(s);
+        extra_owned.deinit(allocator);
+    }
+    var extra_slices: std.ArrayList([]const u8) = .empty;
+    defer extra_slices.deinit(allocator);
+    if (!std.mem.eql(u8, args_hex, "-")) {
+        var ait = std.mem.splitScalar(u8, args_hex, ',');
+        while (ait.next()) |tok_hex| {
+            const decoded = try decodeHexAlloc(allocator, tok_hex);
+            try extra_owned.append(allocator, decoded);
+            try extra_slices.append(allocator, decoded);
+        }
+    }
+    const opts: claude_p.Options = .{
+        .prompt = "p",
+        .permission_mode = mode_owned,
+        .skip_permissions = skip,
+        .extra_args = extra_slices.items,
+    };
+    try out.writeAll(if (claude_p.driver.dialogConfirmAllowed(opts, kind)) "1\n" else "0\n");
+}
+
+fn hookNonceLine(allocator: std.mem.Allocator, out: *std.Io.Writer, input: []const u8) !void {
+    var it = std.mem.splitScalar(u8, input, ':');
+    const nonce = try decodeHexAlloc(allocator, it.next() orelse return error.BadInput);
+    defer allocator.free(nonce);
+    const raw = try decodeHexAlloc(allocator, it.next() orelse return error.BadInput);
+    defer allocator.free(raw);
+    if (claude_p.hook.parseLineWithNonce(raw, nonce)) |hl| {
+        try out.print("{s}:", .{@tagName(hl.event)});
+        try writeHex(out, hl.payload);
+        try out.writeByte('\n');
+    } else {
+        try out.writeAll("none\n");
+    }
+}
+
+fn jsonDepthLine(allocator: std.mem.Allocator, out: *std.Io.Writer, hex: []const u8) !void {
+    const raw = try decodeHexAlloc(allocator, hex);
+    defer allocator.free(raw);
+    try out.print("{d}\n", .{claude_p.hook.settings.jsonNestingDepth(raw)});
+}
+
+fn transcriptPathLine(allocator: std.mem.Allocator, out: *std.Io.Writer, hex: []const u8) !void {
+    const raw = try decodeHexAlloc(allocator, hex);
+    defer allocator.free(raw);
+    try out.writeAll(if (claude_p.transcript.validateTranscriptPath(raw)) "1\n" else "0\n");
+}
+
+fn queueLine(allocator: std.mem.Allocator, out: *std.Io.Writer, input: []const u8) !void {
+    var q: claude_p.daemon.queue.PromptQueue = .{};
+    defer q.deinit(allocator);
+    var sink: std.Io.Writer.Allocating = .init(allocator);
+    defer sink.deinit();
+    var first = true;
+    if (!std.mem.eql(u8, input, "-")) {
+        var it = std.mem.splitScalar(u8, input, ',');
+        while (it.next()) |op| {
+            if (!first) try out.writeByte(',');
+            first = false;
+            if (op.len > 0 and op[0] == '+') {
+                const sz = try std.fmt.parseInt(usize, op[1..], 10);
+                const buf = try allocator.alloc(u8, sz);
+                @memset(buf, 'a');
+                sink.clearRetainingCapacity();
+                const ok = try q.push(allocator, &sink.writer, buf);
+                try out.writeByte(if (ok) '1' else '0');
+            } else if (op.len > 0 and op[0] == '-') {
+                if (q.pop()) |buf| {
+                    defer allocator.free(buf);
+                    try out.print("{d}", .{buf.len});
+                } else {
+                    try out.writeAll("none");
+                }
+            }
+        }
+    }
+    try out.print(":{d}:{d}\n", .{ q.len(), q.bytes });
+}
+
+fn parseUsageTuple(s: []const u8) !claude_p.transcript.Usage {
+    var it = std.mem.splitScalar(u8, s, ',');
+    return .{
+        .input_tokens = try std.fmt.parseInt(u64, it.next() orelse return error.BadInput, 10),
+        .output_tokens = try std.fmt.parseInt(u64, it.next() orelse return error.BadInput, 10),
+        .cache_read_input_tokens = try std.fmt.parseInt(u64, it.next() orelse return error.BadInput, 10),
+        .cache_creation_input_tokens = try std.fmt.parseInt(u64, it.next() orelse return error.BadInput, 10),
+    };
+}
+
+fn usageLine(out: *std.Io.Writer, input: []const u8) !void {
+    var it = std.mem.splitScalar(u8, input, ':');
+    var a = try parseUsageTuple(it.next() orelse return error.BadInput);
+    const b = try parseUsageTuple(it.next() orelse return error.BadInput);
+    a.add(b);
+    try out.print("{d},{d},{d},{d}\n", .{
+        a.input_tokens,
+        a.output_tokens,
+        a.cache_read_input_tokens,
+        a.cache_creation_input_tokens,
+    });
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -32,7 +229,7 @@ pub fn main(init: std.process.Init) !void {
     defer args.deinit();
     _ = args.next();
     const mode = args.next() orelse return error.MissingMode;
-    var buffer: [4096]u8 = undefined;
+    var buffer: [8192]u8 = undefined;
     var stdout = std.Io.File.stdout().writerStreaming(platform.io(), &buffer);
     const out = &stdout.interface;
     while (args.next()) |input| {
@@ -42,6 +239,24 @@ pub fn main(init: std.process.Init) !void {
             try out.writeAll(if (claude_p.driver.shouldStripChildEnv(input)) "1\n" else "0\n");
         } else if (std.mem.eql(u8, mode, "paste")) {
             try pasteLine(allocator, out, input);
+        } else if (std.mem.eql(u8, mode, "dec")) {
+            try decLine(allocator, out, input);
+        } else if (std.mem.eql(u8, mode, "strip_csi")) {
+            try stripCsiLine(allocator, out, input);
+        } else if (std.mem.eql(u8, mode, "dialog_action")) {
+            try dialogActionLine(out, input);
+        } else if (std.mem.eql(u8, mode, "dialog_confirm")) {
+            try dialogConfirmLine(allocator, out, input);
+        } else if (std.mem.eql(u8, mode, "hook_nonce")) {
+            try hookNonceLine(allocator, out, input);
+        } else if (std.mem.eql(u8, mode, "json_depth")) {
+            try jsonDepthLine(allocator, out, input);
+        } else if (std.mem.eql(u8, mode, "transcript_path")) {
+            try transcriptPathLine(allocator, out, input);
+        } else if (std.mem.eql(u8, mode, "queue")) {
+            try queueLine(allocator, out, input);
+        } else if (std.mem.eql(u8, mode, "usage")) {
+            try usageLine(out, input);
         } else {
             return error.UnknownMode;
         }

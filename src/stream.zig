@@ -10,23 +10,11 @@
 const std = @import("std");
 const transcript = @import("transcript.zig");
 
+/// Streaming zero-DOM JSONL forwardability classifier.
+pub const json = @import("stream/json.zig");
 /// Return true when `line` is a valid JSON object suitable for stream-json forwarding,
 /// excluding upstream `type == "result"` envelopes that `claude-p` emits itself.
-pub fn isForwardable(allocator: std.mem.Allocator, line: []const u8) !bool {
-    if (line.len == 0) return false;
-    const parsed = std.json.parseFromSlice(std.json.Value, allocator, line, .{
-        .parse_numbers = false,
-    }) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return false,
-    };
-    defer parsed.deinit();
-    if (parsed.value != .object) return false;
-    if (parsed.value.object.get("type")) |ty| {
-        if (ty == .string and std.mem.eql(u8, ty.string, "result")) return false;
-    }
-    return true;
-}
+pub const isForwardable = json.isForwardable;
 
 /// Default cap on a single unterminated JSONL line held in memory by `Tailer`.
 pub const default_max_partial_bytes: usize = 16 * 1024 * 1024;

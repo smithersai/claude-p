@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Coverage-guided Zig 0.17.1 fuzz campaign for Linux (Ubuntu CI, or bare-metal
-# hosts such as the Latitude box nyc-01).
+# Coverage-guided Zig 0.17.1 fuzz campaign for Linux (Ubuntu CI or dedicated
+# Linux fuzz hosts).
 #
 # One `zig build test-prop --fuzz` invocation compiles the instrumented test
 # binary once and the build runner then fuzzes EVERY `std.testing.fuzz` test in
@@ -12,7 +12,7 @@
 #   ./scripts/fuzz-linux.sh                          # every target, 60s of fuzzing
 #   FUZZ_SECONDS=1800 ./scripts/fuzz-linux.sh        # 30 min campaign
 #   ./scripts/fuzz-linux.sh "transcript"             # only tests matching a filter
-#   ZIG_BIN=~/.local/zig-0.17.1/zig ./scripts/fuzz-linux.sh
+#   ZIG_BIN=~/.zvm/0.17.1/zig ./scripts/fuzz-linux.sh
 #
 # Exit status: 0 when every fuzzer survived the whole budget, 1 on any failure
 # (crash, failed assertion, leak, or error log), 2 on setup errors.
@@ -52,6 +52,56 @@ if [ -n "$FILTER" ]; then filter_args=("-Dtest-filter=$FILTER"); fi
 echo "=== claude-p coverage-guided fuzz campaign ==="
 echo "zig=$ZIG_BIN optimize=$FUZZ_OPTIMIZE seconds=$FUZZ_SECONDS filter='${FILTER:-<all>}'"
 echo "cache=$FUZZ_CACHE_DIR log=$LOG"
+
+# Preflight: ensure all raw fuzz corpus seeds are at least 4 bytes long.
+python3 - <<'PY'
+import re, sys
+from pathlib import Path
+
+def extract_corpus_blocks(txt):
+    for m in re.finditer(r"\.corpus\s*=\s*&\.\{", txt):
+        i = m.end()
+        depth = 1
+        in_str = False
+        esc = False
+        start = i
+        while i < len(txt) and depth > 0:
+            ch = txt[i]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+            else:
+                if ch == '"':
+                    in_str = True
+                elif ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+            i += 1
+        yield txt[start:i - 1]
+
+bad = []
+for p in sorted(Path("tests/prop").glob("*.zig")):
+    txt = p.read_text()
+    for block in extract_corpus_blocks(txt):
+        for s in re.finditer(r'"((?:\\.|[^"\\])*)"(\s*(?:\*\*|\+\+))?', block):
+            if s.group(2) or re.search(r"\+\+\s*$", block[:s.start()]):
+                continue
+            if re.search(r"repeat\s*\(\s*$", block[:s.start()]):
+                continue
+            raw = s.group(1)
+            decoded = bytes(raw, "utf-8").decode("unicode_escape").encode("latin1")
+            if len(decoded) < 4:
+                bad.append((str(p), raw, len(decoded)))
+if bad:
+    for p, raw, n in bad:
+        print(f"error: {p}: fuzz corpus seed {raw!r} is {n} bytes (< 4B minimum)", file=sys.stderr)
+    sys.exit(1)
+PY
 
 # The corpus and properties must pass before fuzzing starts.
 "$ZIG_BIN" build test-prop -Doptimize="$FUZZ_OPTIMIZE" --cache-dir "$FUZZ_CACHE_DIR" \
@@ -121,7 +171,7 @@ while [ "$elapsed" -lt "$FUZZ_SECONDS" ]; do
   echo "  t+${elapsed}s runs=$((runs - runs0)) new_unique_inputs=$((uniq - uniq0))"
   if grep -qE "$failure_re" "$LOG"; then break; fi
   if ! kill -0 "$pgid" 2>/dev/null; then
-    echo "error: fuzz build exited at \${elapsed}s before completing the \${FUZZ_SECONDS}s campaign" >&2
+    echo "error: fuzz build exited at ${elapsed}s before completing the ${FUZZ_SECONDS}s campaign" >&2
     tail -n 60 "$LOG" >&2
     exit 1
   fi

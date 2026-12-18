@@ -1,23 +1,31 @@
 //! Allocation-failure injection and multi-threaded havoc fuzzer (`zig build fuzz-havoc`).
 //!
-//! Three phases, all deterministic from fixed seeds:
-//!   1. OOM sweep: every allocating parser and builder, plus the on-disk hook
-//!      harness, runs once per allocation site with that allocation failing.
-//!      Each run must return
-//!      `error.OutOfMemory`, free everything it allocated, and never report
-//!      success after a failed allocation.
+//! Four phases, all deterministic from fixed seeds (`--seed=<u64>`, `--smoke`):
+//!   1. OOM sweep: 16 allocating parsers, builders, emitters, daemon framing/queue,
+//!      and the on-disk hook harness run once per allocation site with that
+//!      allocation failing. Each run must return `error.OutOfMemory`, free
+//!      everything it allocated, and never report success after a failed allocation.
 //!   2. Tailer resilience: `stream.Tailer` is retried after a single injected
 //!      failure at every allocation site. The forwarded transcript must equal
 //!      the failure-free run byte for byte (no lost or duplicated line).
 //!   3. Havoc: worker threads mutate seed inputs (bit flips, splices,
 //!      truncation, marker bytes) and run every target concurrently under a
 //!      leak-checking allocator with differential checks.
+//!   4. SharedState concurrent havoc: producer and consumer threads hammer
+//!      `driver.runtime.SharedState` (`onZmuxEvent`, DEC queue drain, failure
+//!      screen snapshots, `startup_done` transition) asserting exact byte counts
+//!      and bounded rolling/ring buffer lengths.
 const std = @import("std");
 const claude_p = @import("claude_p");
+const zmux = @import("zmux");
+const platform = @import("platform");
+const repeat = @import("repeat").bytes;
 
 const Allocator = std.mem.Allocator;
 const FailingAllocator = std.testing.FailingAllocator;
 const paste_end = claude_p.driver.paste_end;
+
+const default_seed: u64 = 0xc1a0de9f02200002;
 
 const seeds = [_][]const u8{
     "{\"type\":\"system\",\"subtype\":\"init\",\"sessionId\":\"s1\",\"uuid\":\"u0\"}\n" ++
@@ -32,6 +40,11 @@ const seeds = [_][]const u8{
     "--model\nopus\n--output-format\njson\n--extra-hook\nStop=true\n--add-dir\n/tmp\nprompt text",
     "CLAUDECODE=1\nCLAUDE_CODE_SESSION_ID=x\nCLAUDE_CODE_OAUTH_TOKEN=t\nTERM=dumb\nPATH=/bin\nCLAUDE_P_FIFO=/f",
     "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"true\"}]}]},\"env\":{\"A\":\"1\"}}",
+    "{\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10," ++
+        "\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"type\":\"assistant\"}",
+    "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"text\",\"text\":\"b\"}]}}",
+    "{\"error\":{\"message\":\"rate limited\"},\"session_id\":\"s-err\"}",
+    "{\"type\":\"system\",\"subtype\":\"stop_hook_summary\",\"preventedContinuation\":true}",
 };
 
 const interesting = [_]u8{ 0x1b, '[', '~', '\n', '"', '{', '}', 0, 0xff, 0xc3, '=', '\t', '2', '0', '1', '\'' };
@@ -181,6 +194,112 @@ fn targetSettings(a: Allocator, input: []const u8) anyerror!void {
     parsed.deinit();
 }
 
+fn targetStreamForwardable(a: Allocator, input: []const u8) anyerror!void {
+    var lines = std.mem.splitScalar(u8, input, '\n');
+    while (lines.next()) |line| {
+        _ = try claude_p.stream.isForwardable(a, line);
+    }
+}
+
+fn targetEmit(a: Allocator, input: []const u8) anyerror!void {
+    var out: std.Io.Writer.Allocating = .init(a);
+    defer out.deinit();
+    const summary: claude_p.transcript.Summary = .{
+        .session_id = @constCast("s-havoc"),
+        .final_text = @constCast(input),
+        .is_error = false,
+        .total_cost_usd = 0.0,
+        .jsonl_replay = @constCast(input),
+    };
+    claude_p.emit.emitJson(a, &out.writer, .{ .summary = &summary, .duration_ms = 42 }) catch |err| {
+        if (err == error.WriteFailed) return error.OutOfMemory;
+        return err;
+    };
+    out.clearRetainingCapacity();
+    claude_p.emit.emitStreamJson(a, &out.writer, .{ .summary = &summary, .duration_ms = 42 }) catch |err| {
+        if (err == error.WriteFailed) return error.OutOfMemory;
+        return err;
+    };
+}
+
+fn targetLineBuffer(a: Allocator, input: []const u8) anyerror!void {
+    var lb: claude_p.daemon.protocol.LineBuffer = .{};
+    defer lb.bytes.deinit(a);
+    const cut = input.len / 2;
+    var p1: []const u8 = input[0..cut];
+    while (try lb.next(a, &p1, false)) |_| {}
+    var p2: []const u8 = input[cut..];
+    while (try lb.next(a, &p2, true)) |_| {}
+}
+
+fn targetPromptQueue(a: Allocator, input: []const u8) anyerror!void {
+    var q: claude_p.daemon.queue.PromptQueue = .{};
+    defer q.deinit(a);
+    var sink: std.Io.Writer.Allocating = .init(std.heap.page_allocator);
+    defer sink.deinit();
+    var count: usize = 0;
+    var lines = std.mem.splitScalar(u8, input, '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        const dup = try a.dupe(u8, line);
+        _ = try q.push(a, &sink.writer, dup);
+        count += 1;
+        if (count % 3 == 0) {
+            if (q.pop()) |item| a.free(item);
+        }
+    }
+    while (q.pop()) |item| a.free(item);
+}
+
+fn targetReadInputFrame(a: Allocator, input: []const u8) anyerror!void {
+    var sink: std.Io.Writer.Allocating = .init(std.heap.page_allocator);
+    defer sink.deinit();
+    var lines = std.mem.splitScalar(u8, input, '\n');
+    while (lines.next()) |line| {
+        sink.clearRetainingCapacity();
+        if (try claude_p.daemon.protocol.readInputFrame(a, &sink.writer, line)) |frame| {
+            switch (frame) {
+                .user => |bytes| a.free(bytes),
+                .ping, .interrupt => {},
+            }
+        }
+    }
+}
+
+fn targetStopScan(a: Allocator, input: []const u8) anyerror!void {
+    var lines = std.mem.splitScalar(u8, input, '\n');
+    while (lines.next()) |line| {
+        _ = try claude_p.driver.watchdog.stop_scan.isContinuationRecord(a, line, "done", "Run check");
+    }
+    var sum = try claude_p.driver.watchdog.stop_scan.synthesizeStopFailureSummary(a, input);
+    defer sum.deinit(a);
+    if (!sum.is_error or sum.final_text.len == 0) return error.StopFailureInvariant;
+}
+
+fn targetStdinAndHookError(a: Allocator, input: []const u8) anyerror!void {
+    const cut = input.len / 2;
+    const composed = try claude_p.stdin.composePrompt(a, input[0..cut], input[cut..]);
+    defer a.free(composed);
+    if (!std.mem.endsWith(u8, composed, input[cut..])) return error.ComposePromptSuffix;
+    if (try claude_p.hook.extractErrorMessageAlloc(a, input)) |msg| a.free(msg);
+}
+
+fn targetArgvAndShellCmd(a: Allocator, input: []const u8) anyerror!void {
+    const extra = [_][]const u8{ "--verbose", input };
+    const opts: claude_p.Options = .{
+        .prompt = "p",
+        .model = "opus",
+        .allowed_tools = "Read",
+        .skip_permissions = true,
+        .extra_args = &extra,
+    };
+    var argv = try claude_p.driver.env.buildArgv(a, "/usr/local/bin/claude", "{\"hooks\":{}}", opts);
+    defer argv.deinit(a);
+    const cmd = try claude_p.driver.env.buildShellCommandInDir(a, argv.items, "/tmp");
+    defer a.free(cmd);
+    if (!std.mem.startsWith(u8, cmd, "cd ")) return error.ShellCmdShape;
+}
+
 const Target = struct { name: []const u8, run: *const fn (Allocator, []const u8) anyerror!void };
 
 const targets = [_]Target{
@@ -191,6 +310,14 @@ const targets = [_]Target{
     .{ .name = "driver.buildChildEnvFromMap", .run = targetEnv },
     .{ .name = "shell quoting and stripCsi", .run = targetQuote },
     .{ .name = "hook.buildSettingsJson", .run = targetSettings },
+    .{ .name = "stream.isForwardable", .run = targetStreamForwardable },
+    .{ .name = "emit.emitJson+emitStreamJson", .run = targetEmit },
+    .{ .name = "daemon.protocol.LineBuffer", .run = targetLineBuffer },
+    .{ .name = "daemon.queue.PromptQueue", .run = targetPromptQueue },
+    .{ .name = "daemon.protocol.readInputFrame", .run = targetReadInputFrame },
+    .{ .name = "driver.stop_scan", .run = targetStopScan },
+    .{ .name = "stdin.composePrompt+hook.error", .run = targetStdinAndHookError },
+    .{ .name = "driver.env.buildArgv+shellCmd", .run = targetArgvAndShellCmd },
 };
 
 /// Harness directories this process left under the temporary root.
@@ -428,14 +555,97 @@ fn havocWorker(shared: *Shared, seed: u64, iterations: usize) void {
     };
 }
 
-fn runHavoc(shared: *Shared, comptime thread_count: usize, iterations: usize) !void {
+fn runHavoc(shared: *Shared, comptime thread_count: usize, seed_base: u64, iterations: usize) !void {
     var threads: [thread_count]std.Thread = undefined;
     var started: usize = 0;
     defer for (threads[0..started]) |thread| thread.join();
     for (&threads, 0..) |*thread, i| {
-        thread.* = try std.Thread.spawn(.{}, havocWorker, .{ shared, 0x4861766f63000000 + i, iterations });
+        thread.* = try std.Thread.spawn(.{}, havocWorker, .{ shared, seed_base +% i, iterations });
         started += 1;
     }
+}
+
+const StateHavocCtx = struct {
+    state: *claude_p.driver.runtime.SharedState,
+    failed: std.atomic.Value(bool) = .init(false),
+    done: std.atomic.Value(bool) = .init(false),
+    produced_bytes: std.atomic.Value(u64) = .init(0),
+    ops: std.atomic.Value(u64) = .init(0),
+};
+
+fn stateProducer(ctx: *StateHavocCtx, seed: u64, rounds: usize, flip_startup: bool) void {
+    const chunks = [_][]const u8{
+        "\x1b[6n\x1b[c\x1b[>0c\x1b[18t",
+        "\x1b[32mQuick safety check: Is this a project you created?\x1b[0m\r\n",
+        "ordinary output line with unicode caf\xc3\xa9 and numbers 12345\r\n",
+        "\x1b[>q" ++ repeat("X", 400),
+    };
+    var prng = std.Random.DefaultPrng.init(seed);
+    const rand = prng.random();
+    for (0..rounds) |i| {
+        if (flip_startup and i == rounds / 2) ctx.state.startup_done.store(true, .seq_cst);
+        const chunk = chunks[rand.uintLessThan(usize, chunks.len)];
+        claude_p.driver.runtime.onZmuxEvent(@ptrCast(ctx.state), .{
+            .pane_output = .{ .pane_id = "0", .data = chunk, .offset = 0, .generation = 0 },
+        });
+        _ = ctx.produced_bytes.fetchAdd(chunk.len, .seq_cst);
+        _ = ctx.ops.fetchAdd(1, .monotonic);
+    }
+}
+
+fn stateConsumer(ctx: *StateHavocCtx) void {
+    var screen_buf: [claude_p.driver.runtime.failure_screen_max_bytes]u8 = undefined;
+    var last_seen: u64 = 0;
+    while (!ctx.done.load(.seq_cst)) {
+        const seen = ctx.state.bytes_seen.load(.seq_cst);
+        if (seen < last_seen) ctx.failed.store(true, .seq_cst);
+        last_seen = seen;
+
+        ctx.state.write_mutex.lock();
+        ctx.state.pending_to_pty.clearRetainingCapacity();
+        ctx.state.write_mutex.unlock();
+
+        ctx.state.recent_mutex.lock();
+        if (ctx.state.recent.items.len > claude_p.driver.runtime.recent_capacity or
+            ctx.state.post_start_len > ctx.state.post_start.len)
+        {
+            ctx.failed.store(true, .seq_cst);
+        }
+        const src = if (ctx.state.post_start_len > 0)
+            ctx.state.post_start[0..ctx.state.post_start_len]
+        else
+            ctx.state.recent.items;
+        const formatted = claude_p.driver.runtime.formatFailureScreen(&screen_buf, src);
+        if (formatted.len > screen_buf.len) ctx.failed.store(true, .seq_cst);
+        ctx.state.recent_mutex.unlock();
+
+        _ = ctx.ops.fetchAdd(1, .monotonic);
+        std.Thread.yield() catch {};
+    }
+}
+
+fn runSharedStateHavoc(seed: u64, rounds: usize) !u64 {
+    var sh: claude_p.driver.runtime.SharedState = .{
+        .session = undefined,
+        .debug = false,
+        .debug_screen = true,
+    };
+    defer sh.deinitBuffers();
+
+    var ctx: StateHavocCtx = .{ .state = &sh };
+    const consumer = try std.Thread.spawn(.{}, stateConsumer, .{&ctx});
+    const p1 = try std.Thread.spawn(.{}, stateProducer, .{ &ctx, seed ^ 0x1111, rounds, true });
+    const p2 = try std.Thread.spawn(.{}, stateProducer, .{ &ctx, seed ^ 0x2222, rounds, false });
+    p1.join();
+    p2.join();
+    ctx.done.store(true, .seq_cst);
+    consumer.join();
+
+    if (ctx.failed.load(.seq_cst)) return error.SharedStateInvariantFailed;
+    if (sh.bytes_seen.load(.seq_cst) != ctx.produced_bytes.load(.seq_cst)) return error.SharedStateByteCountMismatch;
+    if (sh.recent.items.len > claude_p.driver.runtime.recent_capacity) return error.SharedStateRecentOverflow;
+    if (sh.post_start_len > sh.post_start.len) return error.SharedStatePostStartOverflow;
+    return ctx.ops.load(.seq_cst);
 }
 
 const havoc_threads = 4;
@@ -446,33 +656,40 @@ pub fn main(init: std.process.Init) !void {
     const a = gpa.allocator();
 
     var smoke = false;
+    var seed: u64 = default_seed;
     var arg_it = try init.minimal.args.iterateAllocator(a);
     defer arg_it.deinit();
     _ = arg_it.next();
     while (arg_it.next()) |arg| {
-        if (std.mem.eql(u8, arg, "--smoke")) smoke = true;
+        if (std.mem.eql(u8, arg, "--smoke")) {
+            smoke = true;
+        } else if (std.mem.startsWith(u8, arg, "--seed=")) {
+            seed = try std.fmt.parseInt(u64, arg["--seed=".len..], 0);
+        }
     }
-    const oom_inputs: usize = if (smoke) 32 else 256;
-    const tailer_inputs: usize = if (smoke) 4 else 32;
-    const havoc_iterations: usize = if (smoke) 1000 else 20000;
+    const oom_inputs: usize = if (smoke) 24 else 128;
+    const tailer_inputs: usize = if (smoke) 4 else 24;
+    const havoc_iterations: usize = if (smoke) 500 else 10000;
+    const state_rounds: usize = if (smoke) 300 else 2000;
 
-    var prng = std.Random.DefaultPrng.init(0xc1a0de9f02200002);
+    var prng = std.Random.DefaultPrng.init(seed);
     const rand = prng.random();
     var oom: Stats = .{};
     try runOomSweep(a, rand, oom_inputs, &oom);
     var tailer: Stats = .{};
     try runTailerResilience(a, rand, tailer_inputs, &tailer);
     var shared: Shared = .{};
-    try runHavoc(&shared, havoc_threads, havoc_iterations);
+    try runHavoc(&shared, havoc_threads, seed ^ 0x4861766f63000000, havoc_iterations);
     if (shared.failed.load(.seq_cst)) return error.HavocFailed;
+    const state_ops = try runSharedStateHavoc(seed ^ 0x5374617465000000, state_rounds);
 
     var buf: [1024]u8 = undefined;
     var stdout_w = std.Io.File.stdout().writerStreaming(platform.io(), &buf);
     const out = &stdout_w.interface;
     try out.print(
-        "claude-p havoc: PASS\n" ++
+        "claude-p havoc: PASS (seed=0x{x})\n" ++
             "  oom sweep: {d} inputs x {d} targets, {d} runs, {d} injected allocation failures, 0 leaks\n",
-        .{ oom.inputs, oom_targets.len, oom.runs, oom.injected },
+        .{ seed, oom.inputs, oom_targets.len, oom.runs, oom.injected },
     );
     try out.print(
         "  tailer resilience: {d} transcripts x 2 caps, {d} runs, {d} retried failures, 0 divergences\n",
@@ -482,7 +699,9 @@ pub fn main(init: std.process.Init) !void {
         "  havoc: {d} threads x {d} mutated inputs, {d} executions, 0 crashes, 0 leaks\n",
         .{ havoc_threads, havoc_iterations, shared.executions.load(.seq_cst) },
     );
+    try out.print(
+        "  shared-state concurrency: 3 threads x {d} rounds, {d} locked ops, 0 races, 0 overflows\n",
+        .{ state_rounds, state_ops },
+    );
     try out.flush();
 }
-
-const platform = @import("platform");

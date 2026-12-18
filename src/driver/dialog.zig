@@ -279,11 +279,12 @@ pub fn stripCsiInto(out: []u8, bytes: []const u8) []u8 {
     var n: usize = 0;
     var i: usize = 0;
     while (i < bytes.len and n < out.len) {
-        const b = bytes[i];
-        if (b != 0x1b) {
-            out[n] = b;
-            n += 1;
-            i += 1;
+        if (bytes[i] != 0x1b) {
+            const esc = std.mem.indexOfScalarPos(u8, bytes, i, 0x1b) orelse bytes.len;
+            const copy_len = @min(esc - i, out.len - n);
+            @memcpy(out[n..][0..copy_len], bytes[i..][0..copy_len]);
+            n += copy_len;
+            i += copy_len;
             continue;
         }
         if (i + 1 >= bytes.len) break;

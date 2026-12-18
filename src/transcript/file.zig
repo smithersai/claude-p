@@ -115,13 +115,14 @@ pub const openTranscriptFile = openTranscriptRegularFile;
 pub fn openTranscriptRegularFile(path: []const u8) !std.Io.File {
     if (!validateTranscriptPath(path)) return error.InvalidTranscriptPath;
     std.debug.assert(path.len > 0 and path[0] == '/');
-    const file: std.Io.File = .{ .flags = .{ .nonblocking = true }, .handle = try std.posix.openat(std.c.AT.FDCWD, path, .{
+    const fd = try std.posix.openat(std.c.AT.FDCWD, path, .{
         .ACCMODE = .RDONLY,
         .CLOEXEC = true,
         .NONBLOCK = true,
         .NOCTTY = true,
         .NOFOLLOW = true,
-    }, 0) };
+    }, 0);
+    const file: std.Io.File = .{ .flags = .{ .nonblocking = true }, .handle = fd };
     errdefer file.close(platform.io());
     if ((try file.stat(platform.io())).kind != .file) return error.InvalidTranscriptPath;
     return file;

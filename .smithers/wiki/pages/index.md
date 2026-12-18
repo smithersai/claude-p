@@ -17,7 +17,7 @@ flowchart LR
 
 ## Purpose
 
-`claude-p` (v0.1.3) is a Zig 0.17.1 CLI and embeddable library that emulates `claude -p` by driving the interactive `claude` TUI inside an in-process `zmux` PTY session. It observes turn lifecycle events through a per-run nonce-tagged hook FIFO and formats `text`, `json`, or `stream-json` output.
+`claude-p` (v0.2.0) is a Zig 0.17.1 CLI and embeddable library that emulates `claude -p` by driving the interactive `claude` TUI inside an in-process `zmux` PTY session. It observes turn lifecycle events through a per-run nonce-tagged hook FIFO and formats `text`, `json`, or `stream-json` output.
 
 Key contract truths documented in `SPEC.md`:
 - `text` and `json` outputs match `claude -p`.
@@ -36,7 +36,7 @@ Key contract truths documented in `SPEC.md`:
 | `src/driver.zig`, `src/driver/{spawn,env,stop_scan,watchdog,paste,dialog,diag,runtime,finalizer,session}.zig` | One-shot execution DAG: spawn and env filtering, startup dialog FSM, `PasteChunker`, provisional Stop scanner, bounded diagnostics, watchdogs, and finalizer |
 | `src/daemon.zig`, `src/daemon/{protocol,queue,paste,turn,runtime}.zig` | Long-lived NDJSON daemon DAG (`user`, `ping`, `interrupt`), bounded prompt queue, incremental `PendingPaste`, turn transcript cursor, and dual watchdogs |
 | `src/transcript.zig`, `src/transcript/file.zig` | Symlink-safe transcript opening and offset-scoped JSONL parser with `uuid` and `message.id` deduplication |
-| `src/stream.zig` | `pread`-based line-buffered tailer with 16 MiB partial-line cap |
+| `src/stream.zig`, `src/stream/json.zig` | `pread`-based line-buffered tailer with 16 MiB partial-line cap and zero-DOM stack-arena `isForwardable` JSON scanner |
 | `src/emit.zig` | `text`, `json`, and `stream-json` output encoders and error helpers |
 
 ## Related Wiki Pages

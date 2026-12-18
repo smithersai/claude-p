@@ -21,6 +21,7 @@ const jsSources = S.Filegroup({
   srcs: [
     S.file("//package.json"),
     S.file("//bin/claude-p.js"),
+    S.file("//bin/claude-p-mcp.mjs"),
     S.file("//scripts/install.js"),
     S.file("//scripts/publish.mjs"),
     S.file("//scripts/build-in-linux.sh"),
@@ -67,6 +68,17 @@ const docsSources = S.Filegroup({
 
 const zigRunner = S.file("run-zig.sh")
 const jsPropTestFile = S.file("//tests/prop/js_supplychain_prop.mjs")
+const mcpTestFiles = S.Filegroup({
+  cwd: "//",
+  srcs: [
+    S.file("//test/mcp.test.mjs"),
+    S.file("//tests/prop/mcp_fuzz.mjs"),
+    S.file("//SKILL.md"),
+    S.file("//skills/claude-p/SKILL.md"),
+    S.file("//docs/public/SKILL.md"),
+    S.file("//src/args/flags.zig")
+  ]
+})
 
 // CLAUDE_P_HOST_KEY joins the action key so native outputs built on macOS
 // and Linux (or x64 and arm64) never share a cache entry.
@@ -99,11 +111,11 @@ const testJs = S.Shell.Test({
   args: [
     "-eu",
     "-c",
-    "node --check scripts/install.js && node --check scripts/publish.mjs && node --check scripts/smithers-auth.mjs && node --check bin/claude-p.js && sh -n scripts/build-in-linux.sh && bash -n scripts/fuzz-linux.sh && sh -n scripts/smthrs && node --test .smithers/tests/install-checksum.test.mjs .smithers/tests/factory-projections.test.mjs .smithers/tests/trust-boundaries.test.mjs tests/prop/js_supplychain_prop.mjs"
+    "node --check scripts/install.js && node --check scripts/publish.mjs && node --check scripts/smithers-auth.mjs && node --check bin/claude-p.js && node --check bin/claude-p-mcp.mjs && sh -n scripts/build-in-linux.sh && bash -n scripts/fuzz-linux.sh && sh -n scripts/smthrs && node --test .smithers/tests/install-checksum.test.mjs .smithers/tests/factory-projections.test.mjs .smithers/tests/trust-boundaries.test.mjs test/mcp.test.mjs tests/prop/mcp_fuzz.mjs tests/prop/js_supplychain_prop.mjs"
   ],
   sandbox: "none",
   timeout: "2m",
-  data: [jsSources, versionSources, factorySources, workflowSources, jsPropTestFile]
+  data: [jsSources, versionSources, factorySources, workflowSources, jsPropTestFile, mcpTestFiles]
 })
 
 const trustCheck = S.Shell.Test({

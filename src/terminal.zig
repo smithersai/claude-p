@@ -45,11 +45,16 @@ pub const DecDecoder = struct {
         out: *std.ArrayList(u8),
     ) !void {
         std.debug.assert(self.carry_len <= self.carry.len);
-        for (chunk) |b| {
+        var i: usize = 0;
+        while (i < chunk.len) {
             if (self.carry_len == 0) {
-                if (b == 0x1b) self.start();
+                const esc = std.mem.indexOfScalarPos(u8, chunk, i, 0x1b) orelse return;
+                self.start();
+                i = esc + 1;
                 continue;
             }
+            const b = chunk[i];
+            i += 1;
             if (self.carry_len == 1) {
                 if (b == '[') {
                     self.carry[1] = b;

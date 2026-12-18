@@ -172,7 +172,10 @@ pub fn build(b: *std.Build) void {
             .target = target,
             .optimize = optimize,
             .link_libc = true,
-            .imports = &.{.{ .name = "claude_p", .module = claude_p }},
+            .imports = &.{
+                .{ .name = "claude_p", .module = claude_p },
+                .{ .name = "zmux", .module = zmux_mod },
+            },
         }),
     });
     havoc_exe.root_module.addImport("repeat", repeat);

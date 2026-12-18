@@ -1,0 +1,37 @@
+; recordPostStart and recordPreStart (src/driver/runtime.zig):
+; Rolling tail retention in post_start: [2048]u8 and recent (<= 8192 bytes).
+(set-logic QF_BV)
+(declare-const cur_len (_ BitVec 64))
+(declare-const data_len (_ BitVec 64))
+(define-fun cap () (_ BitVec 64) (_ bv2048 64))
+(define-fun umin ((a (_ BitVec 64)) (b (_ BitVec 64))) (_ BitVec 64)
+  (ite (bvult a b) a b))
+(assert (bvule cur_len cap))
+(define-fun added () (_ BitVec 64) (umin data_len cap))
+(define-fun kept () (_ BitVec 64) (umin cur_len (bvsub cap added)))
+(define-fun next_len () (_ BitVec 64) (bvadd kept added))
+; Witness: a partial shift keeps a non-empty suffix and appends new bytes.
+(push)
+(assert (bvugt kept (_ bv0 64)))
+(assert (bvugt added (_ bv0 64)))
+(assert (bvult kept cur_len))
+(check-sat)
+(pop)
+; Claim 1: none of the slice subtractions (cap - added, cur_len - kept, data_len - added) underflow.
+(push)
+(assert (or (bvugt added cap)
+            (bvugt kept cur_len)
+            (bvugt added data_len)))
+(check-sat)
+(pop)
+; Claim 2: kept + added stays in [0, 2048] without wrapping u64.
+(push)
+(assert (or (bvult next_len kept) (bvugt next_len cap)))
+(check-sat)
+(pop)
+; Claim 3: any chunk of >= 2048 bytes fills the buffer completely with kept == 0.
+(push)
+(assert (bvuge data_len cap))
+(assert (or (distinct kept (_ bv0 64)) (distinct next_len cap)))
+(check-sat)
+(pop)

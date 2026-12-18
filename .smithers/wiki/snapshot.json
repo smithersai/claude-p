@@ -9,13 +9,13 @@
       "title": "System Overview and World Model",
       "kind": "overview",
       "document": ".smithers/wiki/pages/index.md",
-      "sha256": "4e7d3c402cced910875b1d9037df0740fac002ed3b8a085872ce4409f93df786",
+      "sha256": "32deb96e11239108c2aa113300e4a47061c71c067f251972fc242685d7d8df07",
       "inputs": {
-        "README.md": "be602441d91d71b0f533109fd2535a7a3cb82c4ef022233800754d4dac51a2ea",
-        "SPEC.md": "8b6a141993526d0a134e77c47c999c08d5a53320cb80344205cd960284983676",
-        "CLAUDE.md": "7e727d214c6dfd62d3136a9b9481ad01b335e841ce5ec7387990fa29e47f5c07",
-        "build.zig": "e51c908dd2e0a47391b5edf5ef61fbffed2d378f3416a0740a34a2f5de769204",
-        "src/root.zig": "1286ae5de11679c4776e3d69b005064ff6767451fa9d6a19a8536f55a0c6ad67"
+        "README.md": "331ef298023a418cb15c852beec30b7cfb9d6469b5b11fef0704d752e0287495",
+        "SPEC.md": "8a018c39345bd2411ef304a32488434ee177c2f04203fe5eb8dc1a6a186876f5",
+        "CLAUDE.md": "a6cc00acc2ffd38a0b01ad35692d82edbe9b91b12e915487794c304a50f34e30",
+        "build.zig": "aac34f12bde6da795376b6c0d4086d228ae47facd9dccc8cac2d796b6d07c20b",
+        "src/root.zig": "6bab10da522d09f25bc9abe9f3942316b0e48f84b0b50dd5db7527d10c99b886"
       }
     },
     {
@@ -25,9 +25,9 @@
       "document": ".smithers/wiki/pages/pty-and-zmux.md",
       "sha256": "838034f8b80dd27e457fa6b0c85279e524681f375d8fcd87ecb2939b8dd677b8",
       "inputs": {
-        "src/terminal.zig": "d9212c0f3a3daa9a60a6091a85348c9dc43aba5944c4327a4e83811c35d2ff40",
+        "src/terminal.zig": "3b81baf0924eb4b8d339c157f7cd8281f5c46bd4121a12a022a43fb6eff80068",
         "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca",
-        "build.zig.zon": "e38d3036f790c51cbb9626f828c16b1e0ebb39c1e5cfdb0672ff833ed745440d"
+        "build.zig.zon": "04d6e7f9ecb6e346ed40260808fa9099d88083c8505ade2161562b70de40f5c0"
       }
     },
     {
@@ -48,7 +48,7 @@
       "document": ".smithers/wiki/pages/hook-relay-and-fifo.md",
       "sha256": "9cf70b557e23849ca405e339c95edc65596e10d883f119976e581881f4a7fd28",
       "inputs": {
-        "src/hook.zig": "520f727c0f98d15b79e0a420fecf0484b8c4315633918516df0fa2d393d10ffb",
+        "src/hook.zig": "7f69c02011160d5b86aa27ec5eb7cc8ab1ac22d01a2b430c282913c5d25fdfc9",
         "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca"
       }
     },
@@ -59,8 +59,8 @@
       "document": ".smithers/wiki/pages/transcript-and-streaming.md",
       "sha256": "cf922251d783d2310805cb0b1addd90f2b7bf778a0ce86457ca7ebd4b9c04d39",
       "inputs": {
-        "src/transcript.zig": "d0f07112f005bc2960f37afdbb95ae8149ab9397845b045427122dfd082c45ee",
-        "src/stream.zig": "81cccbcceb17b83ba78d87521fb913b5763ab45fa24ea5c63ff5fb6eba968c4a",
+        "src/transcript.zig": "c5c25c89b0bbd35ed3d3083875a9ff475b980be8632cdf3d1084b400ca721ae1",
+        "src/stream.zig": "9688045f340acd232241b510204b6d32261ae59279191eb29ccd9400778cf864",
         "src/emit.zig": "aa50c3a2608cab832145e2e5c2937bd0eb20a091b23fe01c8e4b4d751f041d0a"
       }
     },
@@ -83,7 +83,7 @@
       "document": ".smithers/wiki/pages/supply-chain-and-releases.md",
       "sha256": "4d8518c7dd814e0eac6072f0890a0f79ce98ea42f05690f4e3903b50cbe7c73a",
       "inputs": {
-        "package.json": "7442fc884987c019042b8a99e28bd311008081815bcdf061b19540bb0fcb4a72",
+        "package.json": "1fac660b4b65eae69b6109bb9e286443e0370d706c8379f906091969efa5b4d3",
         "bin/claude-p.js": "3a7427f1fa020ddd013c387b164d9075ef5b11beda6e18ef518da3456e5dd813",
         "scripts/install.js": "4d110b8e9f8351cf179128bfc5bd3925480f4e36acda94907ebaeaf66bca3815",
         "scripts/publish.mjs": "3ab011c13c70ec1e92b9a82f4462f8037f9dbd36b6381d17a249731281081156",
@@ -95,11 +95,11 @@
       "title": "Property Suites, Coverage-Guided Fuzzing, and Lighthouse Backpressure",
       "kind": "quality",
       "document": ".smithers/wiki/pages/fuzzing-and-verification.md",
-      "sha256": "5783fdf7206875c0c90d20095ba835b465829a4ed31594f5ff83663ef3aa8cca",
+      "sha256": "605a40d3d1393910bdcb0d42e3d8ab68396b729128194ecac9925107813aa38b",
       "inputs": {
-        "tests/prop_fuzz.zig": "5db1d1edccd1585bf5839c783da4f14be4d6cc122102aebbf066dd2615593a60",
+        "tests/prop_fuzz.zig": "d73e7df8fcfa225c05b58ddae5b5345528aa6ad2908e3b62b157921c9fa85785",
         "tests/integration.zig": "0cf9132e8e7c96c5414b24263d5c197818cb36b91b551c36b5d84582c124c805",
-        "scripts/fuzz-linux.sh": "b73315e9b98a0e57db854ca8ca8afe80f659d1eb0d185f19cd093efc32404e77",
+        "scripts/fuzz-linux.sh": "5c084962be599716864a8b77471bf853403dd771936abf02f8c8508f48346e80",
         ".agents/uphill/uphill.yaml": "4eb8a91e1c67efea92c6a02f8e5bc4963ff4f8cf493cf485b74b0bd36e1405ac"
       }
     },
@@ -111,8 +111,8 @@
       "sha256": "3cce61aea53553e1a42b232207b1429c98d1af995a9c14675e784146632bd18f",
       "inputs": {
         ".smithers/WORKSPACE.ts": "8871f00efe67180a608bac58307301daeb41ef8d433f6ae05b99884b0677ad61",
-        ".smithers/PACKAGE.ts": "1636525f3c49561c8508c43acc24928a13a9d6bdec86b453d37db8fc1f46a09b",
-        ".smithers/FACTORY.ts": "09040a1a0b33d07088cf7bc48568257266147a1069bed75c237f0ebf82aa008b",
+        ".smithers/PACKAGE.ts": "72da51a8f7908a85a126810e6937ad1fbdbe8282fa50a0b040f4a70c2ef34523",
+        ".smithers/FACTORY.ts": "c35e7ed9676ef99ae3c6615c9633ded53756bcf45d4db1c2489a54e2dbf1e3b8",
         ".smithers/trust-policy.json": "3c1b69e81eca95bccaed51be6f0fd69fa713ff39907772ba8fcfa52c8f3180e9"
       }
     },
@@ -123,11 +123,11 @@
       "document": ".smithers/wiki/pages/contributing-and-triage.md",
       "sha256": "94fbf0b87e36ec5776c4163a95fb9d74af86cad2b49bf84f0649655959e52d30",
       "inputs": {
-        ".smithers/FACTORY.ts": "09040a1a0b33d07088cf7bc48568257266147a1069bed75c237f0ebf82aa008b",
+        ".smithers/FACTORY.ts": "c35e7ed9676ef99ae3c6615c9633ded53756bcf45d4db1c2489a54e2dbf1e3b8",
         ".smithers/trust-policy.json": "3c1b69e81eca95bccaed51be6f0fd69fa713ff39907772ba8fcfa52c8f3180e9",
         ".smithers/instructions/agent.md": "3350788c81c5a6f213f4e8ebb059f675adb8581464c2395a0914731a2dd48ef9"
       }
     }
   ],
-  "digest": "1022a2fc4326ef70357099b2b515c01ebd83e7f6a46abd2523ec409a310e35de"
+  "digest": "ecc6347e709e395c5dee357f3db949014eb5576e59dbfba2fc448693be5959f7"
 }

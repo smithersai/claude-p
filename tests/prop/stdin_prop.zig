@@ -3,6 +3,7 @@ const std = @import("std");
 const claude_p = @import("claude_p");
 
 const stdin_mod = claude_p.stdin;
+const raw_fuzz = @import("../raw_fuzz.zig");
 const testing = std.testing;
 
 fn fuzzComposePrompt(_: void, input: []const u8) anyerror!void {
@@ -18,27 +19,37 @@ fn fuzzComposePrompt(_: void, input: []const u8) anyerror!void {
         try testing.expectEqualStrings(prompt, out);
     } else {
         try testing.expect(std.mem.startsWith(u8, out, trimmed));
+        try testing.expectEqualStrings("\n\n", out[trimmed.len .. trimmed.len + 2]);
         try testing.expectEqual(trimmed.len + 2 + prompt.len, out.len);
     }
 }
 
 test "fuzz: composePrompt preserves suffix and blank-line separator invariant" {
     try raw_fuzz.run({}, fuzzComposePrompt, .{
-        .corpus = &.{ "\n\r\nhi", "diff\n\nsummarize", "a\nb\nc" },
+        .corpus = &.{ "\n\r\nhi", "diff\n\nsummarize", "a\nb\nc", "\r\n\r\n" },
     });
 }
 
-test "prop: remainingTimeoutMs is monotonic non-increasing and >= 1" {
-    for ([_]u32{ 0, 1, 10, 300, 3600 }) |secs| {
+test "prop: remainingTimeoutMs is monotonic non-increasing, bounded, and >= 1" {
+    const secs_list = [_]u32{ 0, 1, 10, 300, 3600, std.math.maxInt(u32) };
+    for (secs_list) |secs| {
         const total = stdin_mod.timeoutMs(secs);
         var prev = total;
-        for ([_]u64{ 0, 1, 500, 1000, 500_000, 10_000_000_000 }) |elapsed_ms| {
-            const rem = stdin_mod.remainingTimeoutMs(total, elapsed_ms * std.time.ns_per_ms);
+        const elapsed_list = [_]u64{
+            0,
+            1 * std.time.ns_per_ms,
+            500 * std.time.ns_per_ms,
+            1000 * std.time.ns_per_ms,
+            500_000 * std.time.ns_per_ms,
+            10_000_000_000 * std.time.ns_per_ms,
+            std.math.maxInt(u64),
+        };
+        for (elapsed_list) |elapsed_ns| {
+            const rem = stdin_mod.remainingTimeoutMs(total, elapsed_ns);
             try testing.expect(rem >= 1);
+            try testing.expect(rem <= @max(total, @as(u64, 1)));
             try testing.expect(rem <= prev);
             prev = rem;
         }
     }
 }
-
-const raw_fuzz = @import("../raw_fuzz.zig");

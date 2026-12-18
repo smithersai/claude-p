@@ -1,6 +1,6 @@
 {
   "name": "claude-p",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "description": "Emulates `claude -p` by driving the interactive `claude` UI inside an in-process zmux PTY session.",
   "keywords": [
     "claude",

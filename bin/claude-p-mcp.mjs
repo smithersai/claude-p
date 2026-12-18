@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -69,7 +69,7 @@ function readPackageVersion() {
   } catch {
     // Fallback below if package.json cannot be read.
   }
-  return "0.1.3";
+  return "0.2.0";
 }
 
 const PACKAGE_VERSION = readPackageVersion();
@@ -218,6 +218,9 @@ function sanitizeExtraArgs(extraArgs, { dangerouslySkipPermissions = false } = {
     if (Buffer.byteLength(raw, "utf8") > MAX_EXTRA_ARG_BYTES) {
       throw new Error(`extraArgs[${i}] exceeds ${MAX_EXTRA_ARG_BYTES} bytes`);
     }
+    if (raw === "--") {
+      throw new Error("extraArgs cannot contain end-of-options marker '--'");
+    }
     const name = raw.split("=", 1)[0];
 
     if (isRejectedFlag(raw)) {
@@ -261,11 +264,11 @@ function buildSanitizedChildEnv() {
 
 const SECRET_ENV_KEY_RE = /(?:^|_)(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)(?:$|_)/i;
 const GENERIC_SECRET_PATTERNS = [
-  /\bsk-ant-[A-Za-z0-9_-]{8,}\b/g,
-  /\bsk-[A-Za-z0-9_-]{16,}\b/g,
-  /\bgh[pousr]_[A-Za-z0-9]{12,}\b/g,
-  /\bgithub_pat_[A-Za-z0-9_]{12,}\b/g,
-  /\bBearer\s+[A-Za-z0-9._-]{16,}\b/g,
+  /\bsk-ant-[A-Za-z0-9_-]{8,}/g,
+  /\bsk-[A-Za-z0-9_-]{16,}/g,
+  /\bgh[pousr]_[A-Za-z0-9]{12,}/g,
+  /\bgithub_pat_[A-Za-z0-9_]{12,}/g,
+  /\bBearer\s+[A-Za-z0-9._-]{16,}/g,
 ];
 
 function redactSecrets(text) {
@@ -1645,13 +1648,13 @@ function drainStdinBuffer() {
       if (stdinBuffer.length === 0) return;
     }
 
-    // Detect Content-Length header framing.
-    const prefix = stdinBuffer.subarray(0, Math.min(32, stdinBuffer.length)).toString("ascii");
-    if (/^Content-Length:/i.test(prefix)) {
+    // Detect LSP/MCP header framing (Content-Length or Content-Type header first).
+    const prefix = stdinBuffer.subarray(0, Math.min(64, stdinBuffer.length)).toString("ascii");
+    if (/^(?:Content-Length|Content-Type):/i.test(prefix)) {
       const sepIdx = stdinBuffer.indexOf("\r\n\r\n");
       if (sepIdx === -1) return;
       const headerStr = stdinBuffer.subarray(0, sepIdx).toString("ascii");
-      const match = /Content-Length:\s*(\d+)/i.exec(headerStr);
+      const match = /(?:^|\r\n)Content-Length:\s*(\d+)\s*(?:\r\n|$)/i.exec(headerStr);
       if (!match) {
         stdinBuffer = stdinBuffer.subarray(sepIdx + 4);
         sendError(null, -32700, "Parse error: invalid Content-Length header");
@@ -1737,4 +1740,23 @@ function main() {
   process.stdin.resume();
 }
 
-main();
+export {
+  REJECTED_CLAUDE_P_FLAGS,
+  RESERVED_WRAPPER_FLAGS,
+  DANGEROUS_BARE_FLAGS,
+  isRejectedFlag,
+  sanitizeExtraArgs,
+  redactSecrets,
+  trimStderr,
+  createBoundedCollector,
+  parseLastJsonObject,
+  attachLineReader,
+  validateSessionName,
+  validateTokenString,
+  validateTimeoutSec,
+  validatePromptText,
+};
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main();
+}

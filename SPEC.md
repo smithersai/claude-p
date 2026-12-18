@@ -1,6 +1,6 @@
 # `claude-p` — Technical Specification
 
-`claude-p` is a Zig 0.17.1 library and CLI (`0.1.3`) that emulates `claude -p`
+`claude-p` is a Zig 0.17.1 library and CLI (`0.2.0`) that emulates `claude -p`
 (Claude Code print mode) by driving the interactive `claude` binary inside an
 in-process [zmux][zmux] PTY session.
 
@@ -68,9 +68,9 @@ flowchart TB
 | `driver.zig` | One-shot lifecycle: env filtering, startup dialog state machine, paced bracketed paste, prompt-acceptance watchdog, live tailing, transcript race retry, teardown. |
 | `daemon.zig` | Multi-turn NDJSON daemon (`user`, `ping`, `interrupt` → `system/init`, live transcript, per-turn `result`, error frames, `pong`), PTY idle and transcript watchdogs, and `[pty-trace]`. |
 | `transcript.zig` | Session JSONL parser (`parse`, `parseFile`, `parseFileFromOffset`); extracts final assistant text, session ID, error flag and subtype, and token usage deduplicated by `message.id`; drops repeated records by `uuid`. |
-| `stream.zig` | Non-blocking `pread`-based JSONL line tailer (`Tailer`) that holds partial fragments until `\n`; a partial line over 16 MiB (`default_max_partial_bytes`) is discarded through its newline. |
+| `stream.zig`, `stream/json.zig` | Non-blocking `pread`-based JSONL line tailer (`Tailer`) with 16 MiB partial-line cap and zero-DOM stack-arena `isForwardable` classifier. |
 | `emit.zig` | Output formatters for `text`, `json`, and `stream-json`. |
-| `root.zig` | Public Zig library facade and semantic version (`0.1.3`). |
+| `root.zig` | Public Zig library facade and semantic version (`0.2.0`). |
 
 ### 2.2 zmux integration and threading
 

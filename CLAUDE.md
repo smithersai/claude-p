@@ -11,7 +11,7 @@ For Smithers Cloud MCP workflows (authenticated `https://smithers.sh/api/mcp`, o
 
 ## Project
 
-`claude-p` (`0.1.3`) — a Zig 0.17.1 library and CLI in the [Smithers](https://github.com/smithersai/smithers) ecosystem that emulates `claude -p`
+`claude-p` (`0.2.0`) — a Zig 0.17.1 library and CLI in the [Smithers](https://github.com/smithersai/smithers) ecosystem that emulates `claude -p`
 by driving the interactive `claude` binary inside an in-process
 [zmux][zmux] PTY session, reading lifecycle events over a per-run hook FIFO,
 and emitting `claude -p`-shaped `text`/`json` results. `stream-json` is
@@ -36,7 +36,7 @@ Smithers workflows and scripts.
    `HookHarness.deinit()`.
 4. **Zig 0.17.1 pin.** `zmux` supports Zig 0.17.1 and later 0.17.x patch releases. Do not bump the
    `zmux` SHA in `build.zig.zon` without passing `CLAUDE_P_E2E=1 zig build test-integration`.
-5. **Version lockstep.** Keep `0.1.3` identical across `package.json`,
+5. **Version lockstep.** Keep `0.2.0` identical across `package.json`,
    `build.zig.zon`, and `src/root.zig`. Verify with
    `node scripts/publish.mjs --check-versions`.
 
@@ -56,8 +56,9 @@ zig build test-prop
 # Standalone deterministic adversarial fuzzer (cross-platform, GPA leak-checked)
 zig build fuzz
 
-# Hot-path microbenchmarks (pass `-- --smoke` for fast CI verification)
+# Hot-path microbenchmarks + CI allocation-budget gate
 zig build bench -Doptimize=ReleaseFast
+python3 scripts/check-bench.py --smoke
 
 # Machine-checked Lean 4.32.0 formal proofs (32 theorems, 0 sorry, 0 custom axioms)
 lake --dir formal build
@@ -80,17 +81,17 @@ zig build fuzz-havoc
 ZIG_BIN=~/.local/zig-0.17.1/zig FUZZ_SECONDS=600 ./scripts/fuzz-linux.sh
 ./scripts/fuzz-linux.sh "transcript"     # one area
 
-# Node supply-chain property/fuzz suite (install.js, publish.mjs, launcher)
-node --test tests/prop/js_supplychain_prop.mjs
+# Node supply-chain & MCP property/fuzz suites (install.js, publish.mjs, launcher, claude-p-mcp)
+node --test test/mcp.test.mjs tests/prop/mcp_fuzz.mjs tests/prop/js_supplychain_prop.mjs
 
 # Release build
 zig build -Doptimize=ReleaseSafe
 
 # Version & release script hygiene (same checks as CI)
-node scripts/publish.mjs --check-versions --expect-version=0.1.3
-node --check scripts/install.js && node --check scripts/publish.mjs && node --check bin/claude-p.js
+node scripts/publish.mjs --check-versions --expect-version=0.2.0
+node --check scripts/install.js && node --check scripts/publish.mjs && node --check bin/claude-p.js && node --check bin/claude-p-mcp.mjs
 sh -n scripts/build-in-linux.sh && bash -n scripts/fuzz-linux.sh && sh -n .smithers/run-zig.sh
-node --test .smithers/tests/install-checksum.test.mjs tests/prop/js_supplychain_prop.mjs
+node --test .smithers/tests/install-checksum.test.mjs test/mcp.test.mjs tests/prop/mcp_fuzz.mjs tests/prop/js_supplychain_prop.mjs
 # Factory projections (.smithers/factory.json, home.json) match FACTORY.ts;
 # on failure run `smthrs target //.smithers:factory-write --write`
 node --test .smithers/tests/factory-projections.test.mjs

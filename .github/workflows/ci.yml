@@ -33,11 +33,12 @@ jobs:
       - name: Versions agree (package.json, build.zig.zon, src/root.zig)
         run: node scripts/publish.mjs --check-versions
 
-      - name: Release, auth, and wrapper scripts parse & supply-chain tests
+      - name: Release, auth, MCP, and wrapper scripts parse & supply-chain tests
         run: |
-          node --check scripts/install.js && node --check scripts/publish.mjs && node --check scripts/smithers-auth.mjs && node --check bin/claude-p.js
+          node --check scripts/install.js && node --check scripts/publish.mjs && node --check scripts/smithers-auth.mjs && node --check bin/claude-p.js && node --check bin/claude-p-mcp.mjs
           sh -n scripts/build-in-linux.sh && bash -n scripts/fuzz-linux.sh && sh -n scripts/smthrs && sh -n .smithers/run-zig.sh
           node --test .smithers/tests/install-checksum.test.mjs
+          node --test test/mcp.test.mjs tests/prop/mcp_fuzz.mjs
           node --test tests/prop/js_supplychain_prop.mjs
 
       - name: Factory projections, trust boundaries, wiki, mythical history, and MCP auth dry-run
@@ -68,7 +69,7 @@ jobs:
           version: 0.17.1
 
       - name: zig fmt --check
-        run: zig fmt --check src/ tests/ bench/
+        run: zig fmt --check src/ tests/ bench/ verify/oracle.zig
 
       - name: zig build
         run: zig build -Doptimize=ReleaseSafe
@@ -79,8 +80,8 @@ jobs:
       - name: zig build fuzz
         run: zig build fuzz
 
-      - name: zig build bench (smoke)
-        run: zig build bench -Doptimize=ReleaseFast -- --smoke
+      - name: Benchmark parity & allocation-budget gate (smoke)
+        run: python3 scripts/check-bench.py --smoke
 
       - name: Coverage-guided Zig fuzz (all targets, 60s)
         if: runner.os == 'Linux'

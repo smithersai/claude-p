@@ -24,7 +24,9 @@ test {
     _ = @import("prop/daemon_protocol_turn_prop.zig");
     _ = @import("prop/daemon_queue_prop.zig");
     _ = @import("prop/daemon_runtime_fuzz.zig");
+    _ = @import("prop/stream_json_prop.zig");
     _ = @import("prop/stream_transcript_deep_fuzz.zig");
+    _ = @import("prop/platform_repeat_prop.zig");
     _ = @import("prop/runtime_concurrency_fuzz.zig");
     _ = @import("prop/stdin_prop.zig");
     std.testing.refAllDecls(@This());

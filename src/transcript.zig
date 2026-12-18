@@ -63,6 +63,7 @@ const RecordAcc = struct {
     permission_denials: ?[]u8 = null,
     usage_by_id: std.StringHashMapUnmanaged(Usage) = .{},
     id_arena: std.heap.ArenaAllocator,
+    line_arena: std.heap.ArenaAllocator,
     seen_records: std.StringHashMapUnmanaged(void) = .{},
     last_msg_id: ?[]const u8 = null,
     is_error: bool = false,
@@ -77,6 +78,7 @@ const RecordAcc = struct {
         return .{
             .allocator = allocator,
             .id_arena = std.heap.ArenaAllocator.init(allocator),
+            .line_arena = std.heap.ArenaAllocator.init(allocator),
         };
     }
 
@@ -88,6 +90,7 @@ const RecordAcc = struct {
         self.replay.deinit(self.allocator);
         self.usage_by_id.deinit(self.allocator);
         self.id_arena.deinit();
+        self.line_arena.deinit();
     }
 
     fn resetTerminalOverrides(self: *RecordAcc) void {
@@ -195,18 +198,18 @@ const RecordAcc = struct {
 
     fn processLine(self: *RecordAcc, line: []const u8) ParseError!bool {
         std.debug.assert(line.len > 0);
-        var parsed = std.json.parseFromSlice(
+        if (!self.line_arena.reset(.retain_capacity)) return error.OutOfMemory;
+        const parsed = std.json.parseFromSliceLeaky(
             std.json.Value,
-            self.allocator,
+            self.line_arena.allocator(),
             line,
             .{ .ignore_unknown_fields = true },
         ) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return false,
         };
-        defer parsed.deinit();
-        if (parsed.value != .object) return false;
-        const obj = parsed.value.object;
+        if (parsed != .object) return false;
+        const obj = parsed.object;
         if (stringField(obj, "uuid")) |uuid| {
             const seen = try self.seen_records.getOrPut(self.id_arena.allocator(), uuid);
             if (seen.found_existing) return false;
@@ -258,6 +261,7 @@ const RecordAcc = struct {
         self.permission_denials = null;
         self.usage_by_id.deinit(self.allocator);
         self.id_arena.deinit();
+        self.line_arena.deinit();
         std.debug.assert(self.subtype == null and self.permission_denials == null);
         return out;
     }

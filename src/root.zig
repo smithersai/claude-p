@@ -37,7 +37,7 @@ pub const Usage = transcript.Usage;
 pub const OutputFormat = args.OutputFormat;
 
 /// Semantic version kept in lockstep with `package.json` and `build.zig.zon`.
-pub const version: std.SemanticVersion = .{ .major = 0, .minor = 1, .patch = 3 };
+pub const version: std.SemanticVersion = .{ .major = 0, .minor = 2, .patch = 0 };
 
 /// Spawn `claude` under a PTY, submit `opts.prompt`, and return its parsed result.
 pub fn run(allocator: std.mem.Allocator, opts: Options) RunError!Result {

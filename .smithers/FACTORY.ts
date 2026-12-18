@@ -327,8 +327,8 @@ export const home = S.Factory.Home({
             { label: "Docs", url: "https://smithersai.github.io/claude-p/" }
           ],
           announcement: {
-            label: "v0.1.3: Claude Code 2.1 compatibility and coverage-guided fuzzing",
-            url: "https://github.com/smithersai/claude-p/releases/tag/v0.1.3"
+            label: "v0.2.0: SIMD hot paths, 135 Lean theorems, 14 Z3 SMT models, and 12-target fuzzing",
+            url: "https://github.com/smithersai/claude-p/releases/tag/v0.2.0"
           }
         },
         {
@@ -424,6 +424,12 @@ export const home = S.Factory.Home({
           type: "releases",
           title: "Releases",
           releases: [
+            {
+              name: "v0.2.0",
+              url: "https://github.com/smithersai/claude-p/releases/tag/v0.2.0",
+              date: "2026-12-18",
+              summary: "SIMD PTY/CSI hot paths, zero-heap streaming JSONL classifier, 135 Lean theorems, 14 pinned Z3 SMT models, 37,376-input differential oracle, 12-workload allocation-gated benchmarks, and expanded fuzz/havoc/MCP suites."
+            },
             {
               name: "v0.1.3",
               url: "https://github.com/smithersai/claude-p/releases/tag/v0.1.3",
