@@ -87,7 +87,7 @@
         "bin/claude-p.js": "3a7427f1fa020ddd013c387b164d9075ef5b11beda6e18ef518da3456e5dd813",
         "scripts/install.js": "4d110b8e9f8351cf179128bfc5bd3925480f4e36acda94907ebaeaf66bca3815",
         "scripts/publish.mjs": "3ab011c13c70ec1e92b9a82f4462f8037f9dbd36b6381d17a249731281081156",
-        ".github/workflows/release.yml": "e48275d33dca38c7ac43a435cb20dcf240a6480c079f4b889cc33ab6800cdf16"
+        ".github/workflows/release.yml": "a3c7e505a1cade45347c55c40fc3e02921200ddfd93cd58197a7b454b433c255"
       }
     },
     {
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "77f7c2cc7d761c4af8737f5f5a9b9a2fc515d61c307a77a2b335eae3e9a47d80"
+  "digest": "92aeb828f32ae819581fe4859d5e64410bfb07536f15a8f47398eed5e3ff6535"
 }
