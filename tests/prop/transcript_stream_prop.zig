@@ -46,7 +46,7 @@ fn fuzzParse(_: void, bytes: []const u8) !void {
 }
 
 test "transcript.parse fuzz arbitrary JSONL bytes and replay" {
-    try testing.fuzz({}, fuzzParse, .{ .corpus = &.{
+    try raw_fuzz.run({}, fuzzParse, .{ .corpus = &.{
         negative,
         boundary,
         invalid_result,
@@ -109,9 +109,9 @@ fn writeAssistant(w: *std.Io.Writer, random: std.Random, last_text: *std.Io.Writ
         },
     }
     try w.writeAll(",\"usage\":{");
-    inline for (std.meta.fields(transcript.Usage), 0..) |field, i| {
+    inline for (@typeInfo(transcript.Usage).@"struct".field_names, 0..) |field_name, i| {
         if (i != 0) try w.writeByte(',');
-        try w.writeAll("\"" ++ field.name ++ "\":");
+        try w.writeAll("\"" ++ field_name ++ "\":");
         switch (random.uintLessThan(u8, 12)) {
             0 => try w.writeAll("-1"),
             1 => try w.writeAll("18446744073709551616"),
@@ -120,7 +120,7 @@ fn writeAssistant(w: *std.Io.Writer, random: std.Random, last_text: *std.Io.Writ
             else => {
                 const value = random.int(u40);
                 try w.print("{d}", .{value});
-                @field(totals, field.name) += value;
+                @field(totals, field_name) += value;
             },
         }
     }
@@ -218,9 +218,9 @@ fn expectTurn(expected: transcript.Summary, actual: transcript.Summary) !void {
 test "transcript.parseFileFromOffset isolates 1000 generated turn pairs at boundaries and torn records" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const f = try tmp.dir.createFile("offset.jsonl", .{});
-    defer f.close();
-    const path = try tmp.dir.realpathAlloc(alloc, "offset.jsonl");
+    const f = try tmp.dir.createFile(platform.io(), "offset.jsonl", .{});
+    defer f.close(platform.io());
+    const path = try platform.realPathAlloc(tmp.dir, "offset.jsonl", alloc);
     defer alloc.free(path);
 
     var prng = std.Random.DefaultPrng.init(0x75a3_c002);
@@ -229,25 +229,25 @@ test "transcript.parseFileFromOffset isolates 1000 generated turn pairs at bound
         var storage: [2048]u8 = undefined;
         var w = std.Io.Writer.fixed(&storage);
         try writeTurn(&w, random);
-        try f.setEndPos(0);
-        try f.seekTo(0);
-        try f.writeAll(w.buffered());
-        const offset = try f.getEndPos();
+        try f.setLength(platform.io(), 0);
+        try platform.seekFile(f, 0);
+        try f.writeStreamingAll(platform.io(), w.buffered());
+        const offset = (try f.stat(platform.io())).size;
         const prefix = w.buffered()[0 .. w.end - 1]; // Last byte was LF.
         const last_start = if (std.mem.lastIndexOfScalar(u8, prefix, '\n')) |n| n + 1 else 0;
         const torn = random.intRangeAtMost(usize, last_start + 1, prefix.len - 1);
 
         if (random.uintLessThan(u8, 10) == 0) {
             const unfinished = "{\"type\":\"user\"}\n{\"type\":\"assist";
-            try f.writeAll(unfinished);
+            try f.writeStreamingAll(platform.io(), unfinished);
             try testing.expectError(error.NoAssistantMessage, transcript.parse(alloc, unfinished));
             try testing.expectError(error.NoAssistantMessage, transcript.parseFileFromOffset(alloc, path, offset));
-            try f.setEndPos(offset);
-            try f.seekTo(offset);
+            try f.setLength(platform.io(), offset);
+            try platform.seekFile(f, offset);
         }
         w.end = 0;
         try writeTurn(&w, random);
-        try f.writeAll(w.buffered());
+        try f.writeStreamingAll(platform.io(), w.buffered());
         var expected = try transcript.parse(alloc, w.buffered());
         defer expected.deinit(alloc);
         var actual = try transcript.parseFileFromOffset(alloc, path, offset);
@@ -257,7 +257,7 @@ test "transcript.parseFileFromOffset isolates 1000 generated turn pairs at bound
         var recovered = try transcript.parseFileFromOffset(alloc, path, torn);
         defer recovered.deinit(alloc);
         try expectTurn(expected, recovered);
-        const size = try f.getEndPos();
+        const size = (try f.stat(platform.io())).size;
         try testing.expectError(error.NoAssistantMessage, transcript.parseFileFromOffset(alloc, path, size));
         try testing.expectError(error.NoAssistantMessage, transcript.parseFileFromOffset(alloc, path, random.intRangeAtMost(u64, size + 1, std.math.maxInt(u64))));
     }
@@ -266,20 +266,20 @@ test "transcript.parseFileFromOffset isolates 1000 generated turn pairs at bound
 test "Tailer emits exactly the completed prefix after each append across 1000 fragmentations" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const f = try tmp.dir.createFile("stream.jsonl", .{});
-    defer f.close();
-    const path = try tmp.dir.realpathAlloc(alloc, "stream.jsonl");
+    const f = try tmp.dir.createFile(platform.io(), "stream.jsonl", .{});
+    defer f.close(platform.io());
+    const path = try platform.realPathAlloc(tmp.dir, "stream.jsonl", alloc);
     defer alloc.free(path);
     var prng = std.Random.DefaultPrng.init(0x75a3_c003);
     const random = prng.random();
 
     for (0..1000) |i| {
-        try f.setEndPos(0);
-        try f.seekTo(0);
-        if (random.boolean()) try f.writeAll("{\"type\":\"assistant\",\"result\":\"old\"}\n");
+        try f.setLength(platform.io(), 0);
+        try platform.seekFile(f, 0);
+        if (random.boolean()) try f.writeStreamingAll(platform.io(), "{\"type\":\"assistant\",\"result\":\"old\"}\n");
         var tailer = try Tailer.open(alloc, path);
         defer tailer.deinit();
-        tailer.pos = try f.getEndPos();
+        tailer.pos = (try f.stat(platform.io())).size;
         var data: [256]u8 = undefined;
         var w = std.Io.Writer.fixed(&data);
         for (0..random.intRangeAtMost(usize, 2, 6)) |_| {
@@ -300,7 +300,7 @@ test "Tailer emits exactly the completed prefix after each append across 1000 fr
             };
             const end = @min(written + chunk, bytes.len);
             const fragment = bytes[written..end];
-            try f.writeAll(fragment);
+            try f.writeStreamingAll(platform.io(), fragment);
             const count = std.mem.count(u8, fragment, "\n");
             try testing.expectEqual(count, try tailer.pump(&writer));
             if (std.mem.lastIndexOfScalar(u8, fragment, '\n')) |lf| complete = written + lf + 1;
@@ -373,8 +373,8 @@ test "all usage counters saturate across distinct assistant messages" {
     ;
     var s = try transcript.parse(alloc, bytes);
     defer s.deinit(alloc);
-    inline for (std.meta.fields(transcript.Usage)) |f| {
-        try testing.expectEqual(std.math.maxInt(u64), @field(s.usage, f.name));
+    inline for (@typeInfo(transcript.Usage).@"struct".field_names) |field_name| {
+        try testing.expectEqual(std.math.maxInt(u64), @field(s.usage, field_name));
     }
 }
 
@@ -384,8 +384,8 @@ test "Tailer skips malformed, non-object and upstream result lines including the
     const valid = " {\"type\":\"assistant\",\"message\":{\"type\":\"result\"}}\r\n";
     const invalid = "garbage\n{\"bad\":}\n42\n[]\nnull\n{}{}\n";
     const result = "{\"type\":\"res\\u0075lt\"}";
-    try tmp.dir.writeFile(.{ .sub_path = "live", .data = invalid ++ result ++ "\n" ++ valid ++ result });
-    const path = try tmp.dir.realpathAlloc(alloc, "live");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "live", .data = invalid ++ result ++ "\n" ++ valid ++ result });
+    const path = try platform.realPathAlloc(tmp.dir, "live", alloc);
     defer alloc.free(path);
     var tailer = try Tailer.open(alloc, path);
     defer tailer.deinit();
@@ -400,8 +400,8 @@ test "Tailer retries a failed buffer allocation at the same position and reports
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const line = "{\"n\":1}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "live", .data = line });
-    const path = try tmp.dir.realpathAlloc(alloc, "live");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "live", .data = line });
+    const path = try platform.realPathAlloc(tmp.dir, "live", alloc);
     defer alloc.free(path);
     var failing = testing.FailingAllocator.init(alloc, .{ .fail_index = 0 });
     var tailer = try Tailer.open(failing.allocator(), path);
@@ -429,14 +429,14 @@ test "Tailer retries a failed buffer allocation at the same position and reports
 test "transcript file APIs reject invalid paths and reopenAt preserves state until the switch succeeds" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const dir = try tmp.dir.realpathAlloc(alloc, ".");
+    const dir = try platform.realPathAlloc(tmp.dir, ".", alloc);
     defer alloc.free(dir);
     for ([_][]const u8{ "name\x00suffix", dir, "/dev/null" }) |invalid| {
         try testing.expectError(error.InvalidTranscriptPath, transcript.parseFile(alloc, invalid));
         try testing.expectError(error.InvalidTranscriptPath, Tailer.open(alloc, invalid));
     }
-    try tmp.dir.writeFile(.{ .sub_path = "old", .data = "{\"unfinished" });
-    const old = try tmp.dir.realpathAlloc(alloc, "old");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "old", .data = "{\"unfinished" });
+    const old = try platform.realPathAlloc(tmp.dir, "old", alloc);
     defer alloc.free(old);
     var tailer = try Tailer.open(alloc, old);
     defer tailer.deinit();
@@ -449,8 +449,8 @@ test "transcript file APIs reject invalid paths and reopenAt preserves state unt
 
     const prefix = "{\"old\":true}\n";
     const fresh = "{\"type\":\"assistant\"}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "new", .data = prefix ++ fresh });
-    const new = try tmp.dir.realpathAlloc(alloc, "new");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "new", .data = prefix ++ fresh });
+    const new = try platform.realPathAlloc(tmp.dir, "new", alloc);
     defer alloc.free(new);
     try tailer.reopenAt(new, prefix.len);
     try testing.expectEqual(1, try tailer.pump(&out));
@@ -476,3 +476,7 @@ test "record UUIDs deduplicate text while partial usage and terminal overrides m
     try testing.expectEqual(transcript.Usage{ .input_tokens = 4, .output_tokens = 6 }, result.usage);
     try testing.expectEqualStrings("[{\"tool_name\":\"Bash\"}]", result.permission_denials.?);
 }
+
+const platform = @import("platform");
+
+const raw_fuzz = @import("../raw_fuzz.zig");

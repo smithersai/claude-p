@@ -17,29 +17,29 @@ pub fn validateCwd(cwd: ?[]const u8) error{ InvalidCwd, OutOfMemory }!void {
 /// Resolve `dir` to an absolute canonical directory path with search permission.
 pub fn resolveCwd(allocator: std.mem.Allocator, dir: []const u8) error{ InvalidCwd, OutOfMemory }![]u8 {
     if (dir.len == 0 or std.mem.indexOfScalar(u8, dir, 0) != null) return error.InvalidCwd;
-    const resolved = std.fs.cwd().realpathAlloc(allocator, dir) catch |err| switch (err) {
+    const resolved = platform.realPathAlloc(std.Io.Dir.cwd(), dir, allocator) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.InvalidCwd,
     };
     errdefer allocator.free(resolved);
-    const st = std.fs.cwd().statFile(resolved) catch return error.InvalidCwd;
+    const st = std.Io.Dir.cwd().statFile(platform.io(), resolved, .{}) catch return error.InvalidCwd;
     if (st.kind != .directory) return error.InvalidCwd;
-    std.posix.access(resolved, std.posix.X_OK) catch return error.InvalidCwd;
+    platform.access(resolved, std.posix.X_OK) catch return error.InvalidCwd;
     std.debug.assert(resolved.len > 0 and resolved[0] == '/');
     return resolved;
 }
 
 fn isExecutableFile(path: []const u8) bool {
     if (std.mem.indexOfScalar(u8, path, 0) != null) return false;
-    const st = std.fs.cwd().statFile(path) catch return false;
+    const st = std.Io.Dir.cwd().statFile(platform.io(), path, .{}) catch return false;
     if (st.kind != .file) return false;
-    std.posix.access(path, std.posix.X_OK) catch return false;
+    platform.access(path, std.posix.X_OK) catch return false;
     return true;
 }
 
 fn absolutePath(allocator: std.mem.Allocator, path: []const u8) ResolveError![]u8 {
     std.debug.assert(path.len > 0);
-    return std.fs.cwd().realpathAlloc(allocator, path) catch |err| switch (err) {
+    return platform.realPathAlloc(std.Io.Dir.cwd(), path, allocator) catch |err| switch (err) {
         error.OutOfMemory => error.OutOfMemory,
         else => error.ClaudeNotFound,
     };
@@ -71,7 +71,7 @@ pub fn resolveClaudeBinaryIn(
 
 /// Resolve the `claude` executable against this process's `PATH`.
 pub fn resolveClaudeBinary(allocator: std.mem.Allocator, override: ?[]const u8) ![]u8 {
-    const path_env: ?[]u8 = std.process.getEnvVarOwned(allocator, "PATH") catch |e| switch (e) {
+    const path_env: ?[]u8 = platform.getEnvVarOwned(allocator, "PATH") catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => null,
     };
@@ -81,7 +81,7 @@ pub fn resolveClaudeBinary(allocator: std.mem.Allocator, override: ?[]const u8) 
 
 /// Join argv into a single shell-safe command line (single-quoting each arg).
 pub fn shellQuoteArgv(allocator: std.mem.Allocator, argv: []const []const u8) ![]u8 {
-    var buf: std.ArrayList(u8) = .{};
+    var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(allocator);
     for (argv, 0..) |a, idx| {
         if (idx > 0) try buf.append(allocator, ' ');
@@ -152,7 +152,7 @@ pub fn shouldStripChildEnv(name: []const u8) bool {
 
 /// Build the filtered child environment from the current process environment.
 pub fn buildChildEnv(allocator: std.mem.Allocator, fifo_path: []const u8) !std.ArrayList([]u8) {
-    var env_map = try std.process.getEnvMap(allocator);
+    var env_map = try platform.getEnvMap(allocator);
     defer env_map.deinit();
     return buildChildEnvFromMap(allocator, &env_map, fifo_path);
 }
@@ -160,10 +160,10 @@ pub fn buildChildEnv(allocator: std.mem.Allocator, fifo_path: []const u8) !std.A
 /// Construct the sanitized child environment list from `env_map`.
 pub fn buildChildEnvFromMap(
     allocator: std.mem.Allocator,
-    env_map: *const std.process.EnvMap,
+    env_map: *const std.process.Environ.Map,
     fifo_path: []const u8,
 ) !std.ArrayList([]u8) {
-    var list: std.ArrayList([]u8) = .{};
+    var list: std.ArrayList([]u8) = .empty;
     errdefer freeChildEnv(allocator, &list);
     var saw_persistence = false;
     var it = env_map.iterator();
@@ -217,7 +217,7 @@ test "buildShellCommand: exec-prefixes quoted argv" {
 test "buildShellCommandInDir: prefixes cd and exit 126" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const dir = try tmp.dir.realpathAlloc(testing.allocator, ".");
+    const dir = try platform.realPathAlloc(tmp.dir, ".", testing.allocator);
     defer testing.allocator.free(dir);
     const out = try buildShellCommandInDir(testing.allocator, &.{"/bin/claude"}, dir);
     defer testing.allocator.free(out);
@@ -228,7 +228,7 @@ test "buildShellCommandInDir: prefixes cd and exit 126" {
 test "validateCwd: accepts null and real directory" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const dir = try tmp.dir.realpathAlloc(testing.allocator, ".");
+    const dir = try platform.realPathAlloc(tmp.dir, ".", testing.allocator);
     defer testing.allocator.free(dir);
     try validateCwd(null);
     try validateCwd(dir);
@@ -237,8 +237,8 @@ test "validateCwd: accepts null and real directory" {
 test "validateCwd: rejects file, empty, NUL, and missing" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "f", .data = "x" });
-    const file = try tmp.dir.realpathAlloc(testing.allocator, "f");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "f", .data = "x" });
+    const file = try platform.realPathAlloc(tmp.dir, "f", testing.allocator);
     defer testing.allocator.free(file);
     try testing.expectError(error.InvalidCwd, validateCwd(file));
     try testing.expectError(error.InvalidCwd, validateCwd(""));
@@ -257,8 +257,8 @@ test "resolveCwd: returns canonical absolute path" {
 test "resolveClaudeBinaryIn: locates executable on PATH" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    (try tmp.dir.createFile("claude", .{ .mode = 0o700 })).close();
-    const dir = try tmp.dir.realpathAlloc(testing.allocator, ".");
+    (try tmp.dir.createFile(platform.io(), "claude", .{ .permissions = .fromMode(0o700) })).close(platform.io());
+    const dir = try platform.realPathAlloc(tmp.dir, ".", testing.allocator);
     defer testing.allocator.free(dir);
     const found = try resolveClaudeBinaryIn(testing.allocator, null, dir);
     defer testing.allocator.free(found);
@@ -268,8 +268,8 @@ test "resolveClaudeBinaryIn: locates executable on PATH" {
 test "resolveClaudeBinaryIn: rejects non-executable and empty override" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    (try tmp.dir.createFile("noexec", .{ .mode = 0o600 })).close();
-    const dir = try tmp.dir.realpathAlloc(testing.allocator, ".");
+    (try tmp.dir.createFile(platform.io(), "noexec", .{ .permissions = .fromMode(0o600) })).close(platform.io());
+    const dir = try platform.realPathAlloc(tmp.dir, ".", testing.allocator);
     defer testing.allocator.free(dir);
     const bad = try std.fs.path.join(testing.allocator, &.{ dir, "noexec" });
     defer testing.allocator.free(bad);
@@ -280,8 +280,8 @@ test "resolveClaudeBinaryIn: rejects non-executable and empty override" {
 test "resolveClaudeBinaryIn: explicit absolute executable bypasses PATH" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    (try tmp.dir.createFile("custom", .{ .mode = 0o700 })).close();
-    const exe = try tmp.dir.realpathAlloc(testing.allocator, "custom");
+    (try tmp.dir.createFile(platform.io(), "custom", .{ .permissions = .fromMode(0o700) })).close(platform.io());
+    const exe = try platform.realPathAlloc(tmp.dir, "custom", testing.allocator);
     defer testing.allocator.free(exe);
     const got = try resolveClaudeBinaryIn(testing.allocator, exe, "");
     defer testing.allocator.free(got);
@@ -309,7 +309,7 @@ test "shouldStripChildEnv: preserves auth, config, and backend vars" {
 }
 
 test "buildChildEnvFromMap: sets TERM and persistence while filtering markers" {
-    var env = std.process.EnvMap.init(testing.allocator);
+    var env = std.process.Environ.Map.init(testing.allocator);
     defer env.deinit();
     try env.put("CLAUDECODE", "1");
     try env.put("CLAUDE_P_FIFO", "/tmp/old");
@@ -329,7 +329,7 @@ test "buildChildEnvFromMap: sets TERM and persistence while filtering markers" {
 }
 
 test "buildChildEnvFromMap: preserves caller persistence without duplicating" {
-    var env = std.process.EnvMap.init(testing.allocator);
+    var env = std.process.Environ.Map.init(testing.allocator);
     defer env.deinit();
     try env.put("CLAUDE_CODE_FORCE_SESSION_PERSISTENCE", "custom");
     var list = try buildChildEnvFromMap(testing.allocator, &env, "");
@@ -342,7 +342,7 @@ test "buildChildEnvFromMap: preserves caller persistence without duplicating" {
 }
 
 test "buildChildEnvFromMap: empty map still injects TERM and persistence" {
-    var env = std.process.EnvMap.init(testing.allocator);
+    var env = std.process.Environ.Map.init(testing.allocator);
     defer env.deinit();
     var list = try buildChildEnvFromMap(testing.allocator, &env, "");
     defer freeChildEnv(testing.allocator, &list);
@@ -350,11 +350,11 @@ test "buildChildEnvFromMap: empty map still injects TERM and persistence" {
 }
 
 test "buildChildEnvFromMap: allocation failures leak nothing" {
-    var env = std.process.EnvMap.init(testing.allocator);
+    var env = std.process.Environ.Map.init(testing.allocator);
     defer env.deinit();
     try env.put("HOME", "/tmp");
     try testing.checkAllAllocationFailures(testing.allocator, struct {
-        fn run(alloc: std.mem.Allocator, m: *const std.process.EnvMap) !void {
+        fn run(alloc: std.mem.Allocator, m: *const std.process.Environ.Map) !void {
             var list = try buildChildEnvFromMap(alloc, m, "/tmp/f");
             freeChildEnv(alloc, &list);
         }
@@ -378,7 +378,7 @@ test "resolveClaudeBinary: resolves /bin/sh override" {
 }
 
 test "buildChildEnvFromMap: preserves Bedrock, Vertex, and Foundry provider vars while stripping all markers" {
-    var env = std.process.EnvMap.init(testing.allocator);
+    var env = std.process.Environ.Map.init(testing.allocator);
     defer env.deinit();
     const keep = [_][2][]const u8{
         .{ "CLAUDE_CODE_USE_BEDROCK", "1" },
@@ -413,3 +413,5 @@ test "buildChildEnvFromMap: preserves Bedrock, Vertex, and Foundry provider vars
     }
     try testing.expectEqual(keep.len, kept_count);
 }
+
+const platform = @import("platform");

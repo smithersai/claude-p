@@ -104,7 +104,7 @@ test "PendingPaste: first advance emits paste_start and first chunk" {
 test "PendingPaste: multi-chunk prompt emits paste_start once" {
     var sink: TestSink = .{ .aw = .init(testing.allocator) };
     defer sink.aw.deinit();
-    var p = PendingPaste.init("a" ** (driver_mod.paste_chunk_bytes * 2 + 5), false);
+    var p = PendingPaste.init(repeat("a", driver_mod.paste_chunk_bytes * 2 + 5), false);
     while (true) {
         p.next_at_ns = 0;
         if (try p.advance(&sink)) break;
@@ -135,7 +135,7 @@ test "PendingPaste: cancel before first byte sends only Ctrl-U" {
 test "PendingPaste: cancel mid-paste closes bracketed paste before Ctrl-U" {
     var sink: TestSink = .{ .aw = .init(testing.allocator) };
     defer sink.aw.deinit();
-    var p = PendingPaste.init("a" ** 600, false);
+    var p = PendingPaste.init(repeat("a", 600), false);
     try testing.expect(!try p.advance(&sink));
     try p.cancel(&sink);
     try testing.expect(std.mem.endsWith(u8, sink.aw.written(), driver_mod.paste_end ++ "\x15"));
@@ -164,7 +164,7 @@ test "PendingPaste: neutralizes embedded paste_end inside prompt" {
 test "PendingPaste: preserves UTF-8 multibyte boundaries across chunks" {
     var sink: TestSink = .{ .aw = .init(testing.allocator) };
     defer sink.aw.deinit();
-    const prompt = "🌿" ** 200;
+    const prompt = repeat("🌿", 200);
     var p = PendingPaste.init(prompt, false);
     while (true) {
         p.next_at_ns = 0;
@@ -235,7 +235,7 @@ test "PendingPaste: newlines inside prompt are preserved verbatim" {
 test "PendingPaste: exact chunk-size prompt finishes in 3 ticks" {
     var sink: TestSink = .{ .aw = .init(testing.allocator) };
     defer sink.aw.deinit();
-    var p = PendingPaste.init("x" ** driver_mod.paste_chunk_bytes, false);
+    var p = PendingPaste.init(repeat("x", driver_mod.paste_chunk_bytes), false);
     var ticks: usize = 0;
     while (true) {
         p.next_at_ns = 0;
@@ -248,7 +248,7 @@ test "PendingPaste: exact chunk-size prompt finishes in 3 ticks" {
 test "PendingPaste: chunk_size + 1 prompt finishes in 4 ticks" {
     var sink: TestSink = .{ .aw = .init(testing.allocator) };
     defer sink.aw.deinit();
-    var p = PendingPaste.init("x" ** (driver_mod.paste_chunk_bytes + 1), false);
+    var p = PendingPaste.init(repeat("x", driver_mod.paste_chunk_bytes + 1), false);
     var ticks: usize = 0;
     while (true) {
         p.next_at_ns = 0;
@@ -261,3 +261,5 @@ test "PendingPaste: chunk_size + 1 prompt finishes in 4 ticks" {
 test "PendingPaste: monotonicNs returns positive value" {
     try testing.expect(monotonicNs() > 0);
 }
+
+const repeat = @import("repeat").bytes;

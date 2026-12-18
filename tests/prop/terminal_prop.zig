@@ -47,7 +47,7 @@ fn fuzzOne(_: void, input: []const u8) !void {
 const all_requests = "\x1b[c\x1b[0c\x1b[>c\x1b[>0c\x1b[6n\x1b[>q\x1b[>0q\x1b[18t";
 
 test "terminal fuzz emits exactly the reply tokens requested by arbitrary bytes" {
-    try testing.fuzz({}, fuzzOne, .{ .corpus = &.{
+    try raw_fuzz.run({}, fuzzOne, .{ .corpus = &.{
         "\x00\xff\x80\x9b6n",
         "\x1b\x1b\x1b\x1b",
         "\x1b[0c",
@@ -63,8 +63,8 @@ test "terminal fuzz emits exactly the reply tokens requested by arbitrary bytes"
         "\x1b[>9q",
         "\x1b[>6n\x1b[>18t",
         "\x1b[18\x00t\x1b[!\xff\x1b[>0",
-        "\x1b[" ++ "0;" ** 256 ++ "!c" ++ all_requests,
-        all_requests ** 16 ++ "\x1b[18",
+        "\x1b[" ++ repeat("0;", 256) ++ "!c" ++ all_requests,
+        repeat(all_requests, 16) ++ "\x1b[18",
     } });
 }
 
@@ -129,7 +129,7 @@ test "terminal exact replies and NUL-separated concatenation on 4096 adversarial
 }
 
 fn denseAllocationFailures(allocator: std.mem.Allocator) !void {
-    const input = (all_requests ++ "\xff\x00\x1b[?1;2c\x1b[") ** 128;
+    const input = repeat(all_requests ++ "\xff\x00\x1b[?1;2c\x1b[", 128);
     var output: Bytes = .empty;
     defer output.deinit(allocator);
     try respond(allocator, input, &output);
@@ -197,7 +197,7 @@ test "decoder matches unsplit output for every 1- and 2-cut split of mixed strea
         "hi\x1b[cthere\x1b[>cyo\x1b[18t!",
         "\x1b\x1b[\x1b[6n\x1b[>\x1b[>0q\x1b[1c\x1b[?6n\x1b[018t\x1b[!c\x1b[0!c",
         "\x1b]0;title\x07\x1b[6n\x1bP>|claude-p\x1b\\\x1b[c\x1b",
-        "\x1b[" ++ "0;" ** 20 ++ "c\x1b[c\x1b[" ++ "1" ** 29 ++ "c\x1b[" ++ "1" ** 30 ++ "c\x1b[" ++ "1" ** 31 ++ "c\x1b[6n",
+        "\x1b[" ++ repeat("0;", 20) ++ "c\x1b[c\x1b[" ++ repeat("1", 29) ++ "c\x1b[" ++ repeat("1", 30) ++ "c\x1b[" ++ repeat("1", 31) ++ "c\x1b[6n",
         "\x1b[18\x00t\x1b[!\xff\x1b[>0\x1b[18",
     };
     for (streams) |stream| {
@@ -297,7 +297,7 @@ test "window-size reply carries the configured rows and cols" {
 }
 
 fn decoderAllocationFailures(allocator: std.mem.Allocator) !void {
-    const input = (all_requests ++ "\xff\x00\x1b[?1;2c\x1b[") ** 32;
+    const input = repeat(all_requests ++ "\xff\x00\x1b[?1;2c\x1b[", 32);
     var output: Bytes = .empty;
     defer output.deinit(allocator);
     var decoder: DecDecoder = .{ .rows = 50, .cols = 132 };
@@ -313,8 +313,8 @@ test "decoder propagates every allocation failure while streaming" {
 
 test "PTY callback preserves every DEC reply in a burst larger than 256 bytes" {
     const driver = @import("claude_p").driver;
-    const burst = ("\x1b[>q\x1b[c" ** 80);
-    const expected = ("\x1bP>|claude-p\x1b\\\x1b[?1;2c" ** 80);
+    const burst = (repeat("\x1b[>q\x1b[c", 80));
+    const expected = (repeat("\x1bP>|claude-p\x1b\\\x1b[?1;2c", 80));
     for ([_]usize{ burst.len, 13, 1 }) |chunk_size| {
         var shared: driver.SharedState = .{ .session = undefined, .debug = false };
         defer shared.pending_to_pty.deinit(std.heap.page_allocator);
@@ -322,9 +322,13 @@ test "PTY callback preserves every DEC reply in a burst larger than 256 bytes" {
         var pos: usize = 0;
         while (pos < burst.len) {
             const end = @min(pos + chunk_size, burst.len);
-            driver.onZmuxEvent(@ptrCast(&shared), .{ .pane_output = .{ .pane_id = "p", .data = burst[pos..end] } });
+            driver.onZmuxEvent(@ptrCast(&shared), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "p", .data = burst[pos..end] } });
             pos = end;
         }
         try testing.expectEqualStrings(expected, shared.pending_to_pty.items);
     }
 }
+
+const repeat = @import("repeat").bytes;
+
+const raw_fuzz = @import("../raw_fuzz.zig");

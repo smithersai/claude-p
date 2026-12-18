@@ -12,6 +12,9 @@ pub fn build(b: *std.Build) void {
     });
     const zmux_mod = zmux_dep.module("zmux");
 
+    const platform = b.createModule(.{ .root_source_file = b.path("src/platform.zig"), .link_libc = true });
+    const repeat = b.createModule(.{ .root_source_file = b.path("src/repeat.zig") });
+
     const claude_p = b.addModule("claude_p", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
@@ -19,6 +22,8 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
     });
     claude_p.addImport("zmux", zmux_mod);
+    claude_p.addImport("repeat", repeat);
+    claude_p.addImport("platform", platform);
     // zmux's PTY code needs these; attach them to the exported module so
     // external Zig consumers link them without rediscovering the list.
     if (target.result.os.tag == .linux) claude_p.linkSystemLibrary("util", .{});
@@ -38,6 +43,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
 
+    exe.root_module.addImport("platform", platform);
     b.installArtifact(exe);
 
     // ------------------------------------------------------------------
@@ -47,7 +53,7 @@ pub fn build(b: *std.Build) void {
     const run_cmd = b.addRunArtifact(exe);
     run_step.dependOn(&run_cmd.step);
     run_cmd.step.dependOn(b.getInstallStep());
-    if (b.args) |args| run_cmd.addArgs(args);
+    run_cmd.addPassthruArgs();
 
     // ------------------------------------------------------------------
     // tests
@@ -58,6 +64,8 @@ pub fn build(b: *std.Build) void {
     const exe_tests = b.addTest(.{ .root_module = exe.root_module, .filters = test_filters });
     const run_exe_tests = b.addRunArtifact(exe_tests);
 
+    const fixture_options = b.addOptions();
+    fixture_options.addOptionPath("claude_p_bin", exe.getEmittedBin());
     const fixture_tests = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("tests/fixtures.zig"),
@@ -71,9 +79,10 @@ pub fn build(b: *std.Build) void {
         }),
         .filters = test_filters,
     });
+    fixture_tests.root_module.addImport("repeat", repeat);
+    fixture_tests.root_module.addImport("platform", platform);
+    fixture_tests.root_module.addOptions("fixture_options", fixture_options);
     const run_fixture_tests = b.addRunArtifact(fixture_tests);
-    run_fixture_tests.step.dependOn(b.getInstallStep());
-    run_fixture_tests.setEnvironmentVariable("CLAUDE_P_BIN", b.getInstallPath(.bin, exe.out_filename));
 
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&run_mod_tests.step);
@@ -100,6 +109,8 @@ pub fn build(b: *std.Build) void {
         // LLVM backend; x86_64-linux Debug defaults to self-hosted without it.
         .use_llvm = true,
     });
+    prop_tests.root_module.addImport("repeat", repeat);
+    prop_tests.root_module.addImport("platform", platform);
     const run_prop_tests = b.addRunArtifact(prop_tests);
     const prop_step = b.step("test-prop", "Run property-based and fuzz tests (pass --fuzz for live coverage-guided fuzzing)");
     prop_step.dependOn(&run_prop_tests.step);
@@ -120,11 +131,11 @@ pub fn build(b: *std.Build) void {
         }),
         .filters = test_filters,
     });
+    integ_tests.root_module.addImport("repeat", repeat);
+    integ_tests.root_module.addImport("platform", platform);
+    integ_tests.root_module.addOptions("fixture_options", fixture_options);
     const run_integ_tests = b.addRunArtifact(integ_tests);
     run_integ_tests.has_side_effects = true;
-    // The nested-env and daemon tests spawn the installed CLI binary.
-    run_integ_tests.step.dependOn(b.getInstallStep());
-    run_integ_tests.setEnvironmentVariable("CLAUDE_P_BIN", b.getInstallPath(.bin, exe.out_filename));
     const integ_step = b.step("test-integration", "Run integration tests against the real `claude` binary (set CLAUDE_P_E2E=1)");
     integ_step.dependOn(&run_integ_tests.step);
 
@@ -144,8 +155,10 @@ pub fn build(b: *std.Build) void {
             },
         }),
     });
+    fuzz_exe.root_module.addImport("repeat", repeat);
+    fuzz_exe.root_module.addImport("platform", platform);
     const run_fuzz = b.addRunArtifact(fuzz_exe);
-    if (b.args) |args| run_fuzz.addArgs(args);
+    run_fuzz.addPassthruArgs();
     const fuzz_step = b.step("fuzz", "Run deterministic adversarial fuzz harness across CLI args, flags, env, transcript JSONL, and PTY framing");
     fuzz_step.dependOn(&run_fuzz.step);
 
@@ -162,8 +175,10 @@ pub fn build(b: *std.Build) void {
             .imports = &.{.{ .name = "claude_p", .module = claude_p }},
         }),
     });
+    havoc_exe.root_module.addImport("repeat", repeat);
+    havoc_exe.root_module.addImport("platform", platform);
     const run_havoc = b.addRunArtifact(havoc_exe);
-    if (b.args) |args| run_havoc.addArgs(args);
+    run_havoc.addPassthruArgs();
     const havoc_step = b.step("fuzz-havoc", "Run allocation-failure injection and multi-threaded havoc fuzzing (pass -- --smoke)");
     havoc_step.dependOn(&run_havoc.step);
 
@@ -180,6 +195,8 @@ pub fn build(b: *std.Build) void {
             .imports = &.{.{ .name = "claude_p", .module = claude_p }},
         }),
     });
+    oracle_exe.root_module.addImport("repeat", repeat);
+    oracle_exe.root_module.addImport("platform", platform);
     const oracle_step = b.step("oracle", "Install the production oracle used by verify/differential.py");
     oracle_step.dependOn(&b.addInstallArtifact(oracle_exe, .{}).step);
 
@@ -199,8 +216,10 @@ pub fn build(b: *std.Build) void {
             },
         }),
     });
+    bench_exe.root_module.addImport("repeat", repeat);
+    bench_exe.root_module.addImport("platform", platform);
     const run_bench = b.addRunArtifact(bench_exe);
-    if (b.args) |args| run_bench.addArgs(args);
+    run_bench.addPassthruArgs();
     const bench_step = b.step("bench", "Run CLI, transcript JSONL, and PTY framing benchmarks (pass -- --smoke for fast CI mode)");
     bench_step.dependOn(&run_bench.step);
 }

@@ -28,7 +28,7 @@ var signal_mode_daemon = std.atomic.Value(bool).init(false);
 
 const signal_escalate_window_ns: u64 = 2 * std.time.ns_per_s;
 const LaterSignal = enum { ignore, escalate };
-const handled_signals = [_]u8{ std.posix.SIG.INT, std.posix.SIG.TERM, std.posix.SIG.HUP };
+const handled_signals = [_]std.posix.SIG{ std.posix.SIG.INT, std.posix.SIG.TERM, std.posix.SIG.HUP };
 
 fn ignoreIoErr(_: anyerror) void {}
 
@@ -38,9 +38,9 @@ fn laterSignalAction(first_ns: u64, now_ns: u64) LaterSignal {
     return if (now_ns -| first_ns >= signal_escalate_window_ns) .escalate else .ignore;
 }
 
-fn onSignal(sig: i32) callconv(.c) void {
-    std.debug.assert(sig > 0);
-    if (received_signal.cmpxchgStrong(0, @intCast(sig), .seq_cst, .seq_cst) == null) {
+fn onSignal(sig: std.posix.SIG) callconv(.c) void {
+    std.debug.assert(@backingInt(sig) > 0);
+    if (received_signal.cmpxchgStrong(0, @backingInt(sig), .seq_cst, .seq_cst) == null) {
         first_signal_ns.store(@max(monotonicNowNs(), 1), .seq_cst);
         if (signal_mode_daemon.load(.seq_cst)) {
             claude_p.daemon.requestInterrupt();
@@ -53,18 +53,18 @@ fn onSignal(sig: i32) callconv(.c) void {
         .ignore => {},
         .escalate => {
             resetSignal(sig);
-            std.posix.raise(@intCast(sig)) catch |err| ignoreIoErr(err);
+            std.posix.raise(sig) catch |err| ignoreIoErr(err);
         },
     }
 }
 
-fn resetSignal(sig: i32) void {
+fn resetSignal(sig: std.posix.SIG) void {
     const act: std.posix.Sigaction = .{
         .handler = .{ .handler = std.posix.SIG.DFL },
         .mask = std.posix.sigemptyset(),
         .flags = 0,
     };
-    std.posix.sigaction(@intCast(sig), &act, null);
+    std.posix.sigaction(sig, &act, null);
 }
 
 fn installSignalHandlers(daemon: bool) void {
@@ -99,7 +99,7 @@ fn readStdin(
     timeout_seconds: u32,
 ) ?[]u8 {
     std.debug.assert(stdin_mod.max_prompt_bytes > 0);
-    const outcome = readBounded(allocator, std.fs.File.stdin().handle, .{
+    const outcome = readBounded(allocator, std.Io.File.stdin().handle, .{
         .max_bytes = stdin_mod.max_prompt_bytes,
         .first_byte_grace_ms = first_byte_grace_ms,
         .deadline_ns = deadline_ns,
@@ -135,10 +135,10 @@ fn readStdin(
 
 fn readInputFile(allocator: std.mem.Allocator, path: []const u8) []u8 {
     std.debug.assert(path.len > 0);
-    const f = std.fs.cwd().openFile(path, .{}) catch |err|
+    const f = std.Io.Dir.cwd().openFile(platform.io(), path, .{}) catch |err|
         usageExit("cannot read --input-file '{s}': {s}", .{ path, @errorName(err) });
-    defer f.close();
-    return f.readToEndAlloc(allocator, stdin_mod.max_prompt_bytes) catch |err|
+    defer f.close(platform.io());
+    return platform.readFileAlloc(f, allocator, stdin_mod.max_prompt_bytes) catch |err|
         usageExit("cannot read --input-file '{s}': {s}", .{ path, @errorName(err) });
 }
 
@@ -186,7 +186,7 @@ fn resolvePrompt(
     prompt_buf: *?[]u8,
 ) ![]const u8 {
     std.debug.assert(prompt_buf.* == null);
-    const stdin_is_tty = std.posix.isatty(std.fs.File.stdin().handle);
+    const stdin_is_tty = platform.isatty(std.Io.File.stdin().handle);
     return switch (promptSource(opts.prompt != null, opts.input_file != null, stdin_is_tty)) {
         .conflict => usageExit("pass the prompt as a positional argument or with --input-file, not both", .{}),
         .tty_empty => usageExit(
@@ -212,11 +212,11 @@ fn resolvePrompt(
         },
         .input_file => blk: {
             prompt_buf.* = readInputFile(allocator, opts.input_file.?);
-            break :blk std.mem.trimRight(u8, prompt_buf.*.?, "\r\n");
+            break :blk std.mem.trimEnd(u8, prompt_buf.*.?, "\r\n");
         },
         .stdin => blk: {
             prompt_buf.* = readStdin(allocator, null, stdin_deadline_ns, opts.timeout_seconds).?;
-            break :blk std.mem.trimRight(u8, prompt_buf.*.?, "\r\n");
+            break :blk std.mem.trimEnd(u8, prompt_buf.*.?, "\r\n");
         },
     };
 }
@@ -274,13 +274,9 @@ fn runOneShot(
 }
 
 /// Entry point for the `claude-p` CLI binary (one-shot and daemon modes).
-pub fn main() !void {
-    var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
-    defer _ = gpa.deinit();
-    const allocator = gpa.allocator();
-
-    const argv_raw = try std.process.argsAlloc(allocator);
-    defer std.process.argsFree(allocator, argv_raw);
+pub fn main(init: std.process.Init) !void {
+    const allocator = init.gpa;
+    const argv_raw = try init.minimal.args.toSlice(init.arena.allocator());
     const start_ns = monotonicNowNs();
 
     var diag: claude_p.args.ParseDiag = .{};
@@ -351,16 +347,16 @@ fn reportRunError(prefix: []const u8, err: anyerror) !void {
 
 var stdout_buf: [4096]u8 = undefined;
 var stderr_buf: [4096]u8 = undefined;
-var stdout_writer: ?std.fs.File.Writer = null;
-var stderr_writer: ?std.fs.File.Writer = null;
+var stdout_writer: ?std.Io.File.Writer = null;
+var stderr_writer: ?std.Io.File.Writer = null;
 
 fn stdoutWriter() *std.Io.Writer {
-    if (stdout_writer == null) stdout_writer = std.fs.File.stdout().writer(&stdout_buf);
+    if (stdout_writer == null) stdout_writer = std.Io.File.stdout().writerStreaming(platform.io(), &stdout_buf);
     return &stdout_writer.?.interface;
 }
 
 fn stderrWriter() *std.Io.Writer {
-    if (stderr_writer == null) stderr_writer = std.fs.File.stderr().writer(&stderr_buf);
+    if (stderr_writer == null) stderr_writer = std.Io.File.stderr().writerStreaming(platform.io(), &stderr_buf);
     return &stderr_writer.?.interface;
 }
 
@@ -451,10 +447,10 @@ test "onSignal: records first signal and ignores immediate duplicate" {
     reset();
     defer reset();
     onSignal(std.posix.SIG.INT);
-    try testing.expectEqual(@as(u32, std.posix.SIG.INT), received_signal.load(.seq_cst));
+    try testing.expectEqual(@as(u32, @backingInt(std.posix.SIG.INT)), received_signal.load(.seq_cst));
     try testing.expect(claude_p.driver.isInterrupted());
     onSignal(std.posix.SIG.TERM);
-    try testing.expectEqual(@as(u32, std.posix.SIG.INT), received_signal.load(.seq_cst));
+    try testing.expectEqual(@as(u32, @backingInt(std.posix.SIG.INT)), received_signal.load(.seq_cst));
 }
 
 test "onSignal: daemon mode routes interrupt to daemon" {
@@ -470,7 +466,7 @@ test "onSignal: daemon mode routes interrupt to daemon" {
     defer reset();
     signal_mode_daemon.store(true, .seq_cst);
     onSignal(std.posix.SIG.TERM);
-    try testing.expectEqual(@as(u32, std.posix.SIG.TERM), received_signal.load(.seq_cst));
+    try testing.expectEqual(@as(u32, @backingInt(std.posix.SIG.TERM)), received_signal.load(.seq_cst));
     try testing.expect(claude_p.driver.isInterrupted());
 }
 
@@ -482,10 +478,10 @@ test "handled_signals: covers INT, TERM, and HUP" {
 }
 
 test "readBounded: delegates to stdin module" {
-    const p = try std.posix.pipe();
-    defer std.posix.close(p[0]);
-    _ = try std.posix.write(p[1], "ok");
-    std.posix.close(p[1]);
+    const p = try platform.pipe();
+    defer platform.close(p[0]);
+    _ = try platform.write(p[1], "ok");
+    platform.close(p[1]);
     const r = try readBounded(testing.allocator, p[0], .{ .max_bytes = 16 });
     defer testing.allocator.free(r.complete);
     try testing.expectEqualStrings("ok", r.complete);
@@ -494,8 +490,8 @@ test "readBounded: delegates to stdin module" {
 test "readInputFile: reads temp file bytes" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "p.txt", .data = "hello prompt\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "p.txt");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "p.txt", .data = "hello prompt\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "p.txt", testing.allocator);
     defer testing.allocator.free(path);
     const data = readInputFile(testing.allocator, path);
     defer testing.allocator.free(data);
@@ -534,12 +530,12 @@ test "parseErrorMessage: known error has message, unknown returns null" {
 test "exhaustive: every driver.RunError and daemon.RunError maps to exit code 2 or 124" {
     const timeouts = [_][]const u8{ "SessionStartTimeout", "StopTimeout", "IdleTimeout", "TranscriptStalled" };
     inline for (.{ claude_p.driver.RunError, claude_p.daemon.RunError }) |E| {
-        inline for (@typeInfo(E).error_set.?) |err_field| {
-            const err = @field(anyerror, err_field.name);
+        inline for (@typeInfo(E).error_set.error_names.?) |err_name| {
+            const err = @field(anyerror, err_name);
             const code = exitCodeForRunError(err);
             var is_timeout = false;
             for (timeouts) |name| {
-                if (std.mem.eql(u8, err_field.name, name)) is_timeout = true;
+                if (std.mem.eql(u8, err_name, name)) is_timeout = true;
             }
             if (is_timeout) {
                 try testing.expectEqual(@as(u8, 124), code);
@@ -550,3 +546,5 @@ test "exhaustive: every driver.RunError and daemon.RunError maps to exit code 2 
         }
     }
 }
+
+const platform = @import("platform");

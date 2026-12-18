@@ -1,6 +1,6 @@
 # claude-p
 
-> Emulates `claude -p` (not a drop-in or wire-compatible replacement) by driving the interactive `claude` UI inside an in-process zmux PTY session. Version 0.1.3, Zig 0.15.2, macOS and Linux (arm64/x64). Public Smithers Cloud factory at https://smithers.sh/smithersai/claude-p.
+> Emulates `claude -p` (not a drop-in or wire-compatible replacement) by driving the interactive `claude` UI inside an in-process zmux PTY session. Version 0.1.3, Zig 0.17.1, macOS and Linux (arm64/x64). Public Smithers Cloud factory at https://smithers.sh/smithersai/claude-p.
 
 ## Quick facts
 
@@ -38,7 +38,7 @@
 
 - [Build a Commit Reviewer](https://smithersai.github.io/claude-p/tutorials/first-automation/): Hands-on shell script using stdin/`--input-file`, JSON output, and exit codes.
 - [Drive a Multi-Turn Daemon](https://smithersai.github.io/claude-p/tutorials/multi-turn-daemon/): Node.js controller speaking NDJSON (`user`, `ping`, `interrupt`) to `claude-p daemon`.
-- [Embed claude-p in a Zig Program](https://smithersai.github.io/claude-p/tutorials/embed-in-zig/): Fetching `claude_p` in Zig 0.15.2, `claude_p.run`, `stream_writer`, `extra_hooks`, and `extra_settings_json`.
+- [Embed claude-p in a Zig Program](https://smithersai.github.io/claude-p/tutorials/embed-in-zig/): Fetching `claude_p` in Zig 0.17.1, `claude_p.run`, `stream_writer`, `extra_hooks`, and `extra_settings_json`.
 
 ## How-to guides
 
@@ -60,4 +60,4 @@
 - [CLI Reference](https://smithersai.github.io/claude-p/reference/cli/): All flags, defaults, passthrough rules, JSON result schema, environment variables, and exit codes.
 - [Daemon Protocol Reference](https://smithersai.github.io/claude-p/reference/daemon-protocol/): Stdin/stdout NDJSON frames, interrupt handling, dual watchdogs, and `[pty-trace]`.
 - [Zig Library API Reference](https://smithersai.github.io/claude-p/reference/zig-api/): `root.zig`, `driver.Options`, `driver.Result`, `driver.RunError`, `daemon.Options`, `hook.ExtraHook`, `emitErrorResult`, `transcript.Summary`.
-- [Installation, Checksums, and Builds](https://smithersai.github.io/claude-p/reference/installation-and-builds/): Platform matrix, the `checksums.json` install trust root, Zig 0.15.2 source/cross-compile builds, and test suites.
+- [Installation, Checksums, and Builds](https://smithersai.github.io/claude-p/reference/installation-and-builds/): Platform matrix, the `checksums.json` install trust root, Zig 0.17.1 source/cross-compile builds, and test suites.

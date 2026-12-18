@@ -2,11 +2,11 @@
     .name = .claude_p,
     .version = "0.1.3",
     .fingerprint = 0x12b4b4d8111171a9,
-    .minimum_zig_version = "0.15.2",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .zmux = .{
-            .url = "git+https://github.com/smithersai/zmux#97cce865fb517f297cf0a6940ed1f0cd98867752",
-            .hash = "zmux-0.2.1-50zQ2LFaBwBihRUh0NejOetF3ji7i-Tfg9KM4VpeRpkQ",
+            .url = "git+https://github.com/smithersai/zmux#c1ca3a3b691a09618f4bbb6b850161afdcaa3b7d",
+            .hash = "zmux-0.5.0-50zQ2IjpIQB1cRrx0RIQQ8idCAyygsYtC2bhNN5rzR1s",
         },
     },
     .paths = .{

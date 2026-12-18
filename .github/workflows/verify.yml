@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
-          version: 0.15.2
+          version: 0.17.1
       - name: Install elan (toolchain pinned by lean-toolchain)
         run: |
           curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
@@ -49,7 +49,7 @@ jobs:
           persist-credentials: false
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
-          version: 0.15.2
+          version: 0.17.1
       - name: Allocation-failure injection and multi-threaded havoc (smoke)
         run: zig build fuzz-havoc -- --smoke
       - name: Benchmark parity gate (smoke)

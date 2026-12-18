@@ -100,8 +100,8 @@ fn checkResult(alloc: Allocator, line: []const u8, env: emit.ResultEnvelope, fai
     try expectNumber(try field(obj, "duration_api_ms"), if (failure == null) s.duration_api_ms else 0);
     try expectNumber(try field(obj, "num_turns"), if (failure == null) s.num_turns else 0);
     const usage = try field(obj, "usage");
-    inline for (std.meta.fields(lib.transcript.Usage)) |f| {
-        try expectNumber(try field(usage, f.name), if (failure == null) @field(s.usage, f.name) else 0);
+    inline for (@typeInfo(lib.transcript.Usage).@"struct".field_names) |field_name| {
+        try expectNumber(try field(usage, field_name), if (failure == null) @field(s.usage, field_name) else 0);
     }
     const cost = switch (try field(obj, "total_cost_usd")) {
         .integer => |n| @as(f64, @floatFromInt(n)),
@@ -207,11 +207,11 @@ fn fuzzEmit(_: void, input: []const u8) !void {
     if (input.len == 0) return;
     const alloc = testing.allocator;
     var fields = std.mem.splitScalar(u8, input, 0xff);
-    var text = [_][]u8{&.{}} ** 4;
+    var text = @as([4][]u8, @splat(&.{}));
     defer for (text) |s| alloc.free(s);
     for (&text) |*s| s.* = try fuzzText(alloc, fields.next() orelse "");
     // A mutable little-endian trailer gives the fuzzer direct access to counters and float bits.
-    var numbers = [_]u8{0} ** 64;
+    var numbers = @as([64]u8, @splat(0));
     const trailer = fields.rest();
     const n = @min(numbers.len, trailer.len);
     @memcpy(numbers[0..n], trailer[0..n]);
@@ -234,9 +234,9 @@ fn fuzzEmit(_: void, input: []const u8) !void {
 }
 
 test "fuzz result emitters and format dispatch" {
-    try testing.fuzz({}, fuzzEmit, .{ .corpus = &.{
+    try raw_fuzz.run({}, fuzzEmit, .{ .corpus = &.{
         "\n\n\n\n",
-        "👩‍💻\x00\r\n\xffid\\\"\xffinterrupted\xff\x01\t\xff" ++ "\xff" ** 64,
+        "👩‍💻\x00\r\n\xffid\\\"\xffinterrupted\xff\x01\t\xff" ++ repeat("\xff", 64),
         "line\n\n\xff\xfferror\xff\x00\xff\x01",
         "\xc0\x80\xff🛰️\xffInterrupted\xff\r\n",
     } });
@@ -328,7 +328,7 @@ fn fuzzFrames(_: void, input: []const u8) !void {
 }
 
 test "fuzz stdin frame exclusion and structured content" {
-    try testing.fuzz({}, fuzzFrames, .{ .corpus = &.{
+    try raw_fuzz.run({}, fuzzFrames, .{ .corpus = &.{
         "\x00\xff\xfe\x00",
         "🧑🏽‍🚀\xff\r\n\t\"\\",
         "{\"type\":\"ping\",\"content\":\"x\"}",
@@ -339,7 +339,7 @@ test "fuzz stdin frame exclusion and structured content" {
         "{\"type\":\"user\",\"content\":\"\\ud800\"}",
         "{\"type\":\"user\",\"message\":{\"content\":[null,3,{}, {\"type\":false},{\"type\":\"text\"},{\"type\":\"text\",\"text\":[]}]}}",
         "[]" ++ "{}",
-        "[" ** 100 ++ "0" ++ "]" ** 100,
+        repeat("[", 100) ++ "0" ++ repeat("]", 100),
         "{\"message\":[[[{\"type\":\"interrupt\"",
     } });
 }
@@ -395,7 +395,7 @@ test "busy watchdog gates, skew, and strict millisecond boundaries" {
 fn fuzzWatchdogs(_: void, input: []const u8) !void {
     // Zig 0.15.2 lib/fuzzer.zig crashes if an empty slice overwrites a corpus slot.
     if (input.len == 0) return;
-    var bytes = [_]u8{0} ** 32;
+    var bytes = @as([32]u8, @splat(0));
     const n = @min(input.len, bytes.len);
     @memcpy(bytes[0..n], input[0..n]);
     const last = std.mem.readInt(i64, bytes[0..8], .little);
@@ -408,11 +408,11 @@ fn fuzzWatchdogs(_: void, input: []const u8) !void {
 }
 
 test "fuzz signed watchdog clocks and unsigned thresholds" {
-    try testing.fuzz({}, fuzzWatchdogs, .{ .corpus = &.{
-        "\xff" ** 32,
-        "\x01" ++ "\x00" ** 7 ++ "\xff" ** 8 ++ "\x00" ** 15 ++ "\x80",
-        "\xff" ** 31 ++ "\x7f",
-        "\x01" ++ "\x00" ** 7 ++ "\x01" ++ "\x00" ** 7 ++ "\x81\x84\x1e",
+    try raw_fuzz.run({}, fuzzWatchdogs, .{ .corpus = &.{
+        repeat("\xff", 32),
+        "\x01" ++ repeat("\x00", 7) ++ repeat("\xff", 8) ++ repeat("\x00", 15) ++ "\x80",
+        repeat("\xff", 31) ++ "\x7f",
+        "\x01" ++ repeat("\x00", 7) ++ "\x01" ++ repeat("\x00", 7) ++ "\x81\x84\x1e",
     } });
 }
 
@@ -443,3 +443,7 @@ test "blank stdin records and malformed JSON never emit a result" {
     try testing.expect(try daemon.readInputFrame(testing.allocator, &out.writer, "{") == null);
     try testing.expectEqualStrings("{\"type\":\"error\",\"error\":\"invalid_json\"}\n", out.written());
 }
+
+const repeat = @import("repeat").bytes;
+
+const raw_fuzz = @import("../raw_fuzz.zig");

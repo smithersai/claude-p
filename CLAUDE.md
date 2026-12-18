@@ -11,7 +11,7 @@ For Smithers Cloud MCP workflows (authenticated `https://smithers.sh/api/mcp`, o
 
 ## Project
 
-`claude-p` (`0.1.3`) — a Zig 0.15.2 library and CLI in the [Smithers](https://github.com/smithersai/smithers) ecosystem that emulates `claude -p`
+`claude-p` (`0.1.3`) — a Zig 0.17.1 library and CLI in the [Smithers](https://github.com/smithersai/smithers) ecosystem that emulates `claude -p`
 by driving the interactive `claude` binary inside an in-process
 [zmux][zmux] PTY session, reading lifecycle events over a per-run hook FIFO,
 and emitting `claude -p`-shaped `text`/`json` results. `stream-json` is
@@ -34,7 +34,7 @@ Smithers workflows and scripts.
 3. **Never mutate `~/.claude/`.** Every hook script, FIFO, and temporary
    directory lives under `$TMPDIR/claude-p-<pid>-<rand>/` and is removed in
    `HookHarness.deinit()`.
-4. **Zig 0.15.2 pin.** `zmux` enforces `0.15.2` at comptime. Do not bump the
+4. **Zig 0.17.1 pin.** `zmux` supports Zig 0.17.1 and later 0.17.x patch releases. Do not bump the
    `zmux` SHA in `build.zig.zon` without passing `CLAUDE_P_E2E=1 zig build test-integration`.
 5. **Version lockstep.** Keep `0.1.3` identical across `package.json`,
    `build.zig.zon`, and `src/root.zig`. Verify with
@@ -44,7 +44,7 @@ Smithers workflows and scripts.
 
 ```bash
 # Unit, property, concurrency and fuzz-corpus tests (no external `claude`
-# required; use Zig 0.15.2). Includes everything in `test-prop`.
+# required; use Zig 0.17.1). Includes everything in `test-prop`.
 # Never hard-code test counts in docs; `--summary all` prints them.
 zig build test --summary all
 zig build test -Dtest-filter="daemon"
@@ -65,7 +65,7 @@ lake --dir formal build
 # Lean 4.35.0 verification suite (verify/lean, imports formal/): builds both,
 # rejects sorry/native_decide, and audits every theorem's axioms
 python3 verify/check_lean.py
-# Zig <-> Lean differential oracle (needs the Lean build above and Zig 0.15.2)
+# Zig <-> Lean differential oracle (needs the Lean build above and Zig 0.17.1)
 python3 verify/differential.py
 # Fail-closed Z3 models pinned to Zig source spans (`--check` = pins only;
 # `--update-pins` only after reviewing the model against the changed code)
@@ -75,9 +75,9 @@ python3 scripts/check-memory-audit.py
 # Allocation-failure injection + multi-threaded havoc fuzzer (`-- --smoke` in CI)
 zig build fuzz-havoc
 
-# Live coverage-guided fuzzing (Linux only in Zig 0.15.2). Runs every
+# Live coverage-guided fuzzing (Linux only in Zig 0.17.1). Runs every
 # std.testing.fuzz target in parallel; corpus persists in ~/.cache/claude-p-fuzz.
-ZIG_BIN=~/.local/zig-0.15.2/zig FUZZ_SECONDS=600 ./scripts/fuzz-linux.sh
+ZIG_BIN=~/.local/zig-0.17.1/zig FUZZ_SECONDS=600 ./scripts/fuzz-linux.sh
 ./scripts/fuzz-linux.sh "transcript"     # one area
 
 # Node supply-chain property/fuzz suite (install.js, publish.mjs, launcher)

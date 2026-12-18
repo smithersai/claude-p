@@ -10,7 +10,7 @@ Run a thorough, maintainer-grade daily gardening pass on `smithersai/claude-p`. 
 ## 2. Unblocked Open Issues & Pull Requests
 - Triage open PRs and issues; close resolved items with exact commit SHAs.
 - Track open **Issue #9** (`RFC: Generalize claude-p's PTY + hook driver to support other interactive CLI agents`) - pending Will's product decision; do not post duplicate comments.
-- Track `zmux` pin in `build.zig.zon` (`zmux v0.2.1` on Zig `0.15.2`, intentionally pinned while `zmux` `main` requires Zig `0.17.1`).
+- Track the `zmux` dependency in `build.zig.zon` (v0.5.0 on Zig 0.17.1).
 
 ## 3. Strict Docs, Wiki, Mythical History & Factory Parity
 - Whenever `README.md`, `SPEC.md`, `CLAUDE.md`, or Zig modules change, regenerate `.smithers/wiki/snapshot.json` (`node .smithers/flows/wiki/sync-wiki.mjs --write`) so `CI / hygiene` and `//.smithers:wiki-check` never go stale on `main`!

@@ -99,14 +99,14 @@ pub fn buildSettingsJson(
     var events: std.StringArrayHashMapUnmanaged(std.ArrayList([]const u8)) = .{};
     for (relay_events) |ev| {
         const cmd = try formatRelayCommand(scratch, script_path, ev);
-        var cmds: std.ArrayList([]const u8) = .{};
+        var cmds: std.ArrayList([]const u8) = .empty;
         try cmds.append(scratch, cmd);
         try events.put(scratch, ev, cmds);
     }
     std.debug.assert(events.count() == relay_events.len);
     for (opts.extra_hooks) |eh| {
         const gop = try events.getOrPut(scratch, eh.event);
-        if (!gop.found_existing) gop.value_ptr.* = .{};
+        if (!gop.found_existing) gop.value_ptr.* = .empty;
         try gop.value_ptr.append(scratch, eh.command);
     }
 
@@ -289,7 +289,7 @@ test "validateExtraSettings: rejects invalid UTF-8 in extra hooks" {
 }
 
 test "validateExtraSettings: enforces max_extra_settings_depth boundary" {
-    var ok_buf: std.ArrayList(u8) = .{};
+    var ok_buf: std.ArrayList(u8) = .empty;
     defer ok_buf.deinit(testing.allocator);
     try ok_buf.appendSlice(testing.allocator, "{\"a\":");
     for (0..max_extra_settings_depth - 1) |_| try ok_buf.append(testing.allocator, '[');
@@ -297,7 +297,7 @@ test "validateExtraSettings: enforces max_extra_settings_depth boundary" {
     try ok_buf.append(testing.allocator, '}');
     try validateExtraSettings(testing.allocator, .{ .extra_settings_json = ok_buf.items });
 
-    var deep_buf: std.ArrayList(u8) = .{};
+    var deep_buf: std.ArrayList(u8) = .empty;
     defer deep_buf.deinit(testing.allocator);
     try deep_buf.appendSlice(testing.allocator, "{\"a\":");
     for (0..max_extra_settings_depth) |_| try deep_buf.append(testing.allocator, '[');
@@ -377,3 +377,5 @@ test "buildSettingsJson: preserves duplicate keys using last value" {
 test "validateExtraSettings: allows null extra_settings_json with empty hooks" {
     try validateExtraSettings(testing.allocator, .{});
 }
+
+const platform = @import("platform");

@@ -76,11 +76,11 @@ pub const Options = struct {
     fallback_model: ?[]const u8 = null,
     setting_sources: ?[]const u8 = null,
     /// `--add-dir` may be repeated; we collect each value here in order.
-    add_dirs: std.ArrayList([]const u8) = .{},
+    add_dirs: std.ArrayList([]const u8) = .empty,
     /// `--mcp-config` may be repeated.
-    mcp_configs: std.ArrayList([]const u8) = .{},
+    mcp_configs: std.ArrayList([]const u8) = .empty,
     /// `--extra-hook <Event>=<cmd>` may be repeated. Strings borrow from argv.
-    extra_hooks: std.ArrayList(hook_mod.ExtraHook) = .{},
+    extra_hooks: std.ArrayList(hook_mod.ExtraHook) = .empty,
     /// `--setting-json <json>`: a JSON object merged into the generated
     /// `--settings` JSON (validated by the hook module).
     extra_settings_json: ?[]const u8 = null,
@@ -88,7 +88,7 @@ pub const Options = struct {
     /// Arguments forwarded to `claude`: flags we don't recognize (verbatim),
     /// `-n`/`--name` with its value, and one `--allowedTools <rule>` or
     /// `--disallowedTools <rule>` pair per tool rule.
-    passthrough: std.ArrayList([]const u8) = .{},
+    passthrough: std.ArrayList([]const u8) = .empty,
 
     pub fn deinit(self: *Options, allocator: std.mem.Allocator) void {
         self.passthrough.deinit(allocator);

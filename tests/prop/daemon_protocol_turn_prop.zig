@@ -58,7 +58,7 @@ test "prop: idleTimedOut and transcriptStalled agree on all states and clocks" {
 test "prop: PendingPaste always brackets output and ends with CR" {
     const t = std.testing;
     const Sink = struct {
-        buf: std.ArrayList(u8) = .{},
+        buf: std.ArrayList(u8) = .empty,
         alloc: std.mem.Allocator,
         pub fn writeInput(self: *@This(), data: []const u8) !void {
             try self.buf.appendSlice(self.alloc, data);
@@ -84,7 +84,7 @@ test "prop: PendingPaste always brackets output and ends with CR" {
 }
 
 test "fuzz: readInputFrame never panics on arbitrary bytes" {
-    try std.testing.fuzz({}, struct {
+    try raw_fuzz.run({}, struct {
         fn check(_: void, input: []const u8) !void {
             if (input.len == 0) return;
             var aw: std.Io.Writer.Allocating = .init(std.testing.allocator);
@@ -103,3 +103,5 @@ test "fuzz: readInputFrame never panics on arbitrary bytes" {
         "not json",
     } });
 }
+
+const raw_fuzz = @import("../raw_fuzz.zig");

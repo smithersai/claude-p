@@ -1,11 +1,11 @@
 #!/bin/sh
-# Invoke Zig 0.15.2 consistently on both local dev machines (where PATH `zig`
+# Invoke Zig 0.17.1 consistently on both local dev machines (where PATH `zig`
 # may point to another ZVM toolchain like 0.17.1) and GitHub Actions CI
-# (where mlugg/setup-zig installs 0.15.2 on PATH). Every candidate, including
-# $ZIG_BIN and ~/.zvm/0.15.2/zig, must report exactly 0.15.2.
+# (where mlugg/setup-zig installs 0.17.1 on PATH). Every candidate, including
+# $ZIG_BIN and ~/.zvm/0.17.1/zig, must report exactly 0.17.1.
 set -eu
 
-REQUIRED="0.15.2"
+REQUIRED="0.17.1"
 
 is_required() { # path
   [ -x "$1" ] && [ "$("$1" version 2>/dev/null || true)" = "$REQUIRED" ]

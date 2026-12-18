@@ -1,6 +1,6 @@
 ---
 title: Installation, Checksums, and Builds
-description: Supported platforms, the checksums.json trust root in scripts/install.js, release publishing, Zig 0.15.2 source builds, and cross-compilation targets.
+description: Supported platforms, the checksums.json trust root in scripts/install.js, release publishing, Zig 0.17.1 source builds, and cross-compilation targets.
 sidebar:
   order: 4
 ---
@@ -66,9 +66,9 @@ At runtime, `bin/claude-p.js` spawns `prebuilt/<platform>-<arch>/claude-p` with 
 
 `scripts/publish.mjs` builds the four targets and writes `SHA256SUMS` and `checksums.json` into `release-assets/`. Before it creates or attaches anything to a tag, it checks that the local tag's peeled commit equals `HEAD`, and that the remote tag, if it exists, peels to the same commit. On reruns against an existing release it verifies every existing asset by digest against `SHA256SUMS` and `checksums.json` before reporting success, and uploads only missing assets. It stages the npm package in a private temporary directory with the generated `checksums.json`, checks that the packed tarball holds `checksums.json` with all four platforms at the `package.json` version, and runs `npm publish` from there. It never writes `checksums.json` into the repository root.
 
-## Build from source (Zig 0.15.2)
+## Build from source (Zig 0.17.1)
 
-`build.zig.zon` pins `minimum_zig_version = "0.15.2"` (required by `zmux`).
+`build.zig.zon` pins `minimum_zig_version = "0.17.1"` (required by `zmux`).
 
 ```bash
 # Release binary → ./zig-out/bin/claude-p

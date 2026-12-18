@@ -17,7 +17,11 @@ fn fuzzFailureScreen(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: formatFailureScreen enforces line, byte, and control-char bounds" {
-    try std.testing.fuzz({}, fuzzFailureScreen, .{
-        .corpus = &.{ "\x1b[31merr\x1b[0m\r\n", "a\n" ** 30, "é" ** 600 },
+    try raw_fuzz.run({}, fuzzFailureScreen, .{
+        .corpus = &.{ "\x1b[31merr\x1b[0m\r\n", repeat("a\n", 30), repeat("é", 600) },
     });
 }
+
+const repeat = @import("repeat").bytes;
+
+const raw_fuzz = @import("../raw_fuzz.zig");

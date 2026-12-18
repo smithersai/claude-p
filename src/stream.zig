@@ -34,10 +34,10 @@ pub const default_max_partial_bytes: usize = 16 * 1024 * 1024;
 /// Incremental `pread`-based JSONL file tailer with bounded partial-line buffering.
 pub const Tailer = struct {
     allocator: std.mem.Allocator,
-    file: std.fs.File,
+    file: std.Io.File,
     pos: u64 = 0,
     /// Bytes read but not yet forwarded or discarded.
-    partial: std.ArrayList(u8) = .{},
+    partial: std.ArrayList(u8) = .empty,
 
     scanned: usize = 0, // Prefix of the partial line already searched for LF.
     max_partial_bytes: usize = default_max_partial_bytes,
@@ -61,7 +61,7 @@ pub const Tailer = struct {
     }
 
     pub fn deinit(self: *Tailer) void {
-        self.file.close();
+        self.file.close(platform.io());
         self.partial.deinit(self.allocator);
     }
 
@@ -99,7 +99,7 @@ pub const Tailer = struct {
         var buf: [4096]u8 = undefined;
         var emitted = try self.forwardComplete(writer);
         while (true) {
-            const n = try std.posix.pread(self.file.handle, &buf, self.pos);
+            const n = try self.file.readPositionalAll(platform.io(), &buf, self.pos);
             if (n == 0) break;
             var slice: []const u8 = buf[0..n];
             while (slice.len > 0) {
@@ -170,8 +170,8 @@ const testing = std.testing;
 test "Tailer: emits a single line written before open" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = "{\"a\":1}\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "{\"a\":1}\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -184,10 +184,10 @@ test "Tailer: emits a single line written before open" {
 test "Tailer: tails appended lines across multiple pumps" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    var f = try tmp.dir.createFile("t.jsonl", .{ .read = true, .truncate = true });
-    defer f.close();
-    try f.writeAll("{\"n\":1}\n");
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    var f = try tmp.dir.createFile(platform.io(), "t.jsonl", .{ .read = true, .truncate = true });
+    defer f.close(platform.io());
+    try f.writeStreamingAll(platform.io(), "{\"n\":1}\n");
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -195,7 +195,7 @@ test "Tailer: tails appended lines across multiple pumps" {
     defer aw.deinit();
     _ = try t.pump(&aw.writer);
     try testing.expectEqualStrings("{\"n\":1}\n", aw.written());
-    try f.writeAll("{\"n\":2}\n");
+    try f.writeStreamingAll(platform.io(), "{\"n\":2}\n");
     _ = try t.pump(&aw.writer);
     try testing.expectEqualStrings("{\"n\":1}\n{\"n\":2}\n", aw.written());
 }
@@ -203,17 +203,17 @@ test "Tailer: tails appended lines across multiple pumps" {
 test "Tailer: holds back partial line until newline arrives" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    var f = try tmp.dir.createFile("t.jsonl", .{ .read = true, .truncate = true });
-    defer f.close();
-    try f.writeAll("{\"text\":\"hello, ");
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    var f = try tmp.dir.createFile(platform.io(), "t.jsonl", .{ .read = true, .truncate = true });
+    defer f.close(platform.io());
+    try f.writeStreamingAll(platform.io(), "{\"text\":\"hello, ");
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
     var aw: std.Io.Writer.Allocating = .init(testing.allocator);
     defer aw.deinit();
     try testing.expectEqual(@as(usize, 0), try t.pump(&aw.writer));
-    try f.writeAll("world!\"}\n");
+    try f.writeStreamingAll(platform.io(), "world!\"}\n");
     try testing.expectEqual(@as(usize, 1), try t.pump(&aw.writer));
     try testing.expectEqualStrings("{\"text\":\"hello, world!\"}\n", aw.written());
 }
@@ -221,8 +221,8 @@ test "Tailer: holds back partial line until newline arrives" {
 test "Tailer: emits multiple lines in a single pump" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = "{\"a\":1}\n{\"b\":2}\n{\"c\":3}\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "{\"a\":1}\n{\"b\":2}\n{\"c\":3}\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -235,8 +235,8 @@ test "Tailer: emits multiple lines in a single pump" {
 test "Tailer: flushPartial terminates a valid trailing object" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = "{\"done\":true}\n{\"final\":true}" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "{\"done\":true}\n{\"final\":true}" });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -250,8 +250,8 @@ test "Tailer: flushPartial terminates a valid trailing object" {
 test "Tailer: drops oversized partial line and resumes after newline" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = "{\"ok\":1}\n{\"big\":\"0123456789abcdefghijklmnopqrstuvwxyz\"}\n{\"ok\":2}\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "{\"ok\":1}\n{\"big\":\"0123456789abcdefghijklmnopqrstuvwxyz\"}\n{\"ok\":2}\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -281,8 +281,8 @@ test "isForwardable: accepts valid non-result objects and non-string type fields
 test "Tailer: filters upstream result envelopes during pump" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "r.jsonl", .data = "{\"type\":\"assistant\"}\n{\"type\":\"result\"}\n{\"type\":\"system\"}\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "r.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "r.jsonl", .data = "{\"type\":\"assistant\"}\n{\"type\":\"result\"}\n{\"type\":\"system\"}\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "r.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -295,8 +295,8 @@ test "Tailer: filters upstream result envelopes during pump" {
 test "Tailer: skips malformed lines without blocking subsequent valid JSON" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "m.jsonl", .data = "corrupt\n[1]\n{\"ok\":true}\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "m.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "m.jsonl", .data = "corrupt\n[1]\n{\"ok\":true}\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "m.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -309,8 +309,8 @@ test "Tailer: skips malformed lines without blocking subsequent valid JSON" {
 test "Tailer: empty file pump emits zero lines" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "e.jsonl", .data = "" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "e.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "e.jsonl", .data = "" });
+    const path = try platform.realPathAlloc(tmp.dir, "e.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -324,12 +324,12 @@ test "Tailer: empty file pump emits zero lines" {
 test "Tailer: reopenAt switches files and starts at given byte offset" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "a.jsonl", .data = "{\"n\":1}\n" });
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "a.jsonl", .data = "{\"n\":1}\n" });
     const skip = "{\"old\":0}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "b.jsonl", .data = skip ++ "{\"new\":2}\n" });
-    const p1 = try tmp.dir.realpathAlloc(testing.allocator, "a.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "b.jsonl", .data = skip ++ "{\"new\":2}\n" });
+    const p1 = try platform.realPathAlloc(tmp.dir, "a.jsonl", testing.allocator);
     defer testing.allocator.free(p1);
-    const p2 = try tmp.dir.realpathAlloc(testing.allocator, "b.jsonl");
+    const p2 = try platform.realPathAlloc(tmp.dir, "b.jsonl", testing.allocator);
     defer testing.allocator.free(p2);
     var t = try Tailer.open(testing.allocator, p1);
     defer t.deinit();
@@ -344,10 +344,10 @@ test "Tailer: reopenAt switches files and starts at given byte offset" {
 test "Tailer: oversized unterminated line sets discarding_oversized across chunks" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    var f = try tmp.dir.createFile("ov.jsonl", .{ .read = true, .truncate = true });
-    defer f.close();
-    try f.writeAll("{\"a\":\"012345678901234567890123456789");
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "ov.jsonl");
+    var f = try tmp.dir.createFile(platform.io(), "ov.jsonl", .{ .read = true, .truncate = true });
+    defer f.close(platform.io());
+    try f.writeStreamingAll(platform.io(), "{\"a\":\"012345678901234567890123456789");
+    const path = try platform.realPathAlloc(tmp.dir, "ov.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -356,7 +356,7 @@ test "Tailer: oversized unterminated line sets discarding_oversized across chunk
     defer aw.deinit();
     try testing.expectEqual(@as(usize, 0), try t.pump(&aw.writer));
     try testing.expect(t.discarding_oversized);
-    try f.writeAll("tail\"}\n{\"ok\":3}\n");
+    try f.writeStreamingAll(platform.io(), "tail\"}\n{\"ok\":3}\n");
     try testing.expectEqual(@as(usize, 1), try t.pump(&aw.writer));
     try testing.expect(!t.discarding_oversized);
     try testing.expectEqualStrings("{\"ok\":3}\n", aw.written());
@@ -365,8 +365,8 @@ test "Tailer: oversized unterminated line sets discarding_oversized across chunk
 test "Tailer: flushPartial resets discarding_oversized without emitting" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "ov2.jsonl", .data = "{\"a\":\"01234567890123456789" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "ov2.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "ov2.jsonl", .data = "{\"a\":\"01234567890123456789" });
+    const path = try platform.realPathAlloc(tmp.dir, "ov2.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -383,8 +383,8 @@ test "Tailer: flushPartial resets discarding_oversized without emitting" {
 test "Tailer: flushPartial drops malformed trailing fragment" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "bad.jsonl", .data = "{\"truncated\":" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "bad.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "bad.jsonl", .data = "{\"truncated\":" });
+    const path = try platform.realPathAlloc(tmp.dir, "bad.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -398,8 +398,8 @@ test "Tailer: flushPartial drops malformed trailing fragment" {
 test "Tailer: flushPartial filters trailing upstream result envelope" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "res.jsonl", .data = "{\"type\":\"result\",\"result\":\"hidden\"}" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "res.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "res.jsonl", .data = "{\"type\":\"result\",\"result\":\"hidden\"}" });
+    const path = try platform.realPathAlloc(tmp.dir, "res.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -413,8 +413,8 @@ test "Tailer: flushPartial filters trailing upstream result envelope" {
 test "Tailer: handles lines spanning the 4096-byte pread boundary" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "big.jsonl", .data = "{\"pad\":\"" ++ "a" ** 5000 ++ "\"}\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "big.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "big.jsonl", .data = "{\"pad\":\"" ++ repeat("a", 5000) ++ "\"}\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "big.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -428,8 +428,8 @@ test "Tailer: handles exact max_partial_bytes boundary inclusively" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const line = "{\"x\":1}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "exact.jsonl", .data = line });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "exact.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "exact.jsonl", .data = line });
+    const path = try platform.realPathAlloc(tmp.dir, "exact.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -443,8 +443,8 @@ test "Tailer: handles exact max_partial_bytes boundary inclusively" {
 test "Tailer: ignores blank lines between JSON objects" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "blanks.jsonl", .data = "\n\n{\"a\":1}\n\n{\"b\":2}\n\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "blanks.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "blanks.jsonl", .data = "\n\n{\"a\":1}\n\n{\"b\":2}\n\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "blanks.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -457,8 +457,8 @@ test "Tailer: ignores blank lines between JSON objects" {
 test "Tailer: repeated pump at EOF is a no-op" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "eof.jsonl", .data = "{\"k\":1}\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "eof.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "eof.jsonl", .data = "{\"k\":1}\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "eof.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try Tailer.open(testing.allocator, path);
     defer t.deinit();
@@ -472,11 +472,15 @@ test "Tailer: repeated pump at EOF is a no-op" {
 test "Tailer: rejects symlink transcript path via openTranscriptFile" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "real.jsonl", .data = "" });
-    try tmp.dir.symLink("real.jsonl", "link.jsonl", .{});
-    const base = try tmp.dir.realpathAlloc(testing.allocator, ".");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "real.jsonl", .data = "" });
+    try tmp.dir.symLink(platform.io(), "real.jsonl", "link.jsonl", .{});
+    const base = try platform.realPathAlloc(tmp.dir, ".", testing.allocator);
     defer testing.allocator.free(base);
     const link_path = try std.fs.path.join(testing.allocator, &.{ base, "link.jsonl" });
     defer testing.allocator.free(link_path);
     try testing.expectError(error.SymLinkLoop, Tailer.open(testing.allocator, link_path));
 }
+
+const repeat = @import("repeat").bytes;
+
+const platform = @import("platform");

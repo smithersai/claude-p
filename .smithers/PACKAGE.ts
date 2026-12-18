@@ -71,7 +71,7 @@ const jsPropTestFile = S.file("//tests/prop/js_supplychain_prop.mjs")
 // CLAUDE_P_HOST_KEY joins the action key so native outputs built on macOS
 // and Linux (or x64 and arm64) never share a cache entry.
 const zigEnv = {
-  CLAUDE_P_HOST_KEY: `${process.platform}-${process.arch}-zig-0.15.2`,
+  CLAUDE_P_HOST_KEY: `${process.platform}-${process.arch}-zig-0.17.1`,
   ZIG_GLOBAL_CACHE_DIR: fileURLToPath(new URL("./cache/tools/zig/global", import.meta.url)),
   ZIG_LOCAL_CACHE_DIR: fileURLToPath(new URL("./cache/tools/zig/local", import.meta.url))
 }

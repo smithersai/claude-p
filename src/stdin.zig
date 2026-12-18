@@ -12,7 +12,7 @@ pub const bounded_read_slice_ms: u64 = 100;
 
 /// Monotonic nanoseconds via `clock_gettime`; returns 0 on platform failure.
 pub fn monotonicNowNs() u64 {
-    const ts = std.posix.clock_gettime(.MONOTONIC) catch return 0;
+    const ts = platform.clockGetTime(.MONOTONIC) catch return 0;
     return @as(u64, @intCast(ts.sec)) * std.time.ns_per_s + @as(u64, @intCast(ts.nsec));
 }
 
@@ -59,7 +59,7 @@ pub fn promptSource(has_positional: bool, has_input_file: bool, stdin_is_tty: bo
 /// Compose `<stdin>\n\n<prompt>`, leaving `prompt` unchanged when trimmed stdin is empty.
 pub fn composePrompt(allocator: std.mem.Allocator, stdin_text: []const u8, prompt: []const u8) ![]u8 {
     std.debug.assert(prompt.len > 0 or stdin_text.len >= 0);
-    const body = std.mem.trimRight(u8, stdin_text, "\r\n");
+    const body = std.mem.trimEnd(u8, stdin_text, "\r\n");
     if (body.len == 0) return allocator.dupe(u8, prompt);
     return std.mem.concat(allocator, u8, &.{ body, "\n\n", prompt });
 }
@@ -101,7 +101,7 @@ pub fn msUntil(now_ns: u64, target_ns: u64) u64 {
 /// Read `fd` to EOF without blocking past the grace period, deadline, or cancel request.
 pub fn readBounded(allocator: std.mem.Allocator, fd: std.posix.fd_t, o: BoundedReadOptions) !BoundedRead {
     std.debug.assert(bounded_read_slice_ms > 0);
-    var list: std.ArrayList(u8) = .{};
+    var list: std.ArrayList(u8) = .empty;
     defer list.deinit(allocator);
     const start_ns = monotonicNowNs();
     var buf: [64 * 1024]u8 = undefined;
@@ -220,28 +220,28 @@ test "readBounded: closed fd returns silent with grace or NotOpenForReading with
 }
 
 test "readBounded: reads pipe to EOF" {
-    const p = try std.posix.pipe();
-    defer std.posix.close(p[0]);
-    _ = try std.posix.write(p[1], "diff --git a b\n");
-    std.posix.close(p[1]);
+    const p = try platform.pipe();
+    defer platform.close(p[0]);
+    _ = try platform.write(p[1], "diff --git a b\n");
+    platform.close(p[1]);
     const r = try readBounded(testing.allocator, p[0], .{ .max_bytes = 64, .first_byte_grace_ms = 50 });
     defer testing.allocator.free(r.complete);
     try testing.expectEqualStrings("diff --git a b\n", r.complete);
 }
 
 test "readBounded: empty closed pipe returns empty complete slice" {
-    const p = try std.posix.pipe();
-    defer std.posix.close(p[0]);
-    std.posix.close(p[1]);
+    const p = try platform.pipe();
+    defer platform.close(p[0]);
+    platform.close(p[1]);
     const r = try readBounded(testing.allocator, p[0], .{ .max_bytes = 64 });
     defer testing.allocator.free(r.complete);
     try testing.expectEqualStrings("", r.complete);
 }
 
 test "readBounded: open silent pipe gives up after first-byte grace" {
-    const p = try std.posix.pipe();
-    defer std.posix.close(p[0]);
-    defer std.posix.close(p[1]);
+    const p = try platform.pipe();
+    defer platform.close(p[0]);
+    defer platform.close(p[1]);
     const t0 = monotonicNowNs();
     const r = try readBounded(testing.allocator, p[0], .{ .max_bytes = 64, .first_byte_grace_ms = 40 });
     try testing.expectEqual(BoundedRead.silent, r);
@@ -249,10 +249,10 @@ test "readBounded: open silent pipe gives up after first-byte grace" {
 }
 
 test "readBounded: prefix then silence times out at deadline, not grace" {
-    const p = try std.posix.pipe();
-    defer std.posix.close(p[0]);
-    defer std.posix.close(p[1]);
-    _ = try std.posix.write(p[1], "abc");
+    const p = try platform.pipe();
+    defer platform.close(p[0]);
+    defer platform.close(p[1]);
+    _ = try platform.write(p[1], "abc");
     const t0 = monotonicNowNs();
     const r = try readBounded(testing.allocator, p[0], .{
         .max_bytes = 64,
@@ -264,9 +264,9 @@ test "readBounded: prefix then silence times out at deadline, not grace" {
 }
 
 test "readBounded: no grace silent pipe times out with 0 bytes" {
-    const p = try std.posix.pipe();
-    defer std.posix.close(p[0]);
-    defer std.posix.close(p[1]);
+    const p = try platform.pipe();
+    defer platform.close(p[0]);
+    defer platform.close(p[1]);
     const r = try readBounded(testing.allocator, p[0], .{
         .max_bytes = 64,
         .deadline_ns = monotonicNowNs() + 50 * std.time.ns_per_ms,
@@ -277,14 +277,14 @@ test "readBounded: no grace silent pipe times out with 0 bytes" {
 test "readBounded: first-byte grace does not abort mid-stream pause" {
     const PipeWriter = struct {
         fn slow(fd: std.posix.fd_t) void {
-            _ = std.posix.write(fd, "a") catch {};
-            std.Thread.sleep(90 * std.time.ns_per_ms);
-            _ = std.posix.write(fd, "b") catch {};
-            std.posix.close(fd);
+            _ = platform.write(fd, "a") catch {};
+            platform.sleep(90 * std.time.ns_per_ms);
+            _ = platform.write(fd, "b") catch {};
+            platform.close(fd);
         }
     };
-    const p = try std.posix.pipe();
-    defer std.posix.close(p[0]);
+    const p = try platform.pipe();
+    defer platform.close(p[0]);
     const thread = try std.Thread.spawn(.{}, PipeWriter.slow, .{p[1]});
     defer thread.join();
     const r = try readBounded(testing.allocator, p[0], .{
@@ -297,26 +297,28 @@ test "readBounded: first-byte grace does not abort mid-stream pause" {
 }
 
 test "readBounded: cancel atomic interrupts immediately" {
-    const p = try std.posix.pipe();
-    defer std.posix.close(p[0]);
-    defer std.posix.close(p[1]);
-    var cancel = std.atomic.Value(u32).init(std.posix.SIG.TERM);
+    const p = try platform.pipe();
+    defer platform.close(p[0]);
+    defer platform.close(p[1]);
+    var cancel = std.atomic.Value(u32).init(@backingInt(std.posix.SIG.TERM));
     const r = try readBounded(testing.allocator, p[0], .{ .max_bytes = 64, .cancel = &cancel });
     try testing.expectEqual(BoundedRead.interrupted, r);
 }
 
 test "readBounded: enforces max_bytes boundary strictly" {
-    const p = try std.posix.pipe();
-    defer std.posix.close(p[0]);
-    _ = try std.posix.write(p[1], "hello");
-    std.posix.close(p[1]);
+    const p = try platform.pipe();
+    defer platform.close(p[0]);
+    _ = try platform.write(p[1], "hello");
+    platform.close(p[1]);
     try testing.expectEqual(BoundedRead.too_large, try readBounded(testing.allocator, p[0], .{ .max_bytes = 4 }));
 
-    const q = try std.posix.pipe();
-    defer std.posix.close(q[0]);
-    _ = try std.posix.write(q[1], "hell");
-    std.posix.close(q[1]);
+    const q = try platform.pipe();
+    defer platform.close(q[0]);
+    _ = try platform.write(q[1], "hell");
+    platform.close(q[1]);
     const exact = try readBounded(testing.allocator, q[0], .{ .max_bytes = 4 });
     defer testing.allocator.free(exact.complete);
     try testing.expectEqualStrings("hell", exact.complete);
 }
+
+const platform = @import("platform");

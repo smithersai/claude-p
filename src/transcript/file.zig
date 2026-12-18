@@ -13,16 +13,16 @@ pub const Usage = struct {
 
     pub fn fromObject(obj: std.json.ObjectMap) Usage {
         var usage: Usage = .{};
-        inline for (std.meta.fields(Usage)) |field| {
-            @field(usage, field.name) = unsignedField(u64, obj, field.name) orelse 0;
+        inline for (@typeInfo(Usage).@"struct".field_names) |field_name| {
+            @field(usage, field_name) = unsignedField(u64, obj, field_name) orelse 0;
         }
         return usage;
     }
 
     pub fn add(total: *Usage, usage: Usage) void {
         std.debug.assert(@intFromPtr(total) != 0);
-        inline for (std.meta.fields(Usage)) |field| {
-            @field(total, field.name) +|= @field(usage, field.name);
+        inline for (@typeInfo(Usage).@"struct".field_names) |field_name| {
+            @field(total, field_name) +|= @field(usage, field_name);
         }
     }
 };
@@ -112,18 +112,18 @@ pub fn validateTranscriptPath(path: []const u8) bool {
 pub const openTranscriptFile = openTranscriptRegularFile;
 
 /// Open `path` non-blocking with `O_NOFOLLOW` and verify it is a regular file.
-pub fn openTranscriptRegularFile(path: []const u8) !std.fs.File {
+pub fn openTranscriptRegularFile(path: []const u8) !std.Io.File {
     if (!validateTranscriptPath(path)) return error.InvalidTranscriptPath;
     std.debug.assert(path.len > 0 and path[0] == '/');
-    const file: std.fs.File = .{ .handle = try std.posix.open(path, .{
+    const file: std.Io.File = .{ .flags = .{ .nonblocking = true }, .handle = try std.posix.openat(std.c.AT.FDCWD, path, .{
         .ACCMODE = .RDONLY,
         .CLOEXEC = true,
         .NONBLOCK = true,
         .NOCTTY = true,
         .NOFOLLOW = true,
     }, 0) };
-    errdefer file.close();
-    if ((try file.stat()).kind != .file) return error.InvalidTranscriptPath;
+    errdefer file.close(platform.io());
+    if ((try file.stat(platform.io())).kind != .file) return error.InvalidTranscriptPath;
     return file;
 }
 
@@ -131,13 +131,14 @@ pub fn openTranscriptRegularFile(path: []const u8) !std.fs.File {
 /// Returns `null` when `size <= start_offset`.
 pub fn readSliceFromOffset(allocator: std.mem.Allocator, path: []const u8, start_offset: u64) !?[]u8 {
     const file = try openTranscriptRegularFile(path);
-    defer file.close();
-    const size = (try file.stat()).size;
+    defer file.close(platform.io());
+    const size = (try file.stat(platform.io())).size;
     if (size <= start_offset) return null;
     std.debug.assert(size > start_offset);
     if (size - start_offset > max_transcript_file_bytes) return error.FileTooBig;
-    try file.seekTo(start_offset);
-    const bytes = try file.readToEndAlloc(allocator, max_transcript_file_bytes);
+    var reader = file.reader(platform.io(), &.{});
+    try reader.seekTo(start_offset);
+    const bytes = try reader.interface.allocRemaining(allocator, .limited(max_transcript_file_bytes));
     if (bytes.len == 0) {
         allocator.free(bytes);
         return null;
@@ -181,11 +182,11 @@ test "validateTranscriptPath: allows single-dot and double-dot within filenames"
 test "openTranscriptRegularFile: opens an existing regular file" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "a.jsonl", .data = "hi\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "a.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "a.jsonl", .data = "hi\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "a.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     const f = try openTranscriptRegularFile(path);
-    f.close();
+    f.close(platform.io());
 }
 
 test "openTranscriptRegularFile: rejects relative path" {
@@ -195,7 +196,7 @@ test "openTranscriptRegularFile: rejects relative path" {
 test "openTranscriptRegularFile: rejects directory path" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const dir = try tmp.dir.realpathAlloc(testing.allocator, ".");
+    const dir = try platform.realPathAlloc(tmp.dir, ".", testing.allocator);
     defer testing.allocator.free(dir);
     try testing.expectError(error.InvalidTranscriptPath, openTranscriptRegularFile(dir));
 }
@@ -203,9 +204,9 @@ test "openTranscriptRegularFile: rejects directory path" {
 test "openTranscriptRegularFile: rejects symlink via O_NOFOLLOW" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "real.jsonl", .data = "x" });
-    try tmp.dir.symLink("real.jsonl", "link.jsonl", .{});
-    const base = try tmp.dir.realpathAlloc(testing.allocator, ".");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "real.jsonl", .data = "x" });
+    try tmp.dir.symLink(platform.io(), "real.jsonl", "link.jsonl", .{});
+    const base = try platform.realPathAlloc(tmp.dir, ".", testing.allocator);
     defer testing.allocator.free(base);
     const link_path = try std.fs.path.join(testing.allocator, &.{ base, "link.jsonl" });
     defer testing.allocator.free(link_path);
@@ -223,8 +224,8 @@ test "openTranscriptFile: alias matches openTranscriptRegularFile" {
 test "readSliceFromOffset: reads full file from offset 0" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = "abcdef" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "abcdef" });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     const got = (try readSliceFromOffset(testing.allocator, path, 0)).?;
     defer testing.allocator.free(got);
@@ -234,8 +235,8 @@ test "readSliceFromOffset: reads full file from offset 0" {
 test "readSliceFromOffset: reads suffix from mid-file offset" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = "abcdef" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "abcdef" });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     const got = (try readSliceFromOffset(testing.allocator, path, 3)).?;
     defer testing.allocator.free(got);
@@ -245,8 +246,8 @@ test "readSliceFromOffset: reads suffix from mid-file offset" {
 test "readSliceFromOffset: returns null at exact EOF" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = "abc" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "abc" });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     try testing.expectEqual(@as(?[]u8, null), try readSliceFromOffset(testing.allocator, path, 3));
 }
@@ -254,8 +255,8 @@ test "readSliceFromOffset: returns null at exact EOF" {
 test "readSliceFromOffset: returns null past EOF" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = "abc" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "abc" });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     try testing.expectEqual(@as(?[]u8, null), try readSliceFromOffset(testing.allocator, path, 999));
 }
@@ -263,8 +264,8 @@ test "readSliceFromOffset: returns null past EOF" {
 test "readSliceFromOffset: returns null on empty file" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "empty.jsonl", .data = "" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "empty.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "empty.jsonl", .data = "" });
+    const path = try platform.realPathAlloc(tmp.dir, "empty.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     try testing.expectEqual(@as(?[]u8, null), try readSliceFromOffset(testing.allocator, path, 0));
 }
@@ -280,3 +281,5 @@ test "readSliceFromOffset: propagates FileNotFound" {
 test "max_transcript_file_bytes is 64 MiB" {
     try testing.expectEqual(@as(usize, 64 * 1024 * 1024), max_transcript_file_bytes);
 }
+
+const platform = @import("platform");

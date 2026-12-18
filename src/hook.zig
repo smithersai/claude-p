@@ -49,9 +49,9 @@ pub const HookHarness = struct {
     /// Remove temporary FIFO, relay script, and directory, then free owned buffers.
     pub fn deinit(self: *HookHarness) void {
         // Best-effort cleanup; files may already have been unlinked on partial failure.
-        cleanupPath(std.fs.cwd().deleteFile(self.fifo_path));
-        cleanupPath(std.fs.cwd().deleteFile(self.script_path));
-        cleanupPath(std.fs.cwd().deleteDir(self.tmp_dir));
+        cleanupPath(std.Io.Dir.cwd().deleteFile(platform.io(), self.fifo_path));
+        cleanupPath(std.Io.Dir.cwd().deleteFile(platform.io(), self.script_path));
+        cleanupPath(std.Io.Dir.cwd().deleteDir(platform.io(), self.tmp_dir));
         self.allocator.free(self.tmp_dir);
         self.allocator.free(self.fifo_path);
         self.allocator.free(self.script_path);
@@ -105,7 +105,7 @@ pub fn buildScript(
 /// The absolute directory that holds per-run harness directories: `$TMPDIR`,
 /// or `/tmp` when it is unset or empty. Caller frees.
 fn tmpRoot(allocator: std.mem.Allocator) ![]u8 {
-    return resolveTmpRoot(allocator, std.posix.getenv("TMPDIR"));
+    return resolveTmpRoot(allocator, platform.getenv("TMPDIR"));
 }
 
 /// Resolve a `TMPDIR` value to an absolute path. Unset or empty means `/tmp`.
@@ -115,11 +115,13 @@ pub fn resolveTmpRoot(allocator: std.mem.Allocator, tmpdir: ?[]const u8) ![]u8 {
     const value = tmpdir orelse "";
     if (value.len == 0) return allocator.dupe(u8, "/tmp");
     if (std.fs.path.isAbsolute(value)) return allocator.dupe(u8, value);
-    return std.fs.cwd().realpathAlloc(allocator, value);
+    return platform.realPathAlloc(std.Io.Dir.cwd(), value, allocator);
 }
 
 fn cryptoSuffix() u64 {
-    return std.crypto.random.int(u64);
+    var suffix: u64 = undefined;
+    platform.io().random(std.mem.asBytes(&suffix));
+    return suffix;
 }
 
 /// Create `<root>/claude-p-<pid>-<suffix>` with mode 0700 and return its path.
@@ -143,7 +145,7 @@ fn makeExclusiveTmpDir(
             .{ root, pid, nextSuffix() },
         );
         errdefer allocator.free(tmp_dir);
-        std.posix.mkdir(tmp_dir, 0o700) catch |err| {
+        std.Io.Dir.cwd().createDir(platform.io(), tmp_dir, .fromMode(0o700)) catch |err| {
             if (err == error.PathAlreadyExists and attempt < max_tmp_dir_attempts) {
                 allocator.free(tmp_dir);
                 continue;
@@ -172,14 +174,14 @@ pub fn createWithOptions(allocator: std.mem.Allocator, opts: CreateOptions) !Hoo
     defer allocator.free(root);
 
     var nonce_bytes: [8]u8 = undefined;
-    std.crypto.random.bytes(&nonce_bytes);
+    platform.io().random(&nonce_bytes);
     const nonce = std.fmt.bytesToHex(nonce_bytes, .lower);
     std.debug.assert(nonce.len == nonce_len and isNonceShaped(&nonce));
 
-    const pid: i32 = @intCast(std.posix.system.getpid());
+    const pid: i32 = @intCast(std.c.getpid());
     const tmp_dir = try makeExclusiveTmpDir(allocator, root, pid, cryptoSuffix);
     errdefer allocator.free(tmp_dir);
-    errdefer cleanupPath(std.fs.cwd().deleteDir(tmp_dir));
+    errdefer cleanupPath(std.Io.Dir.cwd().deleteDir(platform.io(), tmp_dir));
 
     const fifo_path = try std.fmt.allocPrint(allocator, "{s}/events.fifo", .{tmp_dir});
     errdefer allocator.free(fifo_path);
@@ -194,20 +196,20 @@ pub fn createWithOptions(allocator: std.mem.Allocator, opts: CreateOptions) !Hoo
     defer allocator.free(script);
 
     // mkfifo via libc.
-    const c_fifo_path = try allocator.dupeZ(u8, fifo_path);
+    const c_fifo_path = try allocator.dupeSentinel(u8, fifo_path, 0);
     defer allocator.free(c_fifo_path);
     if (mkfifo(c_fifo_path.ptr, 0o600) != 0) {
         return error.MkfifoFailed;
     }
-    errdefer cleanupPath(std.fs.cwd().deleteFile(fifo_path));
+    errdefer cleanupPath(std.Io.Dir.cwd().deleteFile(platform.io(), fifo_path));
 
     // Write the relay script. Exclusive creation never follows or truncates
     // something already at the path.
-    var script_file = try std.fs.cwd().createFile(script_path, .{ .exclusive = true, .mode = 0o700 });
-    errdefer cleanupPath(std.fs.cwd().deleteFile(script_path));
+    var script_file = try std.Io.Dir.cwd().createFile(platform.io(), script_path, .{ .exclusive = true, .permissions = .fromMode(0o700) });
+    errdefer cleanupPath(std.Io.Dir.cwd().deleteFile(platform.io(), script_path));
     {
-        defer script_file.close();
-        try script_file.writeAll(script);
+        defer script_file.close(platform.io());
+        try script_file.writeStreamingAll(platform.io(), script);
     }
 
     return HookHarness{
@@ -451,12 +453,12 @@ test "extractPrompt" {
 test "create + deinit round-trip on tmp" {
     var h = try create(testing.allocator);
     defer h.deinit();
-    const sf = try std.fs.cwd().openFile(h.script_path, .{});
-    sf.close();
-    const path_z = try testing.allocator.dupeZ(u8, h.fifo_path);
+    const sf = try std.Io.Dir.cwd().openFile(platform.io(), h.script_path, .{});
+    sf.close(platform.io());
+    const path_z = try testing.allocator.dupeSentinel(u8, h.fifo_path, 0);
     defer testing.allocator.free(path_z);
-    const fd = try std.posix.openZ(path_z, .{ .ACCMODE = .RDONLY, .NONBLOCK = true }, 0);
-    std.posix.close(fd);
+    const fd = try std.posix.openatZ(std.c.AT.FDCWD, path_z, .{ .ACCMODE = .RDONLY, .NONBLOCK = true }, 0);
+    platform.close(fd);
 }
 
 test "createWithOptions: round-trip with extra_hooks and extra_settings_json" {
@@ -548,9 +550,9 @@ test "makeExclusiveTmpDir: 0700 and skips colliding names" {
     const a = testing.allocator;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const root = try tmp.dir.realpathAlloc(a, ".");
+    const root = try platform.realPathAlloc(tmp.dir, ".", a);
     defer a.free(root);
-    try tmp.dir.makeDir("claude-p-7-0000000000000001");
+    try tmp.dir.createDir(platform.io(), "claude-p-7-0000000000000001", .default_dir);
     const S = struct {
         var idx: usize = 0;
         fn next() u64 {
@@ -562,15 +564,15 @@ test "makeExclusiveTmpDir: 0700 and skips colliding names" {
     const made = try makeExclusiveTmpDir(a, root, 7, S.next);
     defer a.free(made);
     try testing.expect(std.mem.endsWith(u8, made, "/claude-p-7-0000000000000002"));
-    const st = try std.fs.cwd().statFile(made);
-    try testing.expectEqual(@as(std.fs.File.Mode, 0o700), st.mode & 0o777);
+    const st = try std.Io.Dir.cwd().statFile(platform.io(), made, .{});
+    try testing.expectEqual(@as(std.posix.mode_t, 0o700), st.permissions.toMode() & 0o777);
 }
 
 test "create: sets distinct nonces and writes relay script" {
     var h = try create(testing.allocator);
     defer h.deinit();
     try testing.expect(isNonceShaped(&h.nonce));
-    const got = try std.fs.cwd().readFileAlloc(testing.allocator, h.script_path, 1 << 16);
+    const got = try std.Io.Dir.cwd().readFileAlloc(platform.io(), h.script_path, testing.allocator, .limited(1 << 16));
     defer testing.allocator.free(got);
     try testing.expect(std.mem.indexOf(u8, got, &h.nonce) != null);
 }
@@ -582,3 +584,5 @@ test "PermissionRequest tool and active Stop hook payloads" {
     try testing.expect(parseStopHookActive(testing.allocator, "{\"stop_hook_active\":true}"));
     try testing.expect(!parseStopHookActive(testing.allocator, "{}"));
 }
+
+const platform = @import("platform");

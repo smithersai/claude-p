@@ -20,7 +20,7 @@ Public Smithers Cloud coding factory, shared object-store CI, Lighthouse-style U
 | `history-check` | test | Verifies Mythical History chronicle and `history.json` integrity |
 | `factory-check` | build, lint | Verifies `.smithers/factory.json` and `.smithers/home.json` match `.smithers/FACTORY.ts` and discovered flows |
 | `factory-write` | build, lint | Regenerates `.smithers/factory.json` and `.smithers/home.json` (`scripts/smthrs target //.smithers:factory-write --write`) |
-| `build` | build | `zig build -Doptimize=ReleaseSafe` (Zig 0.15.2 via `.smithers/run-zig.sh`) |
+| `build` | build | `zig build -Doptimize=ReleaseSafe` (Zig 0.17.1 via `.smithers/run-zig.sh`) |
 | `test-unit` | test | `zig build test --summary all` (unit, property, and fuzz-corpus tests; zero leaks) |
 | `build-linux-x64` | build | Cross-compile `x86_64-linux-musl` (`ReleaseSafe`) |
 | `build-linux-arm64` | build | Cross-compile `aarch64-linux-musl` (`ReleaseSafe`) |

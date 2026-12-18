@@ -48,7 +48,7 @@ printf '%s\n' '{"type":"user","message":{"role":"user","content":"List the Zig m
 | --- | --- | --- | --- |
 | **One-shot CLI** | `claude-p [OPTIONS] [PROMPT]` | Shell scripts, git hooks, CI steps (`text`, `json`, `stream-json`). | 1 PTY boot per call (~50–200 ms) |
 | **Daemon CLI** | `claude-p daemon [OPTIONS]` | Multi-turn controllers, chat bridges, agent hubs over NDJSON (`user`, `ping`, `interrupt`). | 1 PTY boot across all turns |
-| **Zig library** | `claude_p.run()` / `claude_p.daemon.run()` | Native Zig 0.15.2 binaries with direct `std.Io.Writer` streaming. | In-process, zero subprocess shim |
+| **Zig library** | `claude_p.run()` / `claude_p.daemon.run()` | Native Zig 0.17.1 binaries with direct `std.Io.Writer` streaming. | In-process, zero subprocess shim |
 
 ## In the Smithers ecosystem
 
@@ -77,7 +77,7 @@ printf '%s\n' '{"type":"user","message":{"role":"user","content":"List the Zig m
   />
   <LinkCard
     title="Reference"
-    description="Exact CLI flags, exit codes, NDJSON daemon frames, Zig 0.15.2 API types, and SHA-256 release verification."
+    description="Exact CLI flags, exit codes, NDJSON daemon frames, Zig 0.17.1 API types, and SHA-256 release verification."
     href="/claude-p/reference/cli/"
   />
 </CardGrid>

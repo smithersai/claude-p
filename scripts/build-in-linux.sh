@@ -6,12 +6,12 @@
 #   node scripts/publish.mjs --from-assets --local-only --skip-git
 set -e
 
-ZIG_VERSION=0.15.2
+ZIG_VERSION=0.17.1
 # Official SHA-256 digests from https://ziglang.org/download/index.json
-# ("0.15.2" -> "<arch>-linux" -> "shasum").
+# ("0.17.1" -> "<arch>-linux" -> "shasum").
 case "$(uname -m)" in
-  aarch64|arm64) ZARCH=aarch64; ZIG_SHA256=958ed7d1e00d0ea76590d27666efbf7a932281b3d7ba0c6b01b0ff26498f667f ;;
-  x86_64|amd64)  ZARCH=x86_64;  ZIG_SHA256=02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239 ;;
+  aarch64|arm64) ZARCH=aarch64; ZIG_SHA256=a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795 ;;
+  x86_64|amd64)  ZARCH=x86_64;  ZIG_SHA256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a ;;
   *) echo "unsupported container arch $(uname -m)"; exit 1 ;;
 esac
 

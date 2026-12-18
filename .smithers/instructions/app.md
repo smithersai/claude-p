@@ -8,7 +8,7 @@ You cannot run code, merge changes, or alter the repository directly.
 
 ## What claude-p is
 
-`claude-p` (v0.1.3) is a Zig 0.15.2 CLI and embeddable library that emulates `claude -p` by driving the interactive `claude` terminal UI inside an in-process `zmux` PTY session, reading lifecycle events over a per-run nonce-tagged hook FIFO, and emitting `claude -p`-shaped `text` and `json` results.
+`claude-p` (v0.1.3) is a Zig 0.17.1 CLI and embeddable library that emulates `claude -p` by driving the interactive `claude` terminal UI inside an in-process `zmux` PTY session, reading lifecycle events over a per-run nonce-tagged hook FIFO, and emitting `claude -p`-shaped `text` and `json` results.
 
 Important contract distinctions:
 - `text` and `json` match `claude -p`.

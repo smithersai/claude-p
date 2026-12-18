@@ -24,16 +24,16 @@ fn pasteLine(allocator: std.mem.Allocator, out: *std.Io.Writer, hex: []const u8)
     try out.writeByte('\n');
 }
 
-pub fn main() !void {
-    var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
+pub fn main(init: std.process.Init) !void {
+    var gpa: std.heap.DebugAllocator(.{}) = .init;
     defer std.debug.assert(gpa.deinit() == .ok);
     const allocator = gpa.allocator();
-    var args = try std.process.argsWithAllocator(allocator);
+    var args = try init.minimal.args.iterateAllocator(allocator);
     defer args.deinit();
     _ = args.next();
     const mode = args.next() orelse return error.MissingMode;
     var buffer: [4096]u8 = undefined;
-    var stdout = std.fs.File.stdout().writer(&buffer);
+    var stdout = std.Io.File.stdout().writerStreaming(platform.io(), &buffer);
     const out = &stdout.interface;
     while (args.next()) |input| {
         if (std.mem.eql(u8, mode, "flag")) {
@@ -48,3 +48,5 @@ pub fn main() !void {
     }
     try out.flush();
 }
+
+const platform = @import("platform");

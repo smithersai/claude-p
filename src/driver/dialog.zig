@@ -293,7 +293,7 @@ pub fn stripCsiInto(out: []u8, bytes: []const u8) []u8 {
                 i += 2;
                 while (i < bytes.len and bytes[i] >= 0x30 and bytes[i] <= 0x3f) : (i += 1) {}
                 while (i < bytes.len and bytes[i] >= 0x20 and bytes[i] <= 0x2f) : (i += 1) {}
-                if (i < bytes.len) i += 1;
+                if (i < bytes.len and bytes[i] >= 0x40 and bytes[i] <= 0x7e) i += 1;
             },
             ']' => {
                 i += 2;
@@ -317,7 +317,8 @@ pub fn stripCsiInto(out: []u8, bytes: []const u8) []u8 {
                     }
                 }
             },
-            else => i += 2,
+            // A malformed escape before UTF-8 consumes only the ESC byte.
+            else => i += if (next < 0x80) @as(usize, 2) else 1,
         }
     }
     std.debug.assert(n <= out.len);

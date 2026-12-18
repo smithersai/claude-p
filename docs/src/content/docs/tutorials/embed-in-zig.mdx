@@ -1,6 +1,6 @@
 ---
 title: Embed claude-p in a Zig Program
-description: Add claude_p as a Zig 0.15.2 dependency, call claude_p.run, stream live transcript lines, and attach custom hooks and settings.
+description: Add claude_p as a Zig 0.17.1 dependency, call claude_p.run, stream live transcript lines, and attach custom hooks and settings.
 sidebar:
   order: 3
 ---
@@ -8,9 +8,9 @@ sidebar:
 import Callout from '../../../components/Callout.astro';
 import Exercise from '../../../components/Exercise.astro';
 
-**Goal:** Add `claude_p` to a Zig **0.15.2** executable, run a one-shot prompt, stream live JSONL lines to a custom writer, and merge library-level `extra_hooks` and `extra_settings_json` without touching `~/.claude/`.
+**Goal:** Add `claude_p` to a Zig **0.17.1** executable, run a one-shot prompt, stream live JSONL lines to a custom writer, and merge library-level `extra_hooks` and `extra_settings_json` without touching `~/.claude/`.
 
-**Time:** 10 minutes. You need Zig **0.15.2** (`zmux` enforces `0.15.2` at comptime) and `claude` on `$PATH`.
+**Time:** 10 minutes. You need Zig **0.17.1** (`zmux` enforces `0.17.1` at comptime) and `claude` on `$PATH`.
 
 ---
 
@@ -188,7 +188,7 @@ pub fn main() !void {
 ## There are no dumb questions
 
 **Q: Why does `build.zig` fail if I run Zig 0.16 or 0.17?**
-**A:** `zmux` checks the compiler version at `comptime` and pins Zig **`0.15.2`**. Use `zvm use 0.15.2` (or point your CI action at `0.15.2`) when building or embedding `claude_p`.
+**A:** `zmux` checks the compiler version at `comptime` and pins Zig **`0.17.1`**. Use `zvm use 0.17.1` (or point your CI action at `0.17.1`) when building or embedding `claude_p`.
 
 **Q: Who frees `result.summary.final_text`, `session_id`, and `jsonl_replay`?**
 **A:** Your allocator. Every public function in `claude_p` follows allocator-per-function ownership; calling `defer result.deinit(alloc);` frees all three heap buffers.

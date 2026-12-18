@@ -16,10 +16,10 @@ const offset_turn2 =
     "\"text\":\"new answer\"}],\"usage\":{\"input_tokens\":7,\"output_tokens\":4}}}\n";
 
 fn writeOffsetFixture(tmp: *std.testing.TmpDir, parts: []const []const u8) ![]u8 {
-    var f = try tmp.dir.createFile("t.jsonl", .{});
-    defer f.close();
-    for (parts) |p| try f.writeAll(p);
-    return try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    var f = try tmp.dir.createFile(platform.io(), "t.jsonl", .{});
+    defer f.close(platform.io());
+    for (parts) |p| try f.writeStreamingAll(platform.io(), p);
+    return try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
 }
 
 test "parseFileFromOffset: offset 0 equals parseFile" {
@@ -171,10 +171,12 @@ test "hook create: private 0700 directory, embedded script, distinct nonces" {
     defer other.deinit();
 
     try testing.expect(std.fs.path.isAbsolute(h.tmp_dir));
-    const dir_stat = try std.fs.cwd().statFile(h.tmp_dir);
-    try testing.expectEqual(@as(std.fs.File.Mode, 0o700), dir_stat.mode & 0o777);
-    const script_stat = try std.fs.cwd().statFile(h.script_path);
-    try testing.expectEqual(@as(std.fs.File.Mode, 0o700), script_stat.mode & 0o777);
+    const dir_stat = try std.Io.Dir.cwd().statFile(platform.io(), h.tmp_dir, .{});
+    try testing.expectEqual(@as(std.posix.mode_t, 0o700), dir_stat.permissions.toMode() & 0o777);
+    const script_stat = try std.Io.Dir.cwd().statFile(platform.io(), h.script_path, .{});
+    try testing.expectEqual(@as(std.posix.mode_t, 0o700), script_stat.permissions.toMode() & 0o777);
     try testing.expect(!std.mem.eql(u8, &h.nonce, &other.nonce));
     try testing.expect(!std.mem.eql(u8, h.tmp_dir, other.tmp_dir));
 }
+
+const platform = @import("platform");

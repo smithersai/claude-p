@@ -57,8 +57,8 @@ pub const FinalizerState = struct {
         const status: watchdog.StopSummaryStatus = scan: {
             const path = self.transcript_path orelse break :scan .none;
             const file = transcript_mod.openTranscriptRegularFile(path) catch break :scan .none;
-            defer file.close();
-            const size = (file.stat() catch break :scan .none).size;
+            defer file.close(platform.io());
+            const size = (file.stat(platform.io()) catch break :scan .none).size;
             if (size <= self.provisional_size) break :scan .none;
             break :scan watchdog.scanStopRecords(
                 self.allocator,
@@ -162,7 +162,7 @@ pub const FinalizerState = struct {
                     else => break,
                 }
                 if (self.stop_failed or attempt == 19 or watchdog.monotonicNs() >= self.deadline_ns) break;
-                std.Thread.sleep(20 * std.time.ns_per_ms);
+                platform.sleep(20 * std.time.ns_per_ms);
             }
         };
         if (self.stop_failed) {
@@ -237,10 +237,10 @@ test "FinalizerState: checkProvisionalStop cancels on tool_use continuation" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const line = "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\"}]}}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = line });
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = line });
     var f: FinalizerState = .{
         .allocator = testing.allocator,
-        .transcript_path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl"),
+        .transcript_path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator),
         .stop_payload_owned = try testing.allocator.dupe(u8, "{}"),
         .confirm_until = std.math.maxInt(i128),
     };
@@ -253,10 +253,10 @@ test "FinalizerState: checkProvisionalStop confirms immediately on stop_hook_sum
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const line = "{\"type\":\"system\",\"subtype\":\"stop_hook_summary\",\"preventedContinuation\":false}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = line });
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = line });
     var f: FinalizerState = .{
         .allocator = testing.allocator,
-        .transcript_path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl"),
+        .transcript_path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator),
         .stop_payload_owned = try testing.allocator.dupe(u8, "{}"),
         .confirm_until = std.math.maxInt(i128),
     };
@@ -412,10 +412,10 @@ test "FinalizerState: resolveFinalSummary parses regular transcript file cleanly
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const line = "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"hi!\"}]}}\n";
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = line });
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = line });
     var f: FinalizerState = .{
         .allocator = testing.allocator,
-        .transcript_path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl"),
+        .transcript_path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator),
         .pre_prompt_transcript_offset = 0,
         .stop_payload_owned = try testing.allocator.dupe(u8, "{\"last_assistant_message\":\"hi!\"}"),
         .stop_last = try testing.allocator.dupe(u8, "hi!"),
@@ -441,3 +441,5 @@ test "FinalizerState: resolveFinalSummary falls back to Stop text if transcript 
     try testing.expectEqualStrings("fallback", sum.final_text);
     try testing.expectEqualStrings("s9", sum.session_id);
 }
+
+const platform = @import("platform");

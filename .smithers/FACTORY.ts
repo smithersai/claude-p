@@ -319,7 +319,7 @@ export const home = S.Factory.Home({
           type: "hero",
           title: "claude-p",
           tagline: "Emulate claude -p inside an in-process zmux PTY with zero ~/.claude mutation.",
-          text: "A Zig 0.15.2 CLI and embeddable library driving interactive Claude Code over a nonce-tagged hook FIFO, with one-shot text/json output and a dual-watchdog NDJSON daemon.",
+          text: "A Zig 0.17.1 CLI and embeddable library driving interactive Claude Code over a nonce-tagged hook FIFO, with one-shot text/json output and a dual-watchdog NDJSON daemon.",
           install: "npx claude-p \"Summarize this repo\"",
           actions: [
             { label: "Get started", url: "https://smithersai.github.io/claude-p/getting-started/" },
@@ -349,7 +349,7 @@ export const home = S.Factory.Home({
           type: "stats",
           stats: [
             { value: "MIT", label: "License" },
-            { value: "Zig 0.15.2", label: "Native CLI and library" },
+            { value: "Zig 0.17.1", label: "Native CLI and library" },
             { value: "0", label: "Runtime npm deps" },
             { value: "4 targets", label: "macOS and Linux arm64/x64" }
           ]

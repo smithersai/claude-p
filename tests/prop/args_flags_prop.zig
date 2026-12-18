@@ -16,7 +16,9 @@ fn fuzzFlagMatchers(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: args/flags matchers never crash on arbitrary inputs" {
-    try std.testing.fuzz({}, fuzzFlagMatchers, .{
+    try raw_fuzz.run({}, fuzzFlagMatchers, .{
         .corpus = &.{ "--print", "--verbose", "--model=opus", "Stop=echo 1=2", "3000", "--bare" },
     });
 }
+
+const raw_fuzz = @import("../raw_fuzz.zig");

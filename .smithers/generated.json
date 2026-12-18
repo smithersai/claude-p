@@ -7,7 +7,7 @@
       "inputs": [
         {
           "path": ".smithers/FACTORY.ts",
-          "sha256": "feedd03c0c19d31c07abc6991d2fc90548a53682ca872ccbaaa9b5312aa066a2"
+          "sha256": "09040a1a0b33d07088cf7bc48568257266147a1069bed75c237f0ebf82aa008b"
         },
         {
           "path": ".smithers/WORKSPACE.ts",
@@ -15,10 +15,10 @@
         },
         {
           "path": ".smithers/PACKAGE.ts",
-          "sha256": "0fa9f933b74bd051ca49564e344de56823e0de94c0fa92843eea6608d5eb727f"
+          "sha256": "1636525f3c49561c8508c43acc24928a13a9d6bdec86b453d37db8fc1f46a09b"
         }
       ],
-      "sha256": "f97eaea663b231fb3d16b874d4adbdd02906d634045be4dd474dfa2f29697fb3"
+      "sha256": "6f692ad9baeb3826c114310324944e8213a878def70a4cdc6c569acdcd08956f"
     },
     ".smithers/home.json": {
       "flow": "factory-write",
@@ -26,10 +26,10 @@
       "inputs": [
         {
           "path": ".smithers/FACTORY.ts",
-          "sha256": "feedd03c0c19d31c07abc6991d2fc90548a53682ca872ccbaaa9b5312aa066a2"
+          "sha256": "09040a1a0b33d07088cf7bc48568257266147a1069bed75c237f0ebf82aa008b"
         }
       ],
-      "sha256": "648e32daa223d6385afebf92676e03bd1266965d9dea7e656e05019122178cd8"
+      "sha256": "e8dfa21351326668d115bbcb3f6a42ba8422c598707b906f72a51a1f3f66bae8"
     },
     ".smithers/wiki/snapshot.json": {
       "flow": "wiki",
@@ -41,10 +41,10 @@
         },
         {
           "path": ".smithers/wiki/pages/index.md",
-          "sha256": "0b618790ad90ea1013030de6c37e0f8b95bd33bc37f73fd5d6ec60e8ae7de4c5"
+          "sha256": "4e7d3c402cced910875b1d9037df0740fac002ed3b8a085872ce4409f93df786"
         }
       ],
-      "sha256": "0c3921ff986e80f8f22c02e653876610e8757704b4d170a4302d89e5525591e1"
+      "sha256": "55f0b2e8f8c1d767fde316d305b5406cd406586dd8e7190bec96d8e58972fc4d"
     },
     ".smithers/history/CHRONICLE.md": {
       "flow": "mythical-history",
@@ -52,14 +52,14 @@
       "inputs": [
         {
           "path": ".smithers/flows/mythical-history/generate.mjs",
-          "sha256": "7110263cd41e7beb667bc088cfcf1f634a7f9bd4aee3db1903e8a38a298d1597"
+          "sha256": "c2268a119ee1c7002e359e5df769a4d84ee19609508047381a9b966c18531d6d"
         },
         {
           "path": "package.json",
-          "sha256": "df1c1f8cb34761ad6f3b3319b215bfe0eace7437e5bd091d72df47a8406abb78"
+          "sha256": "7442fc884987c019042b8a99e28bd311008081815bcdf061b19540bb0fcb4a72"
         }
       ],
-      "sha256": "ca2146a2def35b8c837cb97c8aa3bf26ff2024e1291e404c51a5d0fde1910a8f"
+      "sha256": "6398d490bf8e22f233d3d18ab7c203b690dd411d9f89817e9a1b61aad119ec33"
     },
     ".smithers/history/history.json": {
       "flow": "mythical-history",
@@ -67,14 +67,14 @@
       "inputs": [
         {
           "path": ".smithers/flows/mythical-history/generate.mjs",
-          "sha256": "7110263cd41e7beb667bc088cfcf1f634a7f9bd4aee3db1903e8a38a298d1597"
+          "sha256": "c2268a119ee1c7002e359e5df769a4d84ee19609508047381a9b966c18531d6d"
         },
         {
           "path": "package.json",
-          "sha256": "df1c1f8cb34761ad6f3b3319b215bfe0eace7437e5bd091d72df47a8406abb78"
+          "sha256": "7442fc884987c019042b8a99e28bd311008081815bcdf061b19540bb0fcb4a72"
         }
       ],
-      "sha256": "1c391e6b1b6d5ce216fc6d635c0a0c3a1b0cb8016f04647d3166d804e7e2820b"
+      "sha256": "2e5cc68e0ec34c8f8c61fe0fef2c04fee4e63928727f9c767759cde98f9e95e9"
     },
     "docs/public/audit/index.html": {
       "flow": "uphill",

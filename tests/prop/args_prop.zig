@@ -758,7 +758,7 @@ fn expectParseError(expected: ParseError, argv: Tokens) !void {
 // ---------------------------------------------------------------- 1. fuzz + PRNG
 
 fn splitNul(allocator: std.mem.Allocator, input: []const u8) ![]const []const u8 {
-    var list: std.ArrayList([]const u8) = .{};
+    var list: std.ArrayList([]const u8) = .empty;
     errdefer list.deinit(allocator);
     if (input.len > 0) {
         var it = std.mem.splitScalar(u8, input, 0);
@@ -844,7 +844,7 @@ const parse_corpus = [_][]const u8{
 };
 
 test "fuzz: parse never panics, leaks, or breaks structural invariants" {
-    try testing.fuzz({}, fuzzParseOne, .{ .corpus = &parse_corpus });
+    try raw_fuzz.run({}, fuzzParseOne, .{ .corpus = &parse_corpus });
 }
 
 test "prop: parse universal invariants over 3000 structured random argvs" {
@@ -1422,10 +1422,11 @@ fn expectEqualStrList(a: []const []const u8, b: []const []const u8) !void {
 /// Content equality of two parses (slices compare by bytes, not identity,
 /// because the `=` form borrows a substring of a different token).
 fn expectSameContent(a: *const args.Options, b: *const args.Options) !void {
-    inline for (@typeInfo(args.Options).@"struct".fields) |f| {
-        const x = @field(a, f.name);
-        const y = @field(b, f.name);
-        switch (f.type) {
+    const info = @typeInfo(args.Options).@"struct";
+    inline for (info.field_names, info.field_types) |name, T| {
+        const x = @field(a, name);
+        const y = @field(b, name);
+        switch (T) {
             ?[]const u8 => try expectEqualOptStr(x, y),
             std.ArrayList([]const u8) => try expectEqualStrList(x.items, y.items),
             std.ArrayList(claude_p.hook.ExtraHook) => {
@@ -1568,7 +1569,7 @@ fn fuzzExtraHookOne(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: --extra-hook value matches the first-`=` split model" {
-    try testing.fuzz({}, fuzzExtraHookOne, .{ .corpus = &.{
+    try raw_fuzz.run({}, fuzzExtraHookOne, .{ .corpus = &.{
         "=   ",          "====",          "Stop",                     "Stop=",
         "=echo hi",      "Stop=echo hi",  "PostToolUse=env A=1 true", "a=b=c=d",
         "a===",          "\x00=\x00\x00", "Stop=\n",                  "--=--",
@@ -1812,7 +1813,7 @@ fn fuzzFormatOne(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: OutputFormat.fromString exact-match model and parse agreement" {
-    try testing.fuzz({}, fuzzFormatOne, .{ .corpus = &.{
+    try raw_fuzz.run({}, fuzzFormatOne, .{ .corpus = &.{
         "text",             "json",       "stream-json",  "stream_json",
         "Text",             "JSON",       "stream-json ", " json",
         "json\x00",         "streamjson", "stream-jsonl", "text ",
@@ -1820,3 +1821,5 @@ test "fuzz: OutputFormat.fromString exact-match model and parse agreement" {
         "\xff\xff\xff\xff", "text\n",     "stream-",
     } });
 }
+
+const raw_fuzz = @import("../raw_fuzz.zig");

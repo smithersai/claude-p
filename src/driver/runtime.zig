@@ -32,13 +32,13 @@ pub const SharedState = struct {
     deadline_ns: i128 = std.math.maxInt(i128),
     post_start: [2048]u8 = undefined,
     post_start_len: usize = 0,
-    write_mutex: std.Thread.Mutex = .{},
-    pending_to_pty: std.ArrayList(u8) = .{},
+    write_mutex: platform.Mutex = .{},
+    pending_to_pty: std.ArrayList(u8) = .empty,
     bytes_seen: std.atomic.Value(u64) = std.atomic.Value(u64).init(0),
     last_output_ns: std.atomic.Value(i64) = std.atomic.Value(i64).init(0),
     exited: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
-    recent_mutex: std.Thread.Mutex = .{},
-    recent: std.ArrayList(u8) = .{},
+    recent_mutex: platform.Mutex = .{},
+    recent: std.ArrayList(u8) = .empty,
     startup_done: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
     dec: terminal_mod.DecDecoder = .{},
     trust_dismissed: bool = false,
@@ -170,7 +170,7 @@ pub fn sleepPumpingDec(shared: *SharedState, session: ?*zmux.NativeSession, dura
         const rem_ns = end_ns - watchdog.monotonicNs();
         if (rem_ns <= 0) return;
         const step_ns: u64 = @intCast(@min(rem_ns, @as(i128, 15 * std.time.ns_per_ms)));
-        std.Thread.sleep(step_ns);
+        platform.sleep(step_ns);
     }
 }
 
@@ -201,7 +201,7 @@ pub fn waitForOutputQuiet(
             traceFmt(opts, trace_start, "Ink quiescent (silent {d}ms, waited {d}ms)", .{ since_ms, waited_ms });
             return true;
         }
-        std.Thread.sleep(15 * std.time.ns_per_ms);
+        platform.sleep(15 * std.time.ns_per_ms);
     }
 }
 
@@ -315,7 +315,7 @@ pub fn maybeHandleStartupDialogs(
 /// Write a formatted failure diagnostic and optional PTY tail to stderr.
 pub fn reportFailure(shared: ?*SharedState, debug_screen: bool, comptime fmt: []const u8, args: anytype) void {
     var buf: [2048]u8 = undefined;
-    var stderr = std.fs.File.stderr().writerStreaming(&buf);
+    var stderr = std.Io.File.stderr().writerStreaming(platform.io(), &buf);
     writeFailure(&stderr.interface, shared, debug_screen, fmt, args) catch return;
     stderr.interface.flush() catch |err| switch (err) {
         else => {},
@@ -368,8 +368,8 @@ test "trace and traceFmt: no-op when debug is false" {
 test "onZmuxEvent: ignores pane_activity and pane_bell" {
     var sh: SharedState = .{ .session = undefined, .debug = false };
     defer sh.deinitBuffers();
-    onZmuxEvent(@ptrCast(&sh), .{ .pane_activity = .{ .pane_id = "0", .last_activity_ms = 1 } });
-    onZmuxEvent(@ptrCast(&sh), .{ .pane_bell = .{ .pane_id = "0", .last_bell_ms = 2 } });
+    onZmuxEvent(@ptrCast(&sh), .{ .pane_activity = .{ .generation = 0, .pane_id = "0", .last_activity_ms = 1 } });
+    onZmuxEvent(@ptrCast(&sh), .{ .pane_bell = .{ .generation = 0, .pane_id = "0", .last_bell_ms = 2 } });
     try testing.expectEqual(@as(u64, 0), sh.bytes_seen.load(.seq_cst));
     try testing.expect(!sh.exited.load(.seq_cst));
 }
@@ -378,8 +378,8 @@ test "onZmuxEvent: post-start truncates rolling buffer to post_start capacity" {
     var sh: SharedState = .{ .session = undefined, .debug = false, .debug_screen = true };
     defer sh.deinitBuffers();
     sh.startup_done.store(true, .seq_cst);
-    const big = "z" ** 3000;
-    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .pane_id = "0", .data = big } });
+    const big = repeat("z", 3000);
+    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "0", .data = big } });
     try testing.expectEqual(sh.post_start.len, sh.post_start_len);
 }
 
@@ -387,7 +387,7 @@ test "writeFailure: post-start reads post_start buffer when debug_screen is true
     var sh: SharedState = .{ .session = undefined, .debug = false, .debug_screen = true };
     defer sh.deinitBuffers();
     sh.startup_done.store(true, .seq_cst);
-    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .pane_id = "0", .data = "post-err" } });
+    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "0", .data = "post-err" } });
     var aw: std.Io.Writer.Allocating = .init(testing.allocator);
     defer aw.deinit();
     try writeFailure(&aw.writer, &sh, true, "oops", .{});
@@ -431,8 +431,8 @@ test "decRepliesInto: carries split query across calls" {
 test "onZmuxEvent: pre-start appends recent bounded to recent_capacity" {
     var sh: SharedState = .{ .session = undefined, .debug = false };
     defer sh.deinitBuffers();
-    const big = "x" ** (recent_capacity + 100);
-    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .pane_id = "0", .data = big } });
+    const big = repeat("x", recent_capacity + 100);
+    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "0", .data = big } });
     try testing.expectEqual(recent_capacity, sh.recent.items.len);
     try testing.expectEqual(@as(u64, big.len), sh.bytes_seen.load(.seq_cst));
 }
@@ -440,9 +440,9 @@ test "onZmuxEvent: pre-start appends recent bounded to recent_capacity" {
 test "onZmuxEvent: post-start freezes recent and updates post_start" {
     var sh: SharedState = .{ .session = undefined, .debug = false, .debug_screen = true };
     defer sh.deinitBuffers();
-    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .pane_id = "0", .data = "boot" } });
+    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "0", .data = "boot" } });
     sh.startup_done.store(true, .seq_cst);
-    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .pane_id = "0", .data = "after" } });
+    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "0", .data = "after" } });
     try testing.expectEqualStrings("boot", sh.recent.items);
     try testing.expectEqualStrings("after", sh.post_start[0..sh.post_start_len]);
 }
@@ -451,28 +451,28 @@ test "onZmuxEvent: post-start skips copy when debug_screen false" {
     var sh: SharedState = .{ .session = undefined, .debug = false };
     defer sh.deinitBuffers();
     sh.startup_done.store(true, .seq_cst);
-    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .pane_id = "0", .data = "secret" } });
+    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "0", .data = "secret" } });
     try testing.expectEqual(@as(usize, 0), sh.post_start_len);
 }
 
 test "onZmuxEvent: queues DEC replies in pending_to_pty" {
     var sh: SharedState = .{ .session = undefined, .debug = false };
     defer sh.deinitBuffers();
-    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .pane_id = "0", .data = "\x1b[6n" } });
+    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "0", .data = "\x1b[6n" } });
     try testing.expectEqualStrings("\x1b[1;1R", sh.pending_to_pty.items);
 }
 
 test "onZmuxEvent: session_exited marks exited true" {
     var sh: SharedState = .{ .session = undefined, .debug = false };
     defer sh.deinitBuffers();
-    onZmuxEvent(@ptrCast(&sh), .{ .session_exited = .{ .session_id = "s", .pid = 1, .exit_code = 0, .signal = null } });
+    onZmuxEvent(@ptrCast(&sh), .{ .session_exited = .{ .generation = 0, .session_id = "s", .pid = 1, .exit_code = 0, .signal = null } });
     try testing.expect(sh.exited.load(.seq_cst));
 }
 
 test "writeFailure: omits screen unless debug_screen is true" {
     var sh: SharedState = .{ .session = undefined, .debug = false, .debug_screen = true };
     defer sh.deinitBuffers();
-    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .pane_id = "0", .data = "visible error" } });
+    onZmuxEvent(@ptrCast(&sh), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "0", .data = "visible error" } });
     var aw: std.Io.Writer.Allocating = .init(testing.allocator);
     defer aw.deinit();
     try writeFailure(&aw.writer, &sh, false, "failed", .{});
@@ -509,11 +509,15 @@ test "waitForOutputQuiet: returns true once quiet_ms elapsed" {
 test "pumpStream: propagates WriteFailed from failing writer" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "t.jsonl", .data = "{\"ok\":1}\n" });
-    const path = try tmp.dir.realpathAlloc(testing.allocator, "t.jsonl");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "{\"ok\":1}\n" });
+    const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
     defer testing.allocator.free(path);
     var t = try stream_mod.Tailer.open(testing.allocator, path);
     defer t.deinit();
     var w: std.Io.Writer = .failing;
     try testing.expectError(error.WriteFailed, pumpStream(&t, &w));
 }
+
+const repeat = @import("repeat").bytes;
+
+const platform = @import("platform");

@@ -1,6 +1,6 @@
 # `claude-p` — Technical Specification
 
-`claude-p` is a Zig 0.15.2 library and CLI (`0.1.3`) that emulates `claude -p`
+`claude-p` is a Zig 0.17.1 library and CLI (`0.1.3`) that emulates `claude -p`
 (Claude Code print mode) by driving the interactive `claude` binary inside an
 in-process [zmux][zmux] PTY session.
 
@@ -75,7 +75,7 @@ flowchart TB
 ### 2.2 zmux integration and threading
 
 `zmux` is fetched via `build.zig.zon` and pinned by commit SHA and package hash
-(Zig **0.15.2**). `claude-p` uses only `zmux.NativeSession` (no `zmuxd`).
+(Zig **0.17.1**). `claude-p` uses only `zmux.NativeSession` (no `zmuxd`).
 
 Concurrency rule: zmux's reader thread invokes `driver.onZmuxEvent` on every
 `pane_output` chunk. The callback MUST NOT call back into `session.writeInput`
@@ -540,7 +540,7 @@ Submodules re-exported: `args`, `transcript`, `emit`, `hook`, `terminal`,
 
 ## 10. Build, distribution, and tests
 
-- **Zig version:** `0.15.2` (enforced by `zmux`).
+- **Zig version:** `0.17.1` (enforced by `zmux`).
 - **System libraries:** `libc` everywhere; `util` on Linux, `proc` on macOS.
 - **CI cross-compile targets (`.github/workflows/ci.yml`):** `aarch64-macos`,
   `x86_64-macos`, `x86_64-linux-musl`, `aarch64-linux-musl`.
@@ -613,7 +613,7 @@ Submodules re-exported: `args`, `transcript`, `emit`, `hook`, `terminal`,
   multi-threaded `onZmuxEvent`/`SharedState` test, a stateful daemon model, and
   randomized end-to-end runs of `driver.run` through a real zmux PTY and FIFO
   against a scripted `claude`. Without `--fuzz` each target replays its corpus.
-- **Coverage-guided fuzzing:** `scripts/fuzz-linux.sh` (Linux only; Zig 0.15.2
+- **Coverage-guided fuzzing:** `scripts/fuzz-linux.sh` (Linux only; Zig 0.17.1
   `--fuzz` uses LLVM SanCov, so the `test-prop` artifact sets `use_llvm`). It
   builds one instrumented binary, fuzzes every target in parallel, reports
   executions and PC coverage, keeps the corpus in `~/.cache/claude-p-fuzz`, and

@@ -60,37 +60,37 @@ const fixture_shell =
     \\
 ;
 
-fn writeFixture(dir: std.fs.Dir, name: []const u8, body: []const u8) ![]u8 {
+fn writeFixture(dir: std.Io.Dir, name: []const u8, body: []const u8) ![]u8 {
     {
-        const f = try dir.createFile(name, .{ .mode = 0o700 });
-        defer f.close();
-        try f.writeAll(body);
+        const f = try dir.createFile(platform.io(), name, .{ .permissions = .fromMode(0o700) });
+        defer f.close(platform.io());
+        try f.writeStreamingAll(platform.io(), body);
     }
-    return dir.realpathAlloc(testing.allocator, name);
+    return platform.realPathAlloc(dir, name, testing.allocator);
 }
 
 fn leftoverHarnessDirs() !usize {
-    const root = std.posix.getenv("TMPDIR") orelse "/tmp";
+    const root = platform.getenv("TMPDIR") orelse "/tmp";
     var prefix_buf: [64]u8 = undefined;
     const prefix = try std.fmt.bufPrint(&prefix_buf, "claude-p-{d}-", .{std.c.getpid()});
-    var dir = try std.fs.cwd().openDir(root, .{ .iterate = true });
-    defer dir.close();
+    var dir = try std.Io.Dir.cwd().openDir(platform.io(), root, .{ .iterate = true });
+    defer dir.close(platform.io());
     var it = dir.iterate();
     var n: usize = 0;
-    while (try it.next()) |entry| {
+    while (try it.next(platform.io())) |entry| {
         if (std.mem.startsWith(u8, entry.name, prefix)) n += 1;
     }
     return n;
 }
 
-fn interruptOnceRunning(dir: std.fs.Dir) void {
+fn interruptOnceRunning(dir: std.Io.Dir) void {
     for (0..1000) |_| {
-        if (dir.statFile("pid")) |st| {
+        if (dir.statFile(platform.io(), "pid", .{})) |st| {
             if (st.size > 1) break;
         } else |_| {}
-        std.Thread.sleep(10 * std.time.ns_per_ms);
+        platform.sleep(10 * std.time.ns_per_ms);
     }
-    std.Thread.sleep(100 * std.time.ns_per_ms);
+    platform.sleep(100 * std.time.ns_per_ms);
     requestInterrupt();
 }
 
@@ -124,11 +124,11 @@ test "run: handles 2.1.330 trust dialog, chunked bracketed paste, and resumed tr
     ;
     const program = try writeFixture(tmp.dir, "mock-claude", fixture);
     defer testing.allocator.free(program);
-    const prompt = ("a" ** 511 ++ "🌿\n") ** 6;
-    try tmp.dir.writeFile(.{ .sub_path = "prompt", .data = prompt });
+    const prompt = repeat(repeat("a", 511) ++ "🌿\n", 6);
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "prompt", .data = prompt });
     const submit = try std.json.Stringify.valueAlloc(testing.allocator, .{ .prompt = prompt }, .{});
     defer testing.allocator.free(submit);
-    try tmp.dir.writeFile(.{ .sub_path = "submit.json", .data = submit });
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "submit.json", .data = submit });
 
     const cwd = std.fs.path.dirname(program).?;
     var output: std.Io.Writer.Allocating = .init(testing.allocator);
@@ -169,21 +169,21 @@ test "run: fails fast if child exits early without Stop" {
     defer testing.allocator.free(program);
     const cwd = std.fs.path.dirname(program).?;
 
-    const t0 = std.time.milliTimestamp();
+    const t0 = platform.wallMillis();
     const err = run(testing.allocator, .{
         .claude_path = program,
         .cwd = cwd,
         .prompt = "hello",
         .timeout_ms = 30_000,
     });
-    const elapsed_ms = std.time.milliTimestamp() - t0;
+    const elapsed_ms = platform.wallMillis() - t0;
     try testing.expectError(RunError.TranscriptUnavailable, err);
     try testing.expect(elapsed_ms < 5_000);
 }
 
 test "monotonicNs: never goes backwards and tracks real time" {
     const a = monotonicNs();
-    std.Thread.sleep(2 * std.time.ns_per_ms);
+    platform.sleep(2 * std.time.ns_per_ms);
     const b = monotonicNs();
     try testing.expect(b - a >= 2 * std.time.ns_per_ms);
     try testing.expect(b - a < 5 * std.time.ns_per_s);
@@ -199,10 +199,10 @@ test "monotonicNs: never goes backwards and tracks real time" {
 test "validateCwd: accepts directories, rejects files, missing paths, and NUL" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "plain", .data = "x" });
-    const dir_path = try tmp.dir.realpathAlloc(testing.allocator, ".");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "plain", .data = "x" });
+    const dir_path = try platform.realPathAlloc(tmp.dir, ".", testing.allocator);
     defer testing.allocator.free(dir_path);
-    const file_path = try tmp.dir.realpathAlloc(testing.allocator, "plain");
+    const file_path = try platform.realPathAlloc(tmp.dir, "plain", testing.allocator);
     defer testing.allocator.free(file_path);
 
     try validateCwd(null);
@@ -223,13 +223,13 @@ test "validateCwd: accepts directories, rejects files, missing paths, and NUL" {
 test "resolveClaudeBinaryIn: PATH search, explicit override, and non-executables" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.makePath("empty");
-    try tmp.dir.makePath("bin/claude-dir");
-    try tmp.dir.makePath("shadow/claude");
-    try tmp.dir.writeFile(.{ .sub_path = "bin/not-exec", .data = "x" });
+    try tmp.dir.createDirPath(platform.io(), "empty");
+    try tmp.dir.createDirPath(platform.io(), "bin/claude-dir");
+    try tmp.dir.createDirPath(platform.io(), "shadow/claude");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "bin/not-exec", .data = "x" });
     const exe = try writeFixture(tmp.dir, "bin/claude", "#!/bin/sh\n");
     defer testing.allocator.free(exe);
-    const root = try tmp.dir.realpathAlloc(testing.allocator, ".");
+    const root = try platform.realPathAlloc(tmp.dir, ".", testing.allocator);
     defer testing.allocator.free(root);
 
     const path_env = try std.fmt.allocPrint(
@@ -249,7 +249,7 @@ test "resolveClaudeBinaryIn: PATH search, explicit override, and non-executables
 
     const sh = try resolveClaudeBinaryIn(testing.allocator, "sh", "/nonexistent:/bin");
     defer testing.allocator.free(sh);
-    const resolved_sh = try std.fs.cwd().realpathAlloc(testing.allocator, "/bin/sh");
+    const resolved_sh = try platform.realPathAlloc(std.Io.Dir.cwd(), "/bin/sh", testing.allocator);
     defer testing.allocator.free(resolved_sh);
     try testing.expectEqualStrings(resolved_sh, sh);
 
@@ -295,9 +295,9 @@ test "formatHookTrace: prints the event name and payload size, never the payload
     try testing.expectEqualStrings("hook: user_prompt_submit payload_bytes=79", line);
     try testing.expect(std.mem.indexOf(u8, line, "hunter2") == null);
     try testing.expect(std.mem.indexOf(u8, line, "SECRET") == null);
-    const params = @typeInfo(@TypeOf(formatHookTrace)).@"fn".params;
+    const params = @typeInfo(@TypeOf(formatHookTrace)).@"fn".param_types;
     try testing.expectEqual(@as(usize, 3), params.len);
-    try testing.expect(params[2].type.? == usize);
+    try testing.expect(params[2].? == usize);
     var tiny: [4]u8 = undefined;
     try testing.expectEqualStrings("hook: (trace overflow)", formatHookTrace(&tiny, .stop, 1));
 }
@@ -311,15 +311,15 @@ test "formatFailureScreen: strips escapes, drops blank lines, keeps the last 15 
         formatFailureScreen(&out, "\x1b[31msh: claude:\x07 command not found\x1b[0m\r\r\n\r\n   \r\nbye\r\n"),
     );
 
-    var many: std.ArrayList(u8) = .{};
-    defer many.deinit(testing.allocator);
-    for (0..40) |i| try many.writer(testing.allocator).print("\x1b[1mline {d}\x1b[0m\r\n\r\n", .{i});
-    const tail = formatFailureScreen(&out, many.items);
+    var many: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer many.deinit();
+    for (0..40) |i| try many.writer.print("\x1b[1mline {d}\x1b[0m\r\n\r\n", .{i});
+    const tail = formatFailureScreen(&out, many.written());
     try testing.expect(std.mem.startsWith(u8, tail, "line 25\n"));
     try testing.expect(std.mem.endsWith(u8, tail, "\nline 39"));
     try testing.expectEqual(@as(usize, 14), std.mem.count(u8, tail, "\n"));
 
-    const wide = "\xe2\x9d\xaf" ** 2000;
+    const wide = repeat("\xe2\x9d\xaf", 2000);
     const cut = formatFailureScreen(&out, wide);
     try testing.expect(cut.len <= failure_screen_max_bytes);
     try testing.expect(cut.len > failure_screen_max_bytes - 4);
@@ -379,7 +379,7 @@ test "run: refuses an unrequested bypass-permissions dialog without sending a ke
     }));
     try testing.expect(monotonicNs() - t0 < 5 * std.time.ns_per_s);
     try testing.expectEqual(before, try leftoverHarnessDirs());
-    const keys = tmp.dir.readFileAlloc(testing.allocator, "keys", 16) catch |e| switch (e) {
+    const keys = tmp.dir.readFileAlloc(platform.io(), "keys", testing.allocator, .limited(16)) catch |e| switch (e) {
         error.FileNotFound => try testing.allocator.dupe(u8, ""),
         else => return e,
     };
@@ -428,7 +428,7 @@ test "run: approves a requested bypass dialog, runs with timeout 0 under exec, a
     try testing.expectEqualStrings("fresh text", result.summary.final_text);
     try testing.expect(!result.summary.is_error);
 
-    const ppid_text = try tmp.dir.readFileAlloc(testing.allocator, "ppid", 32);
+    const ppid_text = try tmp.dir.readFileAlloc(platform.io(), "ppid", testing.allocator, .limited(32));
     defer testing.allocator.free(ppid_text);
     const ppid = try std.fmt.parseInt(i64, std.mem.trim(u8, ppid_text, " \r\n"), 10);
     try testing.expectEqual(@as(i64, std.c.getpid()), ppid);
@@ -550,7 +550,7 @@ test "onZmuxEvent: stops copying into recent after startup and queues complete D
     defer shared.pending_to_pty.deinit(std.heap.page_allocator);
     defer shared.recent.deinit(std.heap.page_allocator);
 
-    onZmuxEvent(@ptrCast(&shared), .{ .pane_output = .{ .pane_id = "p", .data = "hello\x1b[c" } });
+    onZmuxEvent(@ptrCast(&shared), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "p", .data = "hello\x1b[c" } });
     try testing.expectEqualStrings("hello\x1b[c", shared.recent.items);
     try testing.expectEqualStrings("\x1b[?1;2c", shared.pending_to_pty.items);
     try testing.expectEqual(@as(u64, 8), shared.bytes_seen.load(.seq_cst));
@@ -558,17 +558,17 @@ test "onZmuxEvent: stops copying into recent after startup and queues complete D
     try testing.expect(first_ns != 0);
 
     shared.startup_done.store(true, .seq_cst);
-    std.Thread.sleep(std.time.ns_per_ms);
+    platform.sleep(std.time.ns_per_ms);
     shared.recent_mutex.lock();
-    onZmuxEvent(@ptrCast(&shared), .{ .pane_output = .{ .pane_id = "p", .data = "world\x1b[6n" } });
+    onZmuxEvent(@ptrCast(&shared), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "p", .data = "world\x1b[6n" } });
     shared.recent_mutex.unlock();
     try testing.expectEqualStrings("hello\x1b[c", shared.recent.items);
     try testing.expectEqualStrings("\x1b[?1;2c\x1b[1;1R", shared.pending_to_pty.items);
     try testing.expectEqual(@as(u64, 17), shared.bytes_seen.load(.seq_cst));
     try testing.expect(shared.last_output_ns.load(.seq_cst) > first_ns);
 
-    onZmuxEvent(@ptrCast(&shared), .{ .pane_output = .{ .pane_id = "p", .data = "\x1b[c" ** 100 } });
-    try testing.expectEqualStrings("\x1b[?1;2c\x1b[1;1R" ++ "\x1b[?1;2c" ** 100, shared.pending_to_pty.items);
+    onZmuxEvent(@ptrCast(&shared), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "p", .data = repeat("\x1b[c", 100) } });
+    try testing.expectEqualStrings("\x1b[?1;2c\x1b[1;1R" ++ repeat("\x1b[?1;2c", 100), shared.pending_to_pty.items);
 }
 
 test "run: requestInterrupt returns Interrupted and cleans up the session and temp dir" {
@@ -602,16 +602,16 @@ test "run: requestInterrupt returns Interrupted and cleans up the session and te
     try testing.expect(elapsed_ns < 15 * std.time.ns_per_s);
     try testing.expectEqual(before, try leftoverHarnessDirs());
 
-    const pid_text = try tmp.dir.readFileAlloc(testing.allocator, "pid", 32);
+    const pid_text = try tmp.dir.readFileAlloc(platform.io(), "pid", testing.allocator, .limited(32));
     defer testing.allocator.free(pid_text);
     const pid = try std.fmt.parseInt(std.posix.pid_t, std.mem.trim(u8, pid_text, " \r\n"), 10);
     var gone = false;
     for (0..100) |_| {
-        std.posix.kill(pid, 0) catch {
+        std.posix.kill(pid, @fromBackingInt(@intCast(0))) catch {
             gone = true;
             break;
         };
-        std.Thread.sleep(20 * std.time.ns_per_ms);
+        platform.sleep(20 * std.time.ns_per_ms);
     }
     try testing.expect(gone);
 
@@ -789,23 +789,23 @@ test "findPromptTurnOffset returns the last matching user entry and rejects unsa
 test "reportFailure includes screen content only with debug screen consent" {
     var shared: SharedState = .{ .session = undefined, .debug = false, .debug_screen = true };
     defer shared.recent.deinit(std.heap.page_allocator);
-    onZmuxEvent(@ptrCast(&shared), .{ .pane_output = .{ .pane_id = "p", .data = "SENTINEL-startup-secret" } });
+    onZmuxEvent(@ptrCast(&shared), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "p", .data = "SENTINEL-startup-secret" } });
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const capture = try tmp.dir.createFile("stderr", .{ .read = true });
-    defer capture.close();
+    const capture = try tmp.dir.createFile(platform.io(), "stderr", .{ .read = true });
+    defer capture.close(platform.io());
     {
-        const previous = try std.posix.dup(std.posix.STDERR_FILENO);
-        defer std.posix.close(previous);
-        try std.posix.dup2(capture.handle, std.posix.STDERR_FILENO);
-        defer std.posix.dup2(previous, std.posix.STDERR_FILENO) catch unreachable;
+        const previous = try platform.dup(std.posix.STDERR_FILENO);
+        defer platform.close(previous);
+        try platform.dup2(capture.handle, std.posix.STDERR_FILENO);
+        defer platform.dup2(previous, std.posix.STDERR_FILENO) catch unreachable;
         reportFailure(&shared, false, "startup timeout", .{});
         shared.startup_done.store(true, .seq_cst);
-        onZmuxEvent(@ptrCast(&shared), .{ .pane_output = .{ .pane_id = "p", .data = "x" ** 2200 ++ "recent-output" } });
+        onZmuxEvent(@ptrCast(&shared), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "p", .data = repeat("x", 2200) ++ "recent-output" } });
         reportFailure(&shared, true, "stop timeout", .{});
     }
-    try capture.seekTo(0);
-    const logged = try capture.readToEndAlloc(testing.allocator, 4096);
+    try platform.seekFile(capture, 0);
+    const logged = try platform.readFileAlloc(capture, testing.allocator, 4096);
     defer testing.allocator.free(logged);
     try testing.expect(std.mem.indexOf(u8, logged, "startup timeout") != null);
     try testing.expect(std.mem.indexOf(u8, logged, "SENTINEL") == null);
@@ -828,7 +828,7 @@ test "chunked paste observes interrupts and deadlines before the second chunk or
         const deadline = start + (if (cancel) @as(i128, 60 * std.time.ns_per_s) else 20 * std.time.ns_per_ms);
         try testing.expectError(
             if (cancel) error.Interrupted else error.StopTimeout,
-            typePromptUntil(&sink, "x" ** (64 * 1024), std.time.ns_per_s, std.time.ns_per_s, deadline),
+            typePromptUntil(&sink, repeat("x", 64 * 1024), std.time.ns_per_s, std.time.ns_per_s, deadline),
         );
         try testing.expect(sink.writes <= 2);
         try testing.expect(monotonicNs() - start < std.time.ns_per_s);
@@ -912,16 +912,16 @@ test "run: StopFailure preserves transcript usage and turns" {
 test "shell refuses to exec after a previously validated cwd disappears" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.makeDir("it's here");
-    const cwd = try tmp.dir.realpathAlloc(testing.allocator, "it's here");
+    try tmp.dir.createDir(platform.io(), "it's here", .default_dir);
+    const cwd = try platform.realPathAlloc(tmp.dir, "it's here", testing.allocator);
     defer testing.allocator.free(cwd);
     const command = try buildShellCommandInDir(testing.allocator, &.{ "/bin/echo", "unexpected" }, cwd);
     defer testing.allocator.free(command);
-    try tmp.dir.deleteDir("it's here");
-    const res = try std.process.Child.run(.{ .allocator = testing.allocator, .argv = &.{ "/bin/sh", "-c", command } });
+    try tmp.dir.deleteDir(platform.io(), "it's here");
+    const res = try std.process.run(testing.allocator, testing.io, .{ .argv = &.{ "/bin/sh", "-c", command } });
     defer testing.allocator.free(res.stdout);
     defer testing.allocator.free(res.stderr);
-    try testing.expectEqual(126, res.term.Exited);
+    try testing.expectEqual(126, res.term.exited);
     try testing.expectEqualStrings("", res.stdout);
 }
 
@@ -941,7 +941,7 @@ test "run: transcript idle timeout waits for PTY progress and ends a silent turn
         .timeout_ms = 5000,
         .transcript_idle_timeout_ms = 250,
     }));
-    try tmp.dir.access("still-running", .{});
+    try tmp.dir.access(platform.io(), "still-running", .{});
 }
 
 fn concurrentPaneOutput(shared: *SharedState, seed: u64) void {
@@ -949,8 +949,8 @@ fn concurrentPaneOutput(shared: *SharedState, seed: u64) void {
     const random = generator.random();
     for (0..256) |_| {
         const count = random.uintAtMost(usize, 16);
-        const packet = "x" ** 16 ++ "\x1b[c";
-        onZmuxEvent(@ptrCast(shared), .{ .pane_output = .{ .pane_id = "p", .data = packet[count..] } });
+        const packet = repeat("x", 16) ++ "\x1b[c";
+        onZmuxEvent(@ptrCast(shared), .{ .pane_output = .{ .offset = 0, .generation = 0, .pane_id = "p", .data = packet[count..] } });
         if (random.boolean()) std.Thread.yield() catch {};
     }
 }
@@ -963,5 +963,9 @@ test "concurrent pane outputs preserve every DEC reply under arbitrary interleav
         defer thread.join();
         concurrentPaneOutput(&shared, 71);
     }
-    try testing.expectEqualStrings("\x1b[?1;2c" ** 512, shared.pending_to_pty.items);
+    try testing.expectEqualStrings(repeat("\x1b[?1;2c", 512), shared.pending_to_pty.items);
 }
+
+const repeat = @import("repeat").bytes;
+
+const platform = @import("platform");

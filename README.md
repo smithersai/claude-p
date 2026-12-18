@@ -263,7 +263,7 @@ Failure messages on stderr carry the stage, cause, status, timings, and PTY byte
 
 ## As a Zig library
 
-Requires Zig **0.15.2** (matching `zmux`'s `comptime` version pin).
+Requires Zig **0.17.1** and uses `zmux` v0.5.0.
 
 ```bash
 zig fetch --save=claude_p git+https://github.com/smithersai/claude-p
@@ -298,7 +298,7 @@ The Zig API (`claude_p.Options`) also exposes hook/settings composition via `ext
 ```bash
 git clone https://github.com/smithersai/claude-p
 cd claude-p
-zig build -Doptimize=ReleaseSafe               # requires Zig 0.15.2
+zig build -Doptimize=ReleaseSafe               # requires Zig 0.17.1
 zig build test --summary all                   # unit, property & fuzz-corpus tests (no external claude needed)
 zig build fuzz                                 # deterministic adversarial fuzzer (CLI, flags, env, JSONL, PTY)
 zig build bench -Doptimize=ReleaseFast         # hot-path benchmarks (pass `-- --smoke` for fast CI check)

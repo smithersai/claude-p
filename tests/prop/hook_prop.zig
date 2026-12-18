@@ -439,9 +439,11 @@ fn deepDoc(a: Allocator, depth: usize, arrays: bool) ![]u8 {
 }
 
 const event_pool = [_][]const u8{
-    "SessionStart",  "UserPromptSubmit", "Stop",           "Stop",    "PreToolUse", "PostToolUse", "Notification",
-    "SubagentStop",  "PreCompact",       "hooks",          "stop",    "Stop ",      " Stop",       "STOP",
-    "SessionStart2", "Stop\x00",         "é勾\u{1F600}", "a\"b\\c", "__proto__",  "matcher",     "*",
+    "SessionStart",  "UserPromptSubmit", "Stop",    "Stop", "PreToolUse", "PostToolUse", "Notification",
+    "SubagentStop",  "PreCompact",       "hooks",   "stop", "Stop ",      " Stop",       "STOP",
+    "SessionStart2", "Stop\x00",
+    "é勾\u{1F600}",
+    "a\"b\\c",       "__proto__",        "matcher", "*",
 };
 
 const command_pool = [_][]const u8{
@@ -720,14 +722,14 @@ fn checkSettings(
 
 /// Count this process's harness directories under the temp root.
 fn countOwnTmpDirs() !usize {
-    const root = std.posix.getenv("TMPDIR") orelse "/tmp";
+    const root = platform.getenv("TMPDIR") orelse "/tmp";
     var prefix_buf: [64]u8 = undefined;
-    const prefix = try std.fmt.bufPrint(&prefix_buf, "claude-p-{d}-", .{std.posix.system.getpid()});
-    var dir = try std.fs.cwd().openDir(root, .{ .iterate = true });
-    defer dir.close();
+    const prefix = try std.fmt.bufPrint(&prefix_buf, "claude-p-{d}-", .{std.c.getpid()});
+    var dir = try std.Io.Dir.cwd().openDir(platform.io(), root, .{ .iterate = true });
+    defer dir.close(platform.io());
     var n: usize = 0;
     var it = dir.iterate();
-    while (try it.next()) |e| {
+    while (try it.next(platform.io())) |e| {
         if (std.mem.startsWith(u8, e.name, prefix)) n += 1;
     }
     return n;
@@ -809,7 +811,7 @@ fn fuzzParseLine(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: parseLine never panics and keeps its structural invariant" {
-    try testing.fuzz({}, fuzzParseLine, .{ .corpus = &.{
+    try raw_fuzz.run({}, fuzzParseLine, .{ .corpus = &.{
         "\t\t\t\t",
         "\n\n\n\n",
         "\r\r\r\r",
@@ -840,7 +842,7 @@ test "fuzz: parseLine never panics and keeps its structural invariant" {
         "nope-no-tab",
         "no tab but newline\n",
         "Stop\\t{}",
-        "Stop\t" ++ "x" ** 4096 ++ "\n",
+        "Stop\t" ++ repeat("x", 4096) ++ "\n",
         "StopFailure\t{\"error\":\"rate_limit\"}\n",
         "0123456789abcdef\tStop\t{}\n",
         "0123456789abcdef\tStop\t{\"a\":\"b\tc\"}\r\n",
@@ -1001,7 +1003,7 @@ fn fuzzExtractors(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: extractors never crash or leak on arbitrary payloads" {
-    try testing.fuzz({}, fuzzExtractors, .{ .corpus = &.{
+    try raw_fuzz.run({}, fuzzExtractors, .{ .corpus = &.{
         "{  }",
         "[  ]",
         "null",
@@ -1035,11 +1037,11 @@ test "fuzz: extractors never crash or leak on arbitrary payloads" {
         "\xef\xbb\xbf{\"prompt\":\"bom\"}",
         " \n\t{ \"prompt\" : \"ws\" } \r\n",
         "{\"prompt\":\"\xf0\x9f\x98\x80\xe2\x80\xa8\"}",
-        "[" ** 2000 ++ "]" ** 2000,
-        "{\"a\":" ** 500 ++ "{\"prompt\":\"deep\"}" ++ "}" ** 500,
-        "{\"prompt\":\"" ++ "A" ** 5000 ++ "\"}",
-        "{\"prompt\":\"" ++ "\\u0041" ** 500 ++ "\"}",
-        "[" ** 5000,
+        repeat("[", 2000) ++ repeat("]", 2000),
+        repeat("{\"a\":", 500) ++ "{\"prompt\":\"deep\"}" ++ repeat("}", 500),
+        "{\"prompt\":\"" ++ repeat("A", 5000) ++ "\"}",
+        "{\"prompt\":\"" ++ repeat("\\u0041", 500) ++ "\"}",
+        repeat("[", 5000),
         "{\"prompt\":\"unterminated",
         "{\"prompt\":\"x\"}\x00",
         "{'prompt':'single'}",
@@ -1233,7 +1235,7 @@ test "oom: extractors return OutOfMemory cleanly and never swallow it" {
         "{\"prompt\":\"truncated",
         "[[[[{\"prompt\":\"x\"}]]]]",
         "not json at all",
-        "{\"a\":" ** 40 ++ "\"x\"" ++ "}" ** 40,
+        repeat("{\"a\":", 40) ++ "\"x\"" ++ repeat("}", 40),
     };
     for (payloads) |p| try testing.checkAllAllocationFailures(testing.allocator, Ctx.run, .{p});
 }
@@ -1387,14 +1389,14 @@ test "prop: relay command shell-quoting matches /bin/sh word splitting" {
             try want.append(a, 0);
         }
     }
-    const res = try std.process.Child.run(.{
-        .allocator = a,
+    const res = try runShell(a, .{
         .argv = &.{ "/bin/sh", "-c", script.items },
-        .max_output_bytes = 1 << 20,
+        .stdout_limit = .limited(1 << 20),
+        .stderr_limit = .limited(1 << 20),
     });
     errdefer reportTrial("real sh", seed, 0);
     try testing.expectEqualStrings("", res.stderr);
-    try testing.expectEqual(@as(u8, 0), res.term.Exited);
+    try testing.expectEqual(@as(u8, 0), res.term.exited);
     try testing.expectEqualSlices(u8, want.items, res.stdout);
 }
 
@@ -1470,7 +1472,7 @@ test "prop: nesting depth boundary is exact" {
     const under_hooks = try std.mem.concat(a, u8, &.{ "{\"hooks\":", try deepDoc(a, limit, true), "}" });
     try testing.expectError(error.InvalidExtraSettings, hook.buildSettingsJson(a, "/tmp/hook.sh", .{ .extra_settings_json = under_hooks }));
     // Brackets inside strings and keys are not nesting.
-    const in_strings = "{\"" ++ "[" ** 300 ++ "\":\"" ++ "{" ** 300 ++ "\\\"[[\\\\\"}";
+    const in_strings = "{\"" ++ repeat("[", 300) ++ "\":\"" ++ repeat("{", 300) ++ "\\\"[[\\\\\"}";
     const json = try hook.buildSettingsJson(a, "/tmp/hook.sh", .{ .extra_settings_json = in_strings });
     try checkSettings(a, json, "/tmp/hook.sh", &.{}, in_strings);
 }
@@ -1482,7 +1484,7 @@ test "prop: createWithOptions builds a working harness and cleans up (64 trials)
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const tmp_root = std.posix.getenv("TMPDIR") orelse "/tmp";
+    const tmp_root = platform.getenv("TMPDIR") orelse "/tmp";
 
     var lc = try LeakCheck.init();
     defer lc.deinit();
@@ -1504,9 +1506,9 @@ test "prop: createWithOptions builds a working harness and cleans up (64 trials)
         try testing.expect(std.fs.path.isAbsolute(h.tmp_dir));
         try testing.expect(std.mem.startsWith(u8, h.tmp_dir, tmp_root));
         // The directory is private and its name ends in 64 random bits.
-        const dir_stat = try std.fs.cwd().statFile(h.tmp_dir);
-        try testing.expectEqual(std.fs.File.Kind.directory, dir_stat.kind);
-        try testing.expectEqual(@as(std.fs.File.Mode, 0o700), dir_stat.mode & 0o777);
+        const dir_stat = try std.Io.Dir.cwd().statFile(platform.io(), h.tmp_dir, .{});
+        try testing.expectEqual(std.Io.File.Kind.directory, dir_stat.kind);
+        try testing.expectEqual(@as(std.posix.mode_t, 0o700), dir_stat.permissions.toMode() & 0o777);
         try testing.expect(isNonceShaped(h.tmp_dir[h.tmp_dir.len - 16 ..]));
         try testing.expectEqual(@as(u8, '-'), h.tmp_dir[h.tmp_dir.len - 17]);
         // The script embeds this run's FIFO path and nonce.
@@ -1514,7 +1516,7 @@ test "prop: createWithOptions builds a working harness and cleans up (64 trials)
         try testing.expectEqualSlices(
             u8,
             try hook.buildScript(a, h.fifo_path, &h.nonce),
-            try std.fs.cwd().readFileAlloc(a, h.script_path, 1 << 16),
+            try std.Io.Dir.cwd().readFileAlloc(platform.io(), h.script_path, a, .limited(1 << 16)),
         );
         try testing.expect(std.mem.indexOf(u8, h.tmp_dir, "/.claude") == null);
         try testing.expect(std.mem.startsWith(u8, h.fifo_path, h.tmp_dir));
@@ -1523,19 +1525,19 @@ test "prop: createWithOptions builds a working harness and cleans up (64 trials)
         try testing.expect(std.mem.endsWith(u8, h.script_path, "/hook.sh"));
         if (trial % 32 == 0) try testing.expectEqual(before + 1, try countOwnTmpDirs());
 
-        const fifo_stat = try std.fs.cwd().statFile(h.fifo_path);
-        try testing.expectEqual(std.fs.File.Kind.named_pipe, fifo_stat.kind);
-        try testing.expectEqual(@as(std.fs.File.Mode, 0o600), fifo_stat.mode & 0o777);
-        const script_stat = try std.fs.cwd().statFile(h.script_path);
-        try testing.expectEqual(std.fs.File.Kind.file, script_stat.kind);
-        try testing.expectEqual(@as(std.fs.File.Mode, 0o700), script_stat.mode & 0o777);
+        const fifo_stat = try std.Io.Dir.cwd().statFile(platform.io(), h.fifo_path, .{});
+        try testing.expectEqual(std.Io.File.Kind.named_pipe, fifo_stat.kind);
+        try testing.expectEqual(@as(std.posix.mode_t, 0o600), fifo_stat.permissions.toMode() & 0o777);
+        const script_stat = try std.Io.Dir.cwd().statFile(platform.io(), h.script_path, .{});
+        try testing.expectEqual(std.Io.File.Kind.file, script_stat.kind);
+        try testing.expectEqual(@as(std.posix.mode_t, 0o700), script_stat.permissions.toMode() & 0o777);
 
         try checkSettings(a, h.settings_json, h.script_path, extra_hooks, extra);
 
         const tmp_dir = try a.dupe(u8, h.tmp_dir);
         h.deinit();
         live = false;
-        try testing.expectError(error.FileNotFound, std.fs.cwd().access(tmp_dir, .{}));
+        try testing.expectError(error.FileNotFound, std.Io.Dir.cwd().access(platform.io(), tmp_dir, .{}));
         try lc.expectClean();
     }
     try testing.expectEqual(before, try countOwnTmpDirs());
@@ -1556,13 +1558,13 @@ test "prop: payloads relayed through the real hook.sh round-trip end to end" {
     defer h.deinit();
 
     // Open the FIFO before any writer exists, as the driver does.
-    const fifo_z = try a.dupeZ(u8, h.fifo_path);
-    const fd = try std.posix.openZ(fifo_z, .{ .ACCMODE = .RDONLY, .NONBLOCK = true }, 0);
-    defer std.posix.close(fd);
+    const fifo_z = try a.dupeSentinel(u8, h.fifo_path, 0);
+    const fd = try std.posix.openatZ(std.c.AT.FDCWD, fifo_z, .{ .ACCMODE = .RDONLY, .NONBLOCK = true }, 0);
+    defer platform.close(fd);
 
     // The script carries its own FIFO path: no CLAUDE_P_FIFO in the child env.
-    var env = try std.process.getEnvMap(a);
-    env.remove("CLAUDE_P_FIFO");
+    var env = try platform.getEnvMap(a);
+    _ = env.swapRemove("CLAUDE_P_FIFO");
     const root = try std.json.parseFromSliceLeaky(std.json.Value, a, h.settings_json, .{});
 
     // One shell process runs the exact relay command string for each event
@@ -1589,14 +1591,13 @@ test "prop: payloads relayed through the real hook.sh round-trip end to end" {
         try script.appendSlice(a, payloads[i]);
         try script.appendSlice(a, "\nCLAUDE_P_PROP_EOF\n");
     }
-    const res = try std.process.Child.run(.{
-        .allocator = a,
+    const res = try runShell(a, .{
         .argv = &.{ "/bin/sh", "-c", script.items },
-        .env_map = &env,
+        .environ_map = &env,
     });
     errdefer reportTrial("hook.sh relay", seed, 0);
     try testing.expectEqualStrings("", res.stderr);
-    try testing.expectEqual(@as(u8, 0), res.term.Exited);
+    try testing.expectEqual(@as(u8, 0), res.term.exited);
 
     var buf: [1 << 16]u8 = undefined;
     var len: usize = 0;
@@ -1666,7 +1667,7 @@ fn fuzzSettingsJson(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: buildSettingsJson with arbitrary extra_settings_json bytes" {
-    try testing.fuzz({}, fuzzSettingsJson, .{ .corpus = &.{
+    try raw_fuzz.run({}, fuzzSettingsJson, .{ .corpus = &.{
         " { } ",
         "null",
         "[  ]",
@@ -1694,14 +1695,14 @@ test "fuzz: buildSettingsJson with arbitrary extra_settings_json bytes" {
         "{\"n\":[0,-0,1e400,-1E-400,123456789012345678901234567890,1.0e00]}",
         "{\"s\":\"\\ud83d\\ude00\\u2028\\\"\\\\\\/\\b\\f\\n\\r\\t\"}",
         "{\"s\":\"\xf0\x9f\x98\x80\xe2\x80\xa8\x7f\"}",
-        "{\"a\":" ++ "[" ** 126 ++ "]" ** 126 ++ "}",
-        "{\"a\":" ++ "[" ** 127 ++ "]" ** 127 ++ "}",
-        "{\"a\":" ++ "[" ** 128 ++ "]" ** 128 ++ "}",
-        "{\"a\":" ++ "[" ** 255 ++ "]" ** 255 ++ "}",
-        "{\"a\":" ++ "[" ** 256 ++ "]" ** 256 ++ "}",
-        "{\"a\":" ++ "{\"b\":" ** 300 ++ "1" ++ "}" ** 300 ++ "}",
-        "{\"a\":\"" ++ "[{" ** 200 ++ "\"}",
-        "{\"hooks\":" ++ "[" ** 300 ++ "]" ** 300 ++ "}",
+        "{\"a\":" ++ repeat("[", 126) ++ repeat("]", 126) ++ "}",
+        "{\"a\":" ++ repeat("[", 127) ++ repeat("]", 127) ++ "}",
+        "{\"a\":" ++ repeat("[", 128) ++ repeat("]", 128) ++ "}",
+        "{\"a\":" ++ repeat("[", 255) ++ repeat("]", 255) ++ "}",
+        "{\"a\":" ++ repeat("[", 256) ++ repeat("]", 256) ++ "}",
+        "{\"a\":" ++ repeat("{\"b\":", 300) ++ "1" ++ repeat("}", 300) ++ "}",
+        "{\"a\":\"" ++ repeat("[{", 200) ++ "\"}",
+        "{\"hooks\":" ++ repeat("[", 300) ++ repeat("]", 300) ++ "}",
         "{\"permissions\":{\"allow\":[\"Bash(ls:*)\"],\"deny\":[]},\"env\":{\"A\":\"1\"}}",
     } });
 }
@@ -1764,7 +1765,7 @@ fn fuzzSettingsStructured(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: buildSettingsJson with byte-decoded path, hooks, and settings" {
-    try testing.fuzz({}, fuzzSettingsStructured, .{ .corpus = &.{
+    try raw_fuzz.run({}, fuzzSettingsStructured, .{ .corpus = &.{
         "\x00\x00\x00\x00",
         "\x0c/tmp/hook.sh\x00\x00",
         "\x0c/tmp/hook.sh\x02\x02\x07echo hi\x05\x04Evnt\x03a|b\x01{\"model\":\"opus\"}",
@@ -1777,7 +1778,7 @@ test "fuzz: buildSettingsJson with byte-decoded path, hooks, and settings" {
         "\x04\xf0\x9f\x98\x80\x02\x05\x04\xe5\x8b\xbe\x21\x06\"}]}],\x05\x05hooks\x01x\x01{\"hooks\":{\"Stop\":[]}}",
         "\x01-\x01\x03\x01\"\x01[]",
         "\x01-\x01\x03\x01\\\x01{\"a\":1} x",
-        "\x03a\nb\x00\x01{\"a\":" ++ "[" ** 130 ++ "]" ** 130 ++ "}",
+        "\x03a\nb\x00\x01{\"a\":" ++ repeat("[", 130) ++ repeat("]", 130) ++ "}",
     } });
 }
 
@@ -1819,7 +1820,7 @@ test "oom: buildSettingsJson and createWithOptions fail cleanly at every allocat
         .{ .extra_settings_json = "{\"a\":[1,2" },
         .{ .extra_settings_json = "[\"not\",\"an\",\"object\"]" },
         .{ .extra_settings_json = "{\"a\":\"\\ud800\"}" },
-        .{ .extra_settings_json = "{\"a\":" ++ "[" ** 200 ++ "]" ** 200 ++ "}" },
+        .{ .extra_settings_json = "{\"a\":" ++ repeat("[", 200) ++ repeat("]", 200) ++ "}" },
         .{ .extra_hooks = &.{.{ .event = "", .command = "x" }}, .extra_settings_json = "{\"a\":1}" },
         .{ .extra_hooks = &.{.{ .event = "Stop", .command = "\xff" }} },
     };
@@ -1856,6 +1857,18 @@ test "oom: buildSettingsJson and createWithOptions fail cleanly at every allocat
 // Round 1 fixes: nonce relay, StopFailure, disableAllHooks, TMPDIR handling
 // ---------------------------------------------------------------------------
 
+fn runShell(allocator: std.mem.Allocator, options: std.process.RunOptions) !std.process.RunResult {
+    // The TMPDIR tests use libc to change the environment. Darwin spawn scans
+    // the I/O backend's startup block, which can be stale after that change.
+    var env = try platform.getEnvMap(allocator);
+    defer env.deinit();
+    const block = try env.createPosixBlock(allocator, .{});
+    defer block.deinit(allocator);
+    var io: std.Io.Threaded = .init(testing.allocator, .{ .environ = .{ .block = block } });
+    defer io.deinit();
+    return std.process.run(allocator, io.io(), options);
+}
+
 extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
 extern "c" fn unsetenv(name: [*:0]const u8) c_int;
 
@@ -1864,7 +1877,7 @@ const TmpdirOverride = struct {
     saved: ?[:0]u8,
 
     fn set(value: ?[:0]const u8) !TmpdirOverride {
-        const saved: ?[:0]u8 = if (std.posix.getenv("TMPDIR")) |old| try testing.allocator.dupeZ(u8, old) else null;
+        const saved: ?[:0]u8 = if (platform.getenv("TMPDIR")) |old| try testing.allocator.dupeSentinel(u8, old, 0) else null;
         if (value) |v| {
             try testing.expectEqual(@as(c_int, 0), setenv("TMPDIR", v.ptr, 1));
         } else {
@@ -2115,7 +2128,7 @@ test "resolveTmpRoot: absolute for every input, /tmp when unset or empty" {
         defer a.free(root);
         try testing.expectEqualStrings("/tmp", root);
     }
-    const cwd = try std.fs.cwd().realpathAlloc(a, ".");
+    const cwd = try platform.realPathAlloc(std.Io.Dir.cwd(), ".", a);
     defer a.free(cwd);
     for ([_][]const u8{ ".", "./", "./." }) |rel| {
         const root = try hook.resolveTmpRoot(a, rel);
@@ -2137,8 +2150,8 @@ test "createWithOptions: unset or empty TMPDIR falls back to /tmp" {
         var h = try hook.create(testing.allocator);
         defer h.deinit();
         try testing.expect(std.mem.startsWith(u8, h.tmp_dir, "/tmp/claude-p-"));
-        const st = try std.fs.cwd().statFile(h.tmp_dir);
-        try testing.expectEqual(@as(std.fs.File.Mode, 0o700), st.mode & 0o777);
+        const st = try std.Io.Dir.cwd().statFile(platform.io(), h.tmp_dir, .{});
+        try testing.expectEqual(@as(std.posix.mode_t, 0o700), st.permissions.toMode() & 0o777);
     }
 }
 
@@ -2149,8 +2162,8 @@ test "createWithOptions: relative TMPDIR yields absolute paths that survive a ch
 
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const abs_root = try tmp.dir.realpathAlloc(a, ".");
-    const rel_root = try a.dupeZ(u8, ".zig-cache/tmp/" ++ tmp.sub_path);
+    const abs_root = try platform.realPathAlloc(tmp.dir, ".", a);
+    const rel_root = try a.dupeSentinel(u8, ".zig-cache/tmp/" ++ tmp.sub_path, 0);
     try testing.expect(!std.fs.path.isAbsolute(rel_root));
 
     const override = try TmpdirOverride.set(rel_root);
@@ -2162,26 +2175,25 @@ test "createWithOptions: relative TMPDIR yields absolute paths that survive a ch
         try testing.expect(std.fs.path.isAbsolute(path));
         try testing.expect(std.mem.startsWith(u8, path, abs_root));
     }
-    const st = try std.fs.cwd().statFile(h.tmp_dir);
-    try testing.expectEqual(@as(std.fs.File.Mode, 0o700), st.mode & 0o777);
+    const st = try std.Io.Dir.cwd().statFile(platform.io(), h.tmp_dir, .{});
+    try testing.expectEqual(@as(std.posix.mode_t, 0o700), st.permissions.toMode() & 0o777);
 
     // Run the relay command from another directory with no CLAUDE_P_FIFO.
-    const fd = try std.posix.openZ(try a.dupeZ(u8, h.fifo_path), .{ .ACCMODE = .RDONLY, .NONBLOCK = true }, 0);
-    defer std.posix.close(fd);
-    var env = try std.process.getEnvMap(a);
-    env.remove("CLAUDE_P_FIFO");
+    const fd = try std.posix.openatZ(std.c.AT.FDCWD, try a.dupeSentinel(u8, h.fifo_path, 0), .{ .ACCMODE = .RDONLY, .NONBLOCK = true }, 0);
+    defer platform.close(fd);
+    var env = try platform.getEnvMap(a);
+    _ = env.swapRemove("CLAUDE_P_FIFO");
     const root = try std.json.parseFromSliceLeaky(std.json.Value, a, h.settings_json, .{});
     const cmd = root.object.get("hooks").?.object.get("StopFailure").?.array.items[0]
         .object.get("hooks").?.array.items[0].object.get("command").?.string;
     const payload = "{\"error\":\"rate_limit\"}";
-    const res = try std.process.Child.run(.{
-        .allocator = a,
+    const res = try runShell(a, .{
         .argv = &.{ "/bin/sh", "-c", try std.mem.concat(a, u8, &.{ "printf '%s' '", payload, "' | ", cmd }) },
-        .env_map = &env,
-        .cwd = "/",
+        .environ_map = &env,
+        .cwd = .{ .path = "/" },
     });
     try testing.expectEqualStrings("", res.stderr);
-    try testing.expectEqual(@as(u8, 0), res.term.Exited);
+    try testing.expectEqual(@as(u8, 0), res.term.exited);
 
     var buf: [4096]u8 = undefined;
     const got = try drainFifo(fd, &buf);
@@ -2199,28 +2211,28 @@ test "hook.sh: ignores CLAUDE_P_FIFO when the embedded FIFO is gone" {
 
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const dir = try tmp.dir.realpathAlloc(a, ".");
+    const dir = try platform.realPathAlloc(tmp.dir, ".", a);
     const script_path = try std.fs.path.join(a, &.{ dir, "it's hook.sh" });
     const sink = try std.fs.path.join(a, &.{ dir, "sink" });
     const nonce = "00112233aabbccdd";
-    try tmp.dir.writeFile(.{
+    try tmp.dir.writeFile(platform.io(), .{
         .sub_path = "it's hook.sh",
         .data = try hook.buildScript(a, try std.fs.path.join(a, &.{ dir, "gone's.fifo" }), nonce),
     });
 
-    var env = try std.process.getEnvMap(a);
-    env.remove("CLAUDE_P_FIFO");
+    var env = try platform.getEnvMap(a);
+    _ = env.swapRemove("CLAUDE_P_FIFO");
     const argv = [_][]const u8{ "/bin/sh", script_path, "Stop" };
 
     // No embedded FIFO and no CLAUDE_P_FIFO: fail loudly, write nothing.
-    const missing = try std.process.Child.run(.{ .allocator = a, .argv = &argv, .env_map = &env });
-    try testing.expect(missing.term.Exited != 0);
-    try testing.expectError(error.FileNotFound, tmp.dir.access("sink", .{}));
+    const missing = try runShell(a, .{ .argv = &argv, .environ_map = &env });
+    try testing.expect(missing.term.exited != 0);
+    try testing.expectError(error.FileNotFound, tmp.dir.access(platform.io(), "sink", .{}));
 
     try env.put("CLAUDE_P_FIFO", sink);
-    const res = try std.process.Child.run(.{ .allocator = a, .argv = &argv, .env_map = &env });
-    try testing.expect(res.term.Exited != 0);
-    try testing.expectError(error.FileNotFound, tmp.dir.access("sink", .{}));
+    const res = try runShell(a, .{ .argv = &argv, .environ_map = &env });
+    try testing.expect(res.term.exited != 0);
+    try testing.expectError(error.FileNotFound, tmp.dir.access(platform.io(), "sink", .{}));
 }
 
 test "createWithOptions: harness directories never collide and nonces never repeat (48 harnesses)" {
@@ -2245,3 +2257,9 @@ test "createWithOptions: harness directories never collide and nonces never repe
     }
     try testing.expectEqual(before + 48, try countOwnTmpDirs());
 }
+
+const repeat = @import("repeat").bytes;
+
+const platform = @import("platform");
+
+const raw_fuzz = @import("../raw_fuzz.zig");

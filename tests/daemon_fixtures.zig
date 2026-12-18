@@ -50,24 +50,24 @@ test "daemon reports spontaneous child exit before readiness, while idle, and du
         var tmp = testing.tmpDir(.{});
         defer tmp.cleanup();
         {
-            const script = try tmp.dir.createFile("child", .{ .mode = 0o700 });
-            defer script.close();
-            try script.writeAll("#!/bin/sh\nset -eu\n");
-            try script.writeAll(case.script);
+            const script = try tmp.dir.createFile(platform.io(), "child", .{ .permissions = .fromMode(0o700) });
+            defer script.close(platform.io());
+            try script.writeStreamingAll(platform.io(), "#!/bin/sh\nset -eu\n");
+            try script.writeStreamingAll(platform.io(), case.script);
         }
-        const path = try tmp.dir.realpathAlloc(testing.allocator, "child");
+        const path = try platform.realPathAlloc(tmp.dir, "child", testing.allocator);
         defer testing.allocator.free(path);
-        const pipe = try std.posix.pipe();
-        defer std.posix.close(pipe[0]);
+        const pipe = try platform.pipe();
+        defer platform.close(pipe[0]);
         // Keep stdin live past the child exit. Bound the fixture even if an
         // idle daemon regresses to waiting indefinitely for the next frame.
         var finished = std.atomic.Value(bool).init(false);
         const closer = try std.Thread.spawn(.{}, struct {
             fn close(fd: std.posix.fd_t, done: *std.atomic.Value(bool)) void {
-                defer std.posix.close(fd);
+                defer platform.close(fd);
                 for (0..500) |_| {
                     if (done.load(.seq_cst)) break;
-                    std.Thread.sleep(10 * std.time.ns_per_ms);
+                    platform.sleep(10 * std.time.ns_per_ms);
                 }
             }
         }.close, .{ pipe[1], &finished });
@@ -75,7 +75,7 @@ test "daemon reports spontaneous child exit before readiness, while idle, and du
             finished.store(true, .seq_cst);
             closer.join();
         }
-        if (case.input.len > 0) try (std.fs.File{ .handle = pipe[1] }).writeAll(case.input);
+        if (case.input.len > 0) try (std.Io.File{ .handle = pipe[1], .flags = .{ .nonblocking = false } }).writeStreamingAll(platform.io(), case.input);
         var out: std.Io.Writer.Allocating = .init(testing.allocator);
         defer out.deinit();
         const code = try runWithIo(testing.allocator, .{
@@ -110,15 +110,15 @@ fn fixtureRunWithOptions(script: []const u8, input: []const u8, writer: *std.Io.
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     {
-        const exe = try tmp.dir.createFile("child", .{ .mode = 0o700 });
-        defer exe.close();
-        try exe.writeAll("#!/bin/sh\nset -eu\n");
-        try exe.writeAll(script);
+        const exe = try tmp.dir.createFile(platform.io(), "child", .{ .permissions = .fromMode(0o700) });
+        defer exe.close(platform.io());
+        try exe.writeStreamingAll(platform.io(), "#!/bin/sh\nset -eu\n");
+        try exe.writeStreamingAll(platform.io(), script);
     }
-    try tmp.dir.writeFile(.{ .sub_path = "stdin", .data = input });
-    const stdin = try tmp.dir.openFile("stdin", .{});
-    defer stdin.close();
-    const exe = try tmp.dir.realpathAlloc(testing.allocator, "child");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "stdin", .data = input });
+    const stdin = try tmp.dir.openFile(platform.io(), "stdin", .{});
+    defer stdin.close(platform.io());
+    const exe = try platform.realPathAlloc(tmp.dir, "child", testing.allocator);
     defer testing.allocator.free(exe);
     var opts = options;
     opts.claude_path = exe;
@@ -133,10 +133,10 @@ test "daemon responds to ping within 500 ms and cancels a 64 KiB paste before En
     defer tmp.cleanup();
     // The child doubles as the hub. A FIFO lets it send the control frames
     // immediately after observing that the daemon has begun the paste.
-    const script = try tmp.dir.createFile("child", .{ .mode = 0o700 });
+    const script = try tmp.dir.createFile(platform.io(), "child", .{ .permissions = .fromMode(0o700) });
     {
-        defer script.close();
-        try script.writeAll("#!/bin/sh\nset -eu\n" ++ fixture_relay ++
+        defer script.close(platform.io());
+        try script.writeStreamingAll(platform.io(), "#!/bin/sh\nset -eu\n" ++ fixture_relay ++
             \\exec 3>frames
             \\printf '{"session_id":"fixture"}' | "$relay" SessionStart
             \\exec python3 -c '
@@ -150,10 +150,10 @@ test "daemon responds to ping within 500 ms and cancels a 64 KiB paste before En
             \\    data = first
             \\    while b"\x15" not in data and b"\r" not in data: data += os.read(0, 1024)
             \\    assert data.endswith(b"\x1b[201~\x15") and b"\r" not in data
-            \\    open("cancelled", "w").close()'
+            \\    open("cancelled", "w").close(platform.io())'
         );
     }
-    const exe = try tmp.dir.realpathAlloc(testing.allocator, "child");
+    const exe = try platform.realPathAlloc(tmp.dir, "child", testing.allocator);
     defer testing.allocator.free(exe);
     const cwd = std.fs.path.dirname(exe).?;
     const fifo = try std.fs.path.joinZ(testing.allocator, &.{ cwd, "frames" });
@@ -163,8 +163,8 @@ test "daemon responds to ping within 500 ms and cancels a 64 KiB paste before En
     };
     try testing.expectEqual(0, c.mkfifo(fifo, 0o600));
     // Keep the hub side open through child exit on both Darwin and Linux.
-    const input = try std.posix.openZ(fifo, .{ .ACCMODE = .RDWR, .NONBLOCK = true, .CLOEXEC = true }, 0);
-    defer std.posix.close(input);
+    const input = try std.posix.openatZ(std.c.AT.FDCWD, fifo, .{ .ACCMODE = .RDWR, .NONBLOCK = true, .CLOEXEC = true }, 0);
+    defer platform.close(input);
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     defer out.deinit();
     const code = try runWithIo(testing.allocator, .{
@@ -174,8 +174,8 @@ test "daemon responds to ping within 500 ms and cancels a 64 KiB paste before En
         .idle_progress_timeout_ms = 3000,
     }, input, &out.writer);
     try testing.expectEqual(2, code);
-    try tmp.dir.access("cancelled", .{});
-    const sent = try tmp.dir.readFileAlloc(testing.allocator, "sent_ms", 32);
+    try tmp.dir.access(platform.io(), "cancelled", .{});
+    const sent = try tmp.dir.readFileAlloc(platform.io(), "sent_ms", testing.allocator, .limited(32));
     defer testing.allocator.free(sent);
     var lines = std.mem.tokenizeScalar(u8, out.written(), '\n');
     _ = lines.next() orelse return error.MissingInit;
@@ -340,7 +340,7 @@ test "daemon StopFailure without hook text preserves transcript text" {
 test "daemon rejects queue overflow without completing a turn" {
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     defer out.deinit();
-    try testing.expectEqual(2, try fixtureRun("sleep 0.2; exit 1", fixture_input ** (max_queued_prompts + 1), &out.writer));
+    try testing.expectEqual(2, try fixtureRun("sleep 0.2; exit 1", repeat(fixture_input, max_queued_prompts + 1), &out.writer));
     try testing.expectEqual(1, std.mem.count(u8, out.written(), "{\"type\":\"error\",\"error\":\"queue_full\"}"));
     try testing.expectEqual(1, std.mem.count(u8, out.written(), "\"type\":\"result\""));
 }
@@ -410,7 +410,7 @@ test "daemon recovers a matched turn on rotation or truncation and skips unmatch
     const a = testing.allocator;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const path = try tmp.dir.realpathAlloc(a, ".");
+    const path = try platform.realPathAlloc(tmp.dir, ".", a);
     defer a.free(path);
     var transcript: TurnTranscript = .{ .initial_resume = true };
     defer transcript.deinit(a);
@@ -427,15 +427,15 @@ test "daemon recovers a matched turn on rotation or truncation and skips unmatch
     defer out.deinit();
 
     // A late transcript with no matching user record may only supply Stop text.
-    try tmp.dir.writeFile(.{ .sub_path = "log", .data = history });
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "log", .data = history });
     try emitTurnResult(a, &out.writer, &transcript, "active", "{\"last_assistant_message\":\"fallback\"}", false, monotonicNs(), "s");
     try testing.expect(std.mem.indexOf(u8, out.written(), "old secret") == null);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"result\":\"fallback\"") != null);
     try testing.expect(transcript.initial_resume);
 
     // Same path, new inode with a verified turn boundary.
-    try tmp.dir.writeFile(.{ .sub_path = "replacement", .data = history ** 4 ++ user ++ answer });
-    try tmp.dir.rename("replacement", "log");
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "replacement", .data = repeat(history, 4) ++ user ++ answer });
+    try tmp.dir.rename("replacement", tmp.dir, "log", platform.io());
     transcript.refresh(a, "active", true);
     try testing.expectEqual(@as(?u64, history.len * 4), transcript.start);
     try testing.expect(!transcript.initial_resume);
@@ -443,7 +443,7 @@ test "daemon recovers a matched turn on rotation or truncation and skips unmatch
     const inode = transcript.inode;
 
     // Same inode, shorter file. A fresh cursor must begin at the new user entry.
-    try tmp.dir.writeFile(.{ .sub_path = "log", .data = history ++ user ++ answer });
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "log", .data = history ++ user ++ answer });
     transcript.refresh(a, "active", true);
     try testing.expectEqual(inode, transcript.inode);
     try testing.expectEqual(@as(?u64, history.len), transcript.start);
@@ -451,10 +451,14 @@ test "daemon recovers a matched turn on rotation or truncation and skips unmatch
     try testing.expect(std.mem.indexOf(u8, out.written(), "old secret") == null);
 
     // An in-turn path change invalidates that cursor even for equal-sized files.
-    try tmp.dir.writeFile(.{ .sub_path = "changed", .data = history });
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "changed", .data = history });
     const payload = try std.fmt.allocPrint(a, "{{\"transcript_path\":\"{s}/changed\"}}", .{path});
     defer a.free(payload);
     try transcript.observePath(a, payload);
     transcript.refresh(a, "active", true);
     try testing.expect(transcript.start == null and transcript.tailer == null);
 }
+
+const repeat = @import("repeat").bytes;
+
+const platform = @import("platform");

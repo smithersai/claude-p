@@ -28,7 +28,7 @@ const Cursor = struct {
     }
 
     fn int(self: *Cursor, comptime T: type) T {
-        var buf: [@sizeOf(T)]u8 = [_]u8{0} ** @sizeOf(T);
+        var buf: [@sizeOf(T)]u8 = @as([@sizeOf(T)]u8, @splat(0));
         const n = @min(@sizeOf(T), self.rem());
         if (n > 0) {
             @memcpy(buf[0..n], self.data[self.pos .. self.pos + n]);
@@ -58,9 +58,9 @@ fn fuzzReadFileRange(_: void, input: []const u8) anyerror!void {
 
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "turn.jsonl", .data = content });
-    const file = try tmp.dir.openFile("turn.jsonl", .{});
-    defer file.close();
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "turn.jsonl", .data = content });
+    const file = try tmp.dir.openFile(platform.io(), "turn.jsonl", .{});
+    defer file.close(platform.io());
 
     const start_pos: u64 = if (content.len == 0) start_raw % 32 else start_raw % (content.len + 32);
     const end_pos: u64 = if (content.len == 0) end_raw % 32 else end_raw % (content.len + 64);
@@ -78,7 +78,7 @@ fn fuzzReadFileRange(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: daemon.readFileRange handles arbitrary bounds and short pread without allocator corruption" {
-    try testing.fuzz({}, fuzzReadFileRange, .{
+    try raw_fuzz.run({}, fuzzReadFileRange, .{
         .corpus = &.{
             "\x00\x00\x05\x00hello",
             "\x00\x00\x20\x00short", // end_pos > file length (concurrent truncation)
@@ -92,12 +92,12 @@ test "fuzz: daemon.readFileRange handles arbitrary bounds and short pread withou
 test "prop: daemon.readFileRange clamps past EOF and leaks nothing on OOM" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(.{ .sub_path = "data.jsonl", .data = "0123456789abcdef" });
-    const file = try tmp.dir.openFile("data.jsonl", .{});
-    defer file.close();
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "data.jsonl", .data = "0123456789abcdef" });
+    const file = try tmp.dir.openFile(platform.io(), "data.jsonl", .{});
+    defer file.close(platform.io());
 
     const Ctx = struct {
-        fn call(alloc: std.mem.Allocator, f: std.fs.File) !void {
+        fn call(alloc: std.mem.Allocator, f: std.Io.File) !void {
             const slice = try daemon.readFileRange(alloc, f, 2, 100);
             defer alloc.free(slice);
             try testing.expectEqualStrings("23456789abcdef", slice);
@@ -152,11 +152,11 @@ test "fuzz: daemon.elapsedMs total over all i128 clock extremes" {
     std.mem.writeInt(i128, extreme_huge_pos[0..16], 0, .little);
     std.mem.writeInt(i128, extreme_huge_pos[16..32], std.math.maxInt(i128), .little);
 
-    try testing.fuzz({}, fuzzElapsedMs, .{
+    try raw_fuzz.run({}, fuzzElapsedMs, .{
         .corpus = &.{
             &extreme_min_max,
             &extreme_huge_pos,
-            &([_]u8{0} ** 32),
+            &(@as([32]u8, @splat(0))),
         },
     });
 }
@@ -192,7 +192,7 @@ fn fuzzPtyTrace(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: daemon.ptyTraceInterval total over arbitrary env values" {
-    try testing.fuzz({}, fuzzPtyTrace, .{
+    try raw_fuzz.run({}, fuzzPtyTrace, .{
         .corpus = &.{
             "   \t\r\n ",
             "0000",
@@ -271,7 +271,7 @@ fn fuzzDaemonEmitters(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: daemon.emitSystemInit, emitPong, and toDriverOptions" {
-    try testing.fuzz({}, fuzzDaemonEmitters, .{
+    try raw_fuzz.run({}, fuzzDaemonEmitters, .{
         .corpus = &.{
             "sid-123",
             "quote\"\\\n\r\t\x01\x1f",
@@ -420,7 +420,7 @@ fn fuzzDaemonStateMachine(_: void, input: []const u8) anyerror!void {
 }
 
 test "fuzz: daemon turn, interrupt, stale-Stop, and watchdog state machine" {
-    try testing.fuzz({}, fuzzDaemonStateMachine, .{
+    try raw_fuzz.run({}, fuzzDaemonStateMachine, .{
         .corpus = &.{
             "\x00\x01\x02\x06\x07\x10\x01\x02\x08\x05\x08\x0a",
             "\x00\x01\x02\x09\x08\x0a",
@@ -429,3 +429,7 @@ test "fuzz: daemon turn, interrupt, stale-Stop, and watchdog state machine" {
         },
     });
 }
+
+const platform = @import("platform");
+
+const raw_fuzz = @import("../raw_fuzz.zig");

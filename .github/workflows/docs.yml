@@ -38,10 +38,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Install zig 0.15.2
+      - name: Install zig 0.17.1
         uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
-          version: 0.15.2
+          version: 0.17.1
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:

@@ -33,7 +33,7 @@ test "prop: jsonNestingDepth never exceeds input length" {
 }
 
 test "fuzz: validateExtraSettings never panics on arbitrary bytes" {
-    try std.testing.fuzz({}, struct {
+    try raw_fuzz.run({}, struct {
         fn check(_: void, input: []const u8) !void {
             if (input.len == 0) return;
             settings.validateExtraSettings(std.testing.allocator, .{
@@ -47,3 +47,5 @@ test "fuzz: validateExtraSettings never panics on arbitrary bytes" {
         "not json",
     } });
 }
+
+const raw_fuzz = @import("../raw_fuzz.zig");

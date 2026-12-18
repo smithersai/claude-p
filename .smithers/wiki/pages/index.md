@@ -17,7 +17,7 @@ flowchart LR
 
 ## Purpose
 
-`claude-p` (v0.1.3) is a Zig 0.15.2 CLI and embeddable library that emulates `claude -p` by driving the interactive `claude` TUI inside an in-process `zmux` PTY session. It observes turn lifecycle events through a per-run nonce-tagged hook FIFO and formats `text`, `json`, or `stream-json` output.
+`claude-p` (v0.1.3) is a Zig 0.17.1 CLI and embeddable library that emulates `claude -p` by driving the interactive `claude` TUI inside an in-process `zmux` PTY session. It observes turn lifecycle events through a per-run nonce-tagged hook FIFO and formats `text`, `json`, or `stream-json` output.
 
 Key contract truths documented in `SPEC.md`:
 - `text` and `json` outputs match `claude -p`.

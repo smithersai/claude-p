@@ -493,13 +493,13 @@ pub const DaemonLoop = struct {
             try self.drainStdin(&read_buf, age);
             if (try self.checkExitAndTimeouts(now_ns, age)) |code| return code;
             if (childExited(self.shared, self.session)) {
-                std.Thread.sleep(5 * std.time.ns_per_ms);
+                platform.sleep(5 * std.time.ns_per_ms);
                 continue;
             }
             try self.checkInterruptAndWatchdog(now_ns, age);
             self.dispatchNextPrompt();
             self.stepPendingPaste();
-            std.Thread.sleep(5 * std.time.ns_per_ms);
+            platform.sleep(5 * std.time.ns_per_ms);
         }
     }
 };
@@ -595,7 +595,7 @@ test "DaemonLoop.handleHookEvent: UserPromptSubmit rejects truncated prompt" {
         .shared = &sh,
         .state = .busy,
         .injections = 1,
-        .active_prompt = try testing.allocator.dupe(u8, "a" ** 100),
+        .active_prompt = try testing.allocator.dupe(u8, repeat("a", 100)),
     };
     defer loop.deinit();
     try testing.expectEqual(@as(?u8, 2), try loop.handleHookEvent(.{ .event = .user_prompt_submit, .payload = "{\"prompt\":\"aaa\"}" }));
@@ -725,10 +725,10 @@ test "DaemonLoop: updateBusyTranscript is a no-op while idle" {
 }
 
 test "DaemonLoop: drainStdin handles ping frame over pipe" {
-    const p = try std.posix.pipe();
-    defer std.posix.close(p[0]);
-    _ = try std.posix.write(p[1], "{\"type\":\"ping\"}\n");
-    std.posix.close(p[1]);
+    const p = try platform.pipe();
+    defer platform.close(p[0]);
+    _ = try platform.write(p[1], "{\"type\":\"ping\"}\n");
+    platform.close(p[1]);
     var aw: std.Io.Writer.Allocating = .init(testing.allocator);
     defer aw.deinit();
     var sh: driver_mod.SharedState = .{ .session = undefined, .debug = false };
@@ -740,10 +740,10 @@ test "DaemonLoop: drainStdin handles ping frame over pipe" {
 }
 
 test "DaemonLoop: drainStdin enqueues user frame over pipe" {
-    const p = try std.posix.pipe();
-    defer std.posix.close(p[0]);
-    _ = try std.posix.write(p[1], "{\"type\":\"user\",\"content\":\"hello\"}\n");
-    std.posix.close(p[1]);
+    const p = try platform.pipe();
+    defer platform.close(p[0]);
+    _ = try platform.write(p[1], "{\"type\":\"user\",\"content\":\"hello\"}\n");
+    platform.close(p[1]);
     var aw: std.Io.Writer.Allocating = .init(testing.allocator);
     defer aw.deinit();
     var sh: driver_mod.SharedState = .{ .session = undefined, .debug = false };
@@ -755,10 +755,10 @@ test "DaemonLoop: drainStdin enqueues user frame over pipe" {
 }
 
 test "DaemonLoop: drainFifo parses nonced SessionStart from pipe" {
-    const fds = try std.posix.pipe2(.{ .NONBLOCK = true, .CLOEXEC = true });
-    defer std.posix.close(fds[0]);
-    defer std.posix.close(fds[1]);
-    _ = try std.posix.write(fds[1], "0123456789abcdef\tSessionStart\t{\"session_id\":\"s9\"}\n");
+    const fds = try platform.pipe2(.{ .NONBLOCK = true, .CLOEXEC = true });
+    defer platform.close(fds[0]);
+    defer platform.close(fds[1]);
+    _ = try platform.write(fds[1], "0123456789abcdef\tSessionStart\t{\"session_id\":\"s9\"}\n");
     var aw: std.Io.Writer.Allocating = .init(testing.allocator);
     defer aw.deinit();
     var sh: driver_mod.SharedState = .{ .session = undefined, .debug = false };
@@ -790,3 +790,7 @@ test "DaemonLoop: checkExitAndTimeouts returns 2 on child exit while idle" {
     try testing.expectEqual(@as(?u8, 2), try loop.checkExitAndTimeouts(100, 100));
     try testing.expect(std.mem.indexOf(u8, aw.written(), "child_exited") != null);
 }
+
+const repeat = @import("repeat").bytes;
+
+const platform = @import("platform");
