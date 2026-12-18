@@ -593,8 +593,19 @@ export function verifyPackList(jsonText) {
   } catch (err) {
     throw new Error(`npm pack --json printed invalid JSON: ${err.message}`);
   }
-  const entry = Array.isArray(data) ? data[0] : data;
-  const paths = new Set((entry && entry.files ? entry.files : []).map((f) => f.path));
+  // npm 12 keys the report by package name. Older versions returned an
+  // array or a single record. The staging directory contains one package.
+  let entry = data;
+  if (Array.isArray(data)) {
+    entry = data.length === 1 ? data[0] : undefined;
+  } else if (data && Object.hasOwn(data, "claude-p")) {
+    entry = Object.keys(data).length === 1 ? data["claude-p"] : undefined;
+  }
+  if (!Array.isArray(entry?.files) || !entry.files.every((f) => typeof f?.path === "string") ||
+      (entry.name !== undefined && entry.name !== "claude-p")) {
+    throw new Error("npm pack --json must describe a single claude-p tarball");
+  }
+  const paths = new Set(entry.files.map((f) => f.path));
   for (const need of ["package.json", "checksums.json", "scripts/install.js", "bin/claude-p.js"]) {
     if (!paths.has(need)) throw new Error(`npm tarball would not contain ${need}`);
   }

@@ -21,6 +21,8 @@ flowchart LR
 
 `package.json`, `build.zig.zon`, and `src/root.zig` must always agree on the exact version string. `node scripts/publish.mjs --check-versions` enforces this invariant in local checks, Uphill, CI, and release workflows.
 
+The staging check reads the `claude-p` entry in npm 12's `npm pack --dry-run --json` report or a single package record from older npm versions. It requires `package.json`, `checksums.json`, `scripts/install.js`, and `bin/claude-p.js` in that package.
+
 ## Installer Trust Root (`scripts/install.js`)
 
 `claude-p` ships zero runtime npm dependencies. `bin/claude-p.js` launches `prebuilt/<platform>-<arch>/claude-p` and forwards `SIGINT`, `SIGTERM`, and `SIGHUP`.

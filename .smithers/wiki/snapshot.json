@@ -11,8 +11,8 @@
       "document": ".smithers/wiki/pages/index.md",
       "sha256": "32deb96e11239108c2aa113300e4a47061c71c067f251972fc242685d7d8df07",
       "inputs": {
-        "README.md": "cdfbed8e1e019d21d2abb7bb6afe126c7c271b8010df79f50aae313e34d37f53",
-        "SPEC.md": "8a018c39345bd2411ef304a32488434ee177c2f04203fe5eb8dc1a6a186876f5",
+        "README.md": "3aea774ebfedefe16fc3429841829324b46c27c212fd8a94d24367f735016112",
+        "SPEC.md": "7e7e6667ccbfde0538dcc0cec4a29fc25379b4e5ab742ebfee16b2cd9c9dae14",
         "CLAUDE.md": "a6cc00acc2ffd38a0b01ad35692d82edbe9b91b12e915487794c304a50f34e30",
         "build.zig": "e2bb9215ffe3ca48a8edc245eab0ff5248c1ebfb5dc42a4838ad6c3637e50010",
         "src/root.zig": "6bab10da522d09f25bc9abe9f3942316b0e48f84b0b50dd5db7527d10c99b886"
@@ -81,12 +81,12 @@
       "title": "Supply-Chain Trust Root and Automated Releases",
       "kind": "operations",
       "document": ".smithers/wiki/pages/supply-chain-and-releases.md",
-      "sha256": "4d8518c7dd814e0eac6072f0890a0f79ce98ea42f05690f4e3903b50cbe7c73a",
+      "sha256": "9b0c5f16296e5243afb4a93e2060d72e7f6d9f74f86e293f8d1d3ab85a67261d",
       "inputs": {
         "package.json": "1fac660b4b65eae69b6109bb9e286443e0370d706c8379f906091969efa5b4d3",
         "bin/claude-p.js": "3a7427f1fa020ddd013c387b164d9075ef5b11beda6e18ef518da3456e5dd813",
         "scripts/install.js": "4d110b8e9f8351cf179128bfc5bd3925480f4e36acda94907ebaeaf66bca3815",
-        "scripts/publish.mjs": "3ab011c13c70ec1e92b9a82f4462f8037f9dbd36b6381d17a249731281081156",
+        "scripts/publish.mjs": "8fd1c951710c86023bba8222895675419124253bcc5d21b6e8acd902b35245fa",
         ".github/workflows/release.yml": "1806e5423214c197b1a617c946fdbe8de941c6bb2dd575cbf1981a6f0f7f12fc"
       }
     },
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "7e4b292bcc6452dd9709f3b98aca4dd91cffd37e4da549ecf831927efab3c776"
+  "digest": "6d73f397afec47c3690c347555ac50e7251588336bf4c8939b9323d19cb55534"
 }

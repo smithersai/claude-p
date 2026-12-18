@@ -600,7 +600,10 @@ Submodules re-exported: `args`, `transcript`, `emit`, `hook`, `terminal`,
   ones. The npm package is staged in a private temporary directory with the
   generated `checksums.json`; the packed tarball must contain `checksums.json`
   covering all 4 platforms at the `package.json` version before `npm publish`
-  runs there. The repository-root `checksums.json` is never written.
+  runs there. The staging check accepts a single legacy record or one-element
+  array, or npm 12's report keyed by `claude-p`. The same package must list
+  `package.json`, `checksums.json`, `scripts/install.js`, and `bin/claude-p.js`.
+  The repository-root `checksums.json` is never written.
 - **Version lockstep:** `package.json`, `build.zig.zon`, and `src/root.zig`
   must agree (verified in CI by `node scripts/publish.mjs --check-versions`).
 - **Unit tests:** `zig build test --summary all` runs every module test in

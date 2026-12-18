@@ -1452,7 +1452,7 @@ test("L04/M22 stageNpmPackage: a private dir holds the package and checksums.jso
   }
 });
 
-test("L04/M22 verifyStagedManifest and verifyPackList refuse incomplete tarballs", () => {
+test("L04/M22 verifyStagedManifest rejects mismatched versions and missing digests", () => {
   const platforms = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64"];
   const good = {
     version: pkgVersion,
@@ -1469,9 +1469,31 @@ test("L04/M22 verifyStagedManifest and verifyPackList refuse incomplete tarballs
     delete noBin.binSha256[p];
     assert.throws(() => pub.verifyStagedManifest(JSON.stringify(noBin), { version: pkgVersion }), /lacks binSha256/, p);
   }
-  const files = (paths) => JSON.stringify([{ files: paths.map((p) => ({ path: p })) }]);
-  assert.doesNotThrow(() => pub.verifyPackList(files(["package.json", "checksums.json", "scripts/install.js", "bin/claude-p.js"])));
-  assert.throws(() => pub.verifyPackList(files(["package.json", "scripts/install.js", "bin/claude-p.js"])), /checksums\.json/);
+});
+
+test("L04/M22 verifyPackList checks the staged package in legacy and npm 12 reports", () => {
+  const required = ["package.json", "checksums.json", "scripts/install.js", "bin/claude-p.js"];
+  const files = required.map((path) => ({ path }));
+  const entry = { name: "claude-p", files };
+  for (const wrap of [(pkg) => [pkg], (pkg) => pkg, (pkg) => ({ "claude-p": pkg })]) {
+    assert.deepEqual(pub.verifyPackList(JSON.stringify(wrap(entry))), new Set(required));
+    for (const missing of required) {
+      const incomplete = { ...entry, files: files.filter((file) => file.path !== missing) };
+      assert.throws(() => pub.verifyPackList(JSON.stringify(wrap(incomplete))), { message: `npm tarball would not contain ${missing}` });
+    }
+  }
+  assert.deepEqual(pub.verifyPackList(JSON.stringify([{ files }])), new Set(required));
+  for (const report of [
+    { unrelated: entry },
+    { "claude-p": { ...entry, name: "other" } },
+    { "claude-p": entry, other: entry },
+    [],
+    [entry, entry],
+    { "claude-p": { files: {} } },
+    { "claude-p": { files: [...files, null] } },
+  ]) {
+    assert.throws(() => pub.verifyPackList(JSON.stringify(report)), /npm pack/);
+  }
   assert.throws(() => pub.verifyPackList("not json"), /invalid JSON/);
 });
 
