@@ -76,24 +76,24 @@ if (document.readyState === 'loading') {
           items: [
             { label: 'Lighthouse Audit Report', slug: 'factory/audit' },
             { label: 'Mythical History', slug: 'history' },
-            { label: 'Engineering Wiki', autogenerate: { directory: 'wiki' } },
+            { label: 'Engineering Wiki', items: [{ autogenerate: { directory: 'wiki' } }] },
           ],
         },
         {
           label: 'Tutorials',
-          autogenerate: { directory: 'tutorials' },
+          items: [{ autogenerate: { directory: 'tutorials' } }],
         },
         {
           label: 'How-to Guides',
-          autogenerate: { directory: 'guides' },
+          items: [{ autogenerate: { directory: 'guides' } }],
         },
         {
           label: 'How It Works',
-          autogenerate: { directory: 'internals' },
+          items: [{ autogenerate: { directory: 'internals' } }],
         },
         {
           label: 'Reference',
-          autogenerate: { directory: 'reference' },
+          items: [{ autogenerate: { directory: 'reference' } }],
         },
       ],
     }),

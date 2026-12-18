@@ -64,7 +64,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: "26.15.1"
 
       - name: Verify tag is exactly v<version> (package.json, build.zig.zon, src/root.zig)
         env:
@@ -132,7 +132,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: "26.15.1"
           registry-url: "https://registry.npmjs.org"
 
       - name: Pin npm (trusted publishing needs npm >= 11.5.1)
