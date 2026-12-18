@@ -2,7 +2,7 @@
 //!
 //! Prints one line per argument for the chosen mode so the Lean models in
 //! `verify/lean/Oracle.lean` can be compared with the shipped Zig code across
-//! all 12 executable differential boundaries.
+//! all 15 executable differential boundaries.
 const std = @import("std");
 const claude_p = @import("claude_p");
 
@@ -221,6 +221,53 @@ fn usageLine(out: *std.Io.Writer, input: []const u8) !void {
     });
 }
 
+fn dialogClassifyLine(allocator: std.mem.Allocator, out: *std.Io.Writer, hex: []const u8) !void {
+    const raw = try decodeHexAlloc(allocator, hex);
+    defer allocator.free(raw);
+    try out.print("{s}\n", .{@tagName(claude_p.driver.classifyDialog(raw))});
+}
+
+fn stopMatchLine(allocator: std.mem.Allocator, out: *std.Io.Writer, input: []const u8) !void {
+    var it = std.mem.splitScalar(u8, input, ':');
+    const final_hex = it.next() orelse return error.BadInput;
+    const stop_hex = it.next() orelse return error.BadInput;
+    const final_text = try decodeHexAlloc(allocator, final_hex);
+    defer allocator.free(final_text);
+    const stop_owned: ?[]u8 = if (std.mem.eql(u8, stop_hex, "-")) null else try decodeHexAlloc(allocator, stop_hex);
+    defer if (stop_owned) |s| allocator.free(s);
+    const matched = claude_p.driver.watchdog.stop_scan.finalTextMatchesStop(final_text, stop_owned);
+    try out.writeAll(if (matched) "1\n" else "0\n");
+}
+
+fn streamTypeMatchLine(allocator: std.mem.Allocator, out: *std.Io.Writer, input: []const u8) !void {
+    var doc: std.ArrayList(u8) = .empty;
+    defer doc.deinit(allocator);
+    try doc.appendSlice(allocator, "{\"type\":\"");
+    if (!std.mem.eql(u8, input, "-")) {
+        var it = std.mem.splitScalar(u8, input, ',');
+        var idx: usize = 0;
+        while (it.next()) |piece_hex| : (idx += 1) {
+            const bytes = try decodeHexAlloc(allocator, piece_hex);
+            defer allocator.free(bytes);
+            for (bytes) |b| {
+                // Force Zig's JSON scanner through `.partial_string_escaped_1` on odd pieces
+                // and raw ASCII on even pieces (always escaping control/quote/backslash).
+                if ((idx % 2 == 1 and b < 0x80) or b < 0x20 or b == '"' or b == '\\') {
+                    var esc: [6]u8 = undefined;
+                    const s = std.fmt.bufPrint(&esc, "\\u{x:0>4}", .{b}) catch unreachable;
+                    try doc.appendSlice(allocator, s);
+                } else {
+                    try doc.append(allocator, b);
+                }
+            }
+        }
+    }
+    try doc.appendSlice(allocator, "\"}");
+    const fwd = try claude_p.stream.isForwardable(allocator, doc.items);
+    // Forwardable is false iff the escaped root "type" string matched "result".
+    try out.writeAll(if (!fwd) "1\n" else "0\n");
+}
+
 pub fn main(init: std.process.Init) !void {
     var gpa: std.heap.DebugAllocator(.{}) = .init;
     defer std.debug.assert(gpa.deinit() == .ok);
@@ -243,6 +290,8 @@ pub fn main(init: std.process.Init) !void {
             try decLine(allocator, out, input);
         } else if (std.mem.eql(u8, mode, "strip_csi")) {
             try stripCsiLine(allocator, out, input);
+        } else if (std.mem.eql(u8, mode, "dialog_classify")) {
+            try dialogClassifyLine(allocator, out, input);
         } else if (std.mem.eql(u8, mode, "dialog_action")) {
             try dialogActionLine(out, input);
         } else if (std.mem.eql(u8, mode, "dialog_confirm")) {
@@ -257,6 +306,10 @@ pub fn main(init: std.process.Init) !void {
             try queueLine(allocator, out, input);
         } else if (std.mem.eql(u8, mode, "usage")) {
             try usageLine(out, input);
+        } else if (std.mem.eql(u8, mode, "stop_match")) {
+            try stopMatchLine(allocator, out, input);
+        } else if (std.mem.eql(u8, mode, "stream_type_match")) {
+            try streamTypeMatchLine(allocator, out, input);
         } else {
             return error.UnknownMode;
         }

@@ -48,3 +48,13 @@
 (assert (bvugt (bvadd n seq_len) cap))
 (check-sat)
 (pop)
+; Claim 4: SIMD fast-skip soundness — when end_match = 0, b != 0x1b, and b < 0xC0,
+; the byte is never dropped, never triggers a UTF-8 split, keeps end_match = 0,
+; and keeps n + 1 <= cap (justifying bulk @memcpy in PasteChunker.next).
+(push)
+(assert (= m (_ bv0 64)))
+(assert (distinct b #x1b))
+(assert (not lead))
+(assert (or dropped (distinct m_next (_ bv0 64)) (bvugt (bvadd n (_ bv1 64)) cap)))
+(check-sat)
+(pop)

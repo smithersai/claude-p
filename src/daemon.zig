@@ -119,6 +119,18 @@ pub fn run(allocator: std.mem.Allocator, opts: Options) RunError!u8 {
     };
 }
 
+fn openHarnessFifo(allocator: std.mem.Allocator, fifo_path: []const u8) !std.posix.fd_t {
+    std.debug.assert(fifo_path.len > 0);
+    const fifo_z = try allocator.dupeSentinel(u8, fifo_path, 0);
+    defer allocator.free(fifo_z);
+    return std.posix.openatZ(
+        std.c.AT.FDCWD,
+        fifo_z,
+        .{ .ACCMODE = .RDONLY, .NONBLOCK = true, .CLOEXEC = true },
+        0,
+    );
+}
+
 /// Execute the daemon against explicit `stdin_fd` and `stdout` streams.
 pub fn runWithIo(
     backing_allocator: std.mem.Allocator,
@@ -170,14 +182,10 @@ pub fn runWithIo(
     };
     defer driver_mod.freeChildEnv(allocator, &env_list);
 
-    const fifo_z = try allocator.dupeSentinel(u8, harness.fifo_path, 0);
-    defer allocator.free(fifo_z);
-    const fifo_fd = std.posix.openatZ(
-        std.c.AT.FDCWD,
-        fifo_z,
-        .{ .ACCMODE = .RDONLY, .NONBLOCK = true, .CLOEXEC = true },
-        0,
-    ) catch return protocol.startupFailure(stdout, "spawn_failed", "fifo_open");
+    const fifo_fd = openHarnessFifo(allocator, harness.fifo_path) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => return protocol.startupFailure(stdout, "spawn_failed", "fifo_open"),
+    };
     defer platform.close(fifo_fd);
 
     return runSessionLoop(

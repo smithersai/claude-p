@@ -153,25 +153,35 @@ const sample_daemon_line =
 const sample_paste = repeat("refactor caf\xc3\xa9 \x1b[201~ then run \xe6\x97\xa5\xe6\x9c\xac tests\n", 64);
 
 const ScalingPayloads = struct {
+    transcript_16: []u8,
+    transcript_16_turns: u32,
     transcript_256: []u8,
+    stream_lines_4k: [][]const u8,
+    stream_4k_bytes: usize,
+    stream_4k_expected_fwd: usize,
     stream_lines: [][]const u8,
     stream_total_bytes: usize,
     stream_expected_fwd: usize,
+    pty_4k: []u8,
+    pty_4k_expected_replies: []u8,
     pty_64k: []u8,
     pty_64k_expected_replies: []u8,
     ndjson_64k: []u8,
     ndjson_expected_lines: usize,
+    paste_4k: []u8,
+    paste_4k_markers: usize,
     paste_64k: []u8,
     paste_64k_markers: usize,
     dialog_8k: []u8,
 
-    fn init(allocator: std.mem.Allocator) !ScalingPayloads {
+    fn buildTranscript(allocator: std.mem.Allocator, assistant_count: usize) !struct { buf: []u8, turns: u32 } {
         var t_buf: std.Io.Writer.Allocating = .init(allocator);
         errdefer t_buf.deinit();
         try t_buf.writer.writeAll(
-            "{\"type\":\"system\",\"subtype\":\"init\",\"sessionId\":\"sess-scale-256\",\"uuid\":\"sys-0\"}\n",
+            "{\"type\":\"system\",\"subtype\":\"init\",\"sessionId\":\"sess-scale\",\"uuid\":\"sys-0\"}\n",
         );
-        for (0..254) |i| {
+        var unique_turns: u32 = 0;
+        for (0..assistant_count) |i| {
             if (i % 8 == 7) {
                 try t_buf.writer.print(
                     "{{\"type\":\"assistant\",\"uuid\":\"u-{d}\",\"message\":{{\"id\":\"m-{d}\"," ++
@@ -179,6 +189,7 @@ const ScalingPayloads = struct {
                     .{ i - 1, i - 1 },
                 );
             } else {
+                unique_turns += 1;
                 try t_buf.writer.print(
                     "{{\"type\":\"assistant\",\"uuid\":\"u-{d}\",\"message\":{{\"id\":\"m-{d}\"," ++
                         "\"model\":\"claude-sonnet-4-5\",\"content\":[{{\"type\":\"thinking\"," ++
@@ -189,28 +200,37 @@ const ScalingPayloads = struct {
                 );
             }
         }
-        try t_buf.writer.writeAll(
-            "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"num_turns\":223," ++
-                "\"total_cost_usd\":0.184,\"duration_api_ms\":9420,\"result\":\"Scale 256 complete.\"}\n",
+        try t_buf.writer.print(
+            "{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"num_turns\":{d}," ++
+                "\"total_cost_usd\":0.184,\"duration_api_ms\":9420,\"result\":\"Scale complete.\"}}\n",
+            .{unique_turns},
         );
-        const transcript_256 = try t_buf.toOwnedSlice();
-        errdefer allocator.free(transcript_256);
+        return .{ .buf = try t_buf.toOwnedSlice(), .turns = unique_turns };
+    }
 
-        // Split transcript_256 into lines for stream.isForwardable benchmark.
+    fn splitStreamLines(allocator: std.mem.Allocator, transcript: []const u8) !struct {
+        lines: [][]const u8,
+        total_bytes: usize,
+        expected_fwd: usize,
+    } {
         var line_list: std.ArrayList([]const u8) = .empty;
         errdefer line_list.deinit(allocator);
-        var stream_bytes: usize = 0;
+        var total_bytes: usize = 0;
         var expected_fwd: usize = 0;
-        var it = std.mem.tokenizeScalar(u8, transcript_256, '\n');
+        var it = std.mem.tokenizeScalar(u8, transcript, '\n');
         while (it.next()) |ln| {
             try line_list.append(allocator, ln);
-            stream_bytes += ln.len;
+            total_bytes += ln.len;
             if (std.mem.indexOf(u8, ln, "\"type\":\"result\"") == null) expected_fwd += 1;
         }
-        const stream_lines = try line_list.toOwnedSlice(allocator);
-        errdefer allocator.free(stream_lines);
+        return .{
+            .lines = try line_list.toOwnedSlice(allocator),
+            .total_bytes = total_bytes,
+            .expected_fwd = expected_fwd,
+        };
+    }
 
-        // 64 KiB PTY stream with realistic Ink frames and periodic DEC queries.
+    fn buildPtyStream(allocator: std.mem.Allocator, target_bytes: usize) !struct { buf: []u8, replies: []u8 } {
         var pty_buf: std.ArrayList(u8) = .empty;
         errdefer pty_buf.deinit(allocator);
         var exp_replies: std.ArrayList(u8) = .empty;
@@ -218,17 +238,55 @@ const ScalingPayloads = struct {
         const pty_plain =
             "  src/driver/runtime.zig:42: flushed pending DEC replies to zmux NativeSession PTY cleanly.\r\n" ++
             "\x1b[38;2;217;119;87m❯\x1b[0m Reading transcript JSONL events and verifying invariants...\r\n";
-        while (pty_buf.items.len < 64 * 1024) {
+        while (pty_buf.items.len < target_bytes) {
             try pty_buf.appendSlice(allocator, pty_plain);
             if ((pty_buf.items.len / pty_plain.len) % 16 == 0) {
                 try pty_buf.appendSlice(allocator, "\x1b[6n\x1b[18t");
                 try exp_replies.appendSlice(allocator, "\x1b[1;1R\x1b[8;40;120t");
             }
         }
-        const pty_64k = try pty_buf.toOwnedSlice(allocator);
-        errdefer allocator.free(pty_64k);
-        const pty_64k_expected_replies = try exp_replies.toOwnedSlice(allocator);
-        errdefer allocator.free(pty_64k_expected_replies);
+        const buf = try pty_buf.toOwnedSlice(allocator);
+        errdefer allocator.free(buf);
+        const replies = try exp_replies.toOwnedSlice(allocator);
+        return .{ .buf = buf, .replies = replies };
+    }
+
+    fn buildPastePayload(allocator: std.mem.Allocator, target_bytes: usize) !struct { buf: []u8, markers: usize } {
+        var paste_buf: std.ArrayList(u8) = .empty;
+        errdefer paste_buf.deinit(allocator);
+        var markers: usize = 0;
+        const paste_unit = "Review caf\xc3\xa9 parser & \xe6\x97\xa5\xe6\x9c\xac UTF-8 boundaries safely.\n";
+        while (paste_buf.items.len < target_bytes) {
+            try paste_buf.appendSlice(allocator, paste_unit);
+            if ((paste_buf.items.len / paste_unit.len) % 8 == 0) {
+                try paste_buf.appendSlice(allocator, "\x1b[201~");
+                markers += 1;
+            }
+        }
+        return .{ .buf = try paste_buf.toOwnedSlice(allocator), .markers = markers };
+    }
+
+    fn init(allocator: std.mem.Allocator) !ScalingPayloads {
+        const t16 = try buildTranscript(allocator, 14);
+        errdefer allocator.free(t16.buf);
+        const t256 = try buildTranscript(allocator, 254);
+        errdefer allocator.free(t256.buf);
+
+        const s4k = try splitStreamLines(allocator, t16.buf);
+        errdefer allocator.free(s4k.lines);
+        const s64k = try splitStreamLines(allocator, t256.buf);
+        errdefer allocator.free(s64k.lines);
+
+        const pty4 = try buildPtyStream(allocator, 4 * 1024);
+        errdefer {
+            allocator.free(pty4.buf);
+            allocator.free(pty4.replies);
+        }
+        const pty64 = try buildPtyStream(allocator, 64 * 1024);
+        errdefer {
+            allocator.free(pty64.buf);
+            allocator.free(pty64.replies);
+        }
 
         // 64 KiB NDJSON stream for daemon LineBuffer framing.
         var nd_buf: std.Io.Writer.Allocating = .init(allocator);
@@ -245,20 +303,10 @@ const ScalingPayloads = struct {
         const ndjson_64k = try nd_buf.toOwnedSlice();
         errdefer allocator.free(ndjson_64k);
 
-        // 64 KiB bracketed paste payload with UTF-8 + embedded ESC[201~ markers.
-        var paste_buf: std.ArrayList(u8) = .empty;
-        errdefer paste_buf.deinit(allocator);
-        var markers: usize = 0;
-        const paste_unit = "Review caf\xc3\xa9 parser & \xe6\x97\xa5\xe6\x9c\xac UTF-8 boundaries safely.\n";
-        while (paste_buf.items.len < 64 * 1024) {
-            try paste_buf.appendSlice(allocator, paste_unit);
-            if ((paste_buf.items.len / paste_unit.len) % 8 == 0) {
-                try paste_buf.appendSlice(allocator, "\x1b[201~");
-                markers += 1;
-            }
-        }
-        const paste_64k = try paste_buf.toOwnedSlice(allocator);
-        errdefer allocator.free(paste_64k);
+        const paste4 = try buildPastePayload(allocator, 4 * 1024);
+        errdefer allocator.free(paste4.buf);
+        const paste64 = try buildPastePayload(allocator, 64 * 1024);
+        errdefer allocator.free(paste64.buf);
 
         // 8 KiB ANSI-heavy startup dialog screen for stripCsiInto + classify/analyze + formatFailureScreen.
         var dlg_buf: std.ArrayList(u8) = .empty;
@@ -279,26 +327,40 @@ const ScalingPayloads = struct {
         errdefer allocator.free(dialog_8k);
 
         return .{
-            .transcript_256 = transcript_256,
-            .stream_lines = stream_lines,
-            .stream_total_bytes = stream_bytes,
-            .stream_expected_fwd = expected_fwd,
-            .pty_64k = pty_64k,
-            .pty_64k_expected_replies = pty_64k_expected_replies,
+            .transcript_16 = t16.buf,
+            .transcript_16_turns = t16.turns,
+            .transcript_256 = t256.buf,
+            .stream_lines_4k = s4k.lines,
+            .stream_4k_bytes = s4k.total_bytes,
+            .stream_4k_expected_fwd = s4k.expected_fwd,
+            .stream_lines = s64k.lines,
+            .stream_total_bytes = s64k.total_bytes,
+            .stream_expected_fwd = s64k.expected_fwd,
+            .pty_4k = pty4.buf,
+            .pty_4k_expected_replies = pty4.replies,
+            .pty_64k = pty64.buf,
+            .pty_64k_expected_replies = pty64.replies,
             .ndjson_64k = ndjson_64k,
             .ndjson_expected_lines = nd_lines,
-            .paste_64k = paste_64k,
-            .paste_64k_markers = markers,
+            .paste_4k = paste4.buf,
+            .paste_4k_markers = paste4.markers,
+            .paste_64k = paste64.buf,
+            .paste_64k_markers = paste64.markers,
             .dialog_8k = dialog_8k,
         };
     }
 
     fn deinit(self: *ScalingPayloads, allocator: std.mem.Allocator) void {
+        allocator.free(self.transcript_16);
         allocator.free(self.transcript_256);
+        allocator.free(self.stream_lines_4k);
         allocator.free(self.stream_lines);
+        allocator.free(self.pty_4k);
+        allocator.free(self.pty_4k_expected_replies);
         allocator.free(self.pty_64k);
         allocator.free(self.pty_64k_expected_replies);
         allocator.free(self.ndjson_64k);
+        allocator.free(self.paste_4k);
         allocator.free(self.paste_64k);
         allocator.free(self.dialog_8k);
     }
@@ -415,13 +477,31 @@ fn benchTranscriptJsonlParse(allocator: std.mem.Allocator, _: *const ScalingPayl
     return summary.final_text.len + @as(usize, @intCast(summary.usage.input_tokens));
 }
 
+fn benchTranscriptSmall16(allocator: std.mem.Allocator, p: *const ScalingPayloads) !usize {
+    var summary = try claude_p.transcript.parseWithOptions(allocator, p.transcript_16, .{ .keep_replay = false });
+    defer summary.deinit(allocator);
+    if (summary.is_error or summary.num_turns != p.transcript_16_turns or !std.mem.eql(u8, summary.final_text, "Scale complete.")) {
+        return error.TranscriptSmallParity;
+    }
+    return summary.final_text.len + @as(usize, @intCast(summary.usage.input_tokens));
+}
+
 fn benchTranscriptLarge256(allocator: std.mem.Allocator, p: *const ScalingPayloads) !usize {
     var summary = try claude_p.transcript.parseWithOptions(allocator, p.transcript_256, .{ .keep_replay = false });
     defer summary.deinit(allocator);
-    if (summary.is_error or summary.num_turns != 223 or !std.mem.eql(u8, summary.final_text, "Scale 256 complete.")) {
+    if (summary.is_error or summary.num_turns != 223 or !std.mem.eql(u8, summary.final_text, "Scale complete.")) {
         return error.TranscriptLargeParity;
     }
     return summary.final_text.len + @as(usize, @intCast(summary.usage.input_tokens));
+}
+
+fn benchStreamForwardable4k(allocator: std.mem.Allocator, p: *const ScalingPayloads) !usize {
+    var forwarded: usize = 0;
+    for (p.stream_lines_4k) |ln| {
+        if (try claude_p.stream.isForwardable(allocator, ln)) forwarded += 1;
+    }
+    if (forwarded != p.stream_4k_expected_fwd) return error.StreamForwardable4kParity;
+    return forwarded;
 }
 
 fn benchStreamForwardable64k(allocator: std.mem.Allocator, p: *const ScalingPayloads) !usize {
@@ -445,6 +525,15 @@ fn benchPtyDecFraming(allocator: std.mem.Allocator, _: *const ScalingPayloads) !
     }
     const replies = "\x1b[?1;2c\x1b[>0;0;0c\x1b[1;1R\x1bP>|claude-p\x1b\\\x1b[8;40;120t";
     if (!std.mem.eql(u8, out.items, repeat(replies, 2))) return error.PtyParity;
+    return out.items.len;
+}
+
+fn benchPtyDec4kStream(allocator: std.mem.Allocator, p: *const ScalingPayloads) !usize {
+    var dec: claude_p.terminal.DecDecoder = .{ .rows = 40, .cols = 120 };
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(allocator);
+    try dec.feed(allocator, p.pty_4k, &out);
+    if (!std.mem.eql(u8, out.items, p.pty_4k_expected_replies)) return error.Pty4kParity;
     return out.items.len;
 }
 
@@ -503,6 +592,15 @@ fn benchPasteChunker(_: std.mem.Allocator, _: *const ScalingPayloads) !usize {
     return emitted;
 }
 
+fn benchPasteChunk4k(_: std.mem.Allocator, p: *const ScalingPayloads) !usize {
+    var chunker: claude_p.driver.PasteChunker = .{ .text = p.paste_4k };
+    var chunk: [claude_p.driver.paste_chunk_bytes]u8 = undefined;
+    var emitted: usize = 0;
+    while (chunker.next(&chunk)) |bytes| emitted += bytes.len;
+    if (emitted != p.paste_4k.len - p.paste_4k_markers) return error.Paste4kParity;
+    return emitted;
+}
+
 fn benchPasteChunk64k(_: std.mem.Allocator, p: *const ScalingPayloads) !usize {
     var chunker: claude_p.driver.PasteChunker = .{ .text = p.paste_64k };
     var chunk: [claude_p.driver.paste_chunk_bytes]u8 = undefined;
@@ -550,6 +648,18 @@ fn benchEmitAndSettingsJson(allocator: std.mem.Allocator, _: *const ScalingPaylo
         return error.EmitSettingsParity;
     }
     return settings.len + written.len;
+}
+
+fn benchStopScanContinuation(allocator: std.mem.Allocator, _: *const ScalingPayloads) !usize {
+    const stop_scan = claude_p.driver.watchdog.stop_scan;
+    const l_user = "{\"type\":\"user\",\"message\":{\"content\":\"Audit parser invariants\"}}";
+    const l_asst = "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"All 3 invariants hold.\"}]}}";
+    const l_hook = "{\"type\":\"system\",\"subtype\":\"stop_hook_summary\",\"preventedContinuation\":true}";
+    const c1 = try stop_scan.isContinuationRecord(allocator, l_user, "All 3 invariants hold.", "Audit   parser\ninvariants");
+    const c2 = try stop_scan.isContinuationRecord(allocator, l_asst, "All 3 invariants hold.", "Audit parser invariants");
+    const c3 = try stop_scan.isContinuationRecord(allocator, l_hook, "All 3 invariants hold.", "Audit parser invariants");
+    if (c1 or c2 or !c3) return error.StopScanParity;
+    return l_user.len + l_asst.len + l_hook.len;
 }
 
 // ---------------------------------------------------------------------------
@@ -687,16 +797,21 @@ pub fn main(init: std.process.Init) !void {
     const workloads = [_]Workload{
         .{ .name = "cli_flag_parsing", .bytes = 240, .cfg = fast_cfg, .run = benchCliFlagParsing },
         .{ .name = "transcript_jsonl_parse", .bytes = sample_transcript.len, .cfg = med_cfg, .run = benchTranscriptJsonlParse },
+        .{ .name = "transcript_small_16", .bytes = payloads.transcript_16.len, .cfg = med_cfg, .run = benchTranscriptSmall16 },
         .{ .name = "transcript_large_256", .bytes = payloads.transcript_256.len, .cfg = scale_cfg, .run = benchTranscriptLarge256 },
+        .{ .name = "stream_forwardable_4k", .bytes = payloads.stream_4k_bytes, .cfg = med_cfg, .run = benchStreamForwardable4k },
         .{ .name = "stream_forwardable_64k", .bytes = payloads.stream_total_bytes, .cfg = scale_cfg, .run = benchStreamForwardable64k },
         .{ .name = "pty_dec_query_framing", .bytes = sample_pty_stream.len, .cfg = pty_cfg, .run = benchPtyDecFraming },
+        .{ .name = "pty_dec_4k_stream", .bytes = payloads.pty_4k.len, .cfg = pty_cfg, .run = benchPtyDec4kStream },
         .{ .name = "pty_dec_64k_stream", .bytes = payloads.pty_64k.len, .cfg = med_cfg, .run = benchPtyDec64kStream },
         .{ .name = "hook_daemon_event_framing", .bytes = sample_hook_line.len + sample_daemon_line.len, .cfg = fast_cfg, .run = benchHookAndDaemonFraming },
         .{ .name = "daemon_line_buffer_64k", .bytes = payloads.ndjson_64k.len, .cfg = med_cfg, .run = benchDaemonLineBuffer64k },
         .{ .name = "paste_chunk_neutralize", .bytes = sample_paste.len, .cfg = pty_cfg, .run = benchPasteChunker },
+        .{ .name = "paste_chunk_4k", .bytes = payloads.paste_4k.len, .cfg = pty_cfg, .run = benchPasteChunk4k },
         .{ .name = "paste_chunk_64k", .bytes = payloads.paste_64k.len, .cfg = med_cfg, .run = benchPasteChunk64k },
         .{ .name = "dialog_strip_and_classify", .bytes = payloads.dialog_8k.len, .cfg = med_cfg, .run = benchDialogStripAndClassify },
         .{ .name = "emit_and_settings_json", .bytes = sample_transcript.len, .cfg = med_cfg, .run = benchEmitAndSettingsJson },
+        .{ .name = "stop_scan_continuation", .bytes = 247, .cfg = fast_cfg, .run = benchStopScanContinuation },
     };
 
     var results: std.ArrayList(BenchResult) = .empty;

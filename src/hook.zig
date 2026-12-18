@@ -330,10 +330,18 @@ pub fn extractPrompt(allocator: std.mem.Allocator, payload_json: []const u8) !?[
 
 /// Return true when a Stop payload reports `stop_hook_active: true`.
 pub fn parseStopHookActive(allocator: std.mem.Allocator, payload_json: []const u8) bool {
-    var parsed = std.json.parseFromSlice(std.json.Value, allocator, payload_json, .{}) catch return false;
-    defer parsed.deinit();
-    if (parsed.value != .object) return false;
-    const flag = parsed.value.object.get("stop_hook_active") orelse return false;
+    var stack_buf: [8192]u8 = undefined;
+    var bfa = std.heap.BufferFirstAllocator.init(&stack_buf, allocator);
+    var arena = std.heap.ArenaAllocator.init(bfa.allocator());
+    defer arena.deinit();
+    const parsed = std.json.parseFromSliceLeaky(
+        std.json.Value,
+        arena.allocator(),
+        payload_json,
+        .{},
+    ) catch return false;
+    if (parsed != .object) return false;
+    const flag = parsed.object.get("stop_hook_active") orelse return false;
     return flag == .bool and flag.bool;
 }
 
@@ -365,14 +373,22 @@ pub fn extractErrorMessageAlloc(allocator: std.mem.Allocator, payload_json: []co
 
 fn extractFirstMessage(allocator: std.mem.Allocator, payload_json: []const u8, fields: []const []const u8) !?[]u8 {
     std.debug.assert(fields.len > 0);
-    var parsed = std.json.parseFromSlice(std.json.Value, allocator, payload_json, .{}) catch |err| switch (err) {
+    var stack_buf: [8192]u8 = undefined;
+    var bfa = std.heap.BufferFirstAllocator.init(&stack_buf, allocator);
+    var arena = std.heap.ArenaAllocator.init(bfa.allocator());
+    defer arena.deinit();
+    const parsed = std.json.parseFromSliceLeaky(
+        std.json.Value,
+        arena.allocator(),
+        payload_json,
+        .{},
+    ) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return null,
     };
-    defer parsed.deinit();
-    if (parsed.value != .object) return null;
+    if (parsed != .object) return null;
     for (fields) |field| {
-        const v = parsed.value.object.get(field) orelse continue;
+        const v = parsed.object.get(field) orelse continue;
         switch (v) {
             .string => |text| return try allocator.dupe(u8, text),
             .object => |obj| if (obj.get("message")) |inner| {
@@ -390,15 +406,18 @@ fn extractStringField(
     field: []const u8,
 ) !?[]u8 {
     std.debug.assert(field.len > 0);
-    var parsed = std.json.parseFromSlice(std.json.Value, allocator, payload_json, .{
+    var stack_buf: [8192]u8 = undefined;
+    var bfa = std.heap.BufferFirstAllocator.init(&stack_buf, allocator);
+    var arena = std.heap.ArenaAllocator.init(bfa.allocator());
+    defer arena.deinit();
+    const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), payload_json, .{
         .ignore_unknown_fields = true,
     }) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return null,
     };
-    defer parsed.deinit();
-    if (parsed.value != .object) return null;
-    const v = parsed.value.object.get(field) orelse return null;
+    if (parsed != .object) return null;
+    const v = parsed.object.get(field) orelse return null;
     if (v != .string) return null;
     return try allocator.dupe(u8, v.string);
 }

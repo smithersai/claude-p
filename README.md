@@ -300,16 +300,16 @@ git clone https://github.com/smithersai/claude-p
 cd claude-p
 zig build -Doptimize=ReleaseSafe               # requires Zig 0.17.1
 zig build test --summary all                   # unit, property & fuzz-corpus tests (no external claude needed)
-zig build fuzz                                 # deterministic 12-target adversarial fuzzer (--seed, --iterations)
-zig build bench -Doptimize=ReleaseFast         # 12-workload hot-path benchmarks (allocs, MiB/s, p50/p95/p99)
-python3 scripts/check-bench.py --smoke         # deterministic CI allocation-budget & parity regression gate
-./scripts/fuzz-linux.sh                        # Linux: coverage-guided fuzzing of all 32 targets
+zig build fuzz                                 # deterministic 15-target adversarial fuzzer (--seed, --iterations)
+zig build bench -Doptimize=ReleaseFast         # 17-workload hot-path & O(n) scaling benchmarks (allocs, MiB/s, p50/p95/p99)
+python3 scripts/check-bench.py --smoke         # deterministic CI allocation-budget, parity & O(n) scaling gate
+./scripts/fuzz-linux.sh                        # Linux: coverage-guided fuzzing of all 34 targets
 lake --dir formal build                        # Lean 4 core formal proofs (0 sorry, 0 custom axioms)
-python3 verify/check_lean.py                   # Lean 4.35.0 suite + axiom audit (11 modules, 135 theorems)
-python3 verify/differential.py                 # 12-suite Zig vs Lean differential oracle (37,376 inputs)
-python3 verify/smt/run_smt_suite.py            # 14 Z3 SMT models (44 claims) pinned to 22 Zig source spans
-python3 scripts/check-memory-audit.py          # MEMORY.md zero-drift audit (30 files, 18 [FV])
-zig build fuzz-havoc                           # 4-phase OOM sweep (16 targets), tailer retry, havoc & SharedState concurrency
+python3 verify/check_lean.py                   # Lean 4.35.0 suite + axiom audit (13 modules, 162 theorems)
+python3 verify/differential.py                 # 15-suite Zig vs Lean differential oracle (47,616 inputs)
+python3 verify/smt/run_smt_suite.py            # 17 Z3 SMT models (56 claims) pinned to 28 Zig source spans
+python3 scripts/check-memory-audit.py          # MEMORY.md zero-drift audit (32 files, 22 [FV])
+zig build fuzz-havoc                           # 4-phase OOM sweep (20 targets), tailer retry, havoc & SharedState concurrency
 CLAUDE_P_E2E=1 zig build test-integration --summary all  # real-claude end-to-end tests
 node --test .smithers/tests/install-checksum.test.mjs test/mcp.test.mjs tests/prop/mcp_fuzz.mjs tests/prop/js_supplychain_prop.mjs
 ```
@@ -318,58 +318,65 @@ node --test .smithers/tests/install-checksum.test.mjs test/mcp.test.mjs tests/pr
 
 ### Verification pillars
 
-- **Formal verification ([`formal/ClaudePFormal.lean`](./formal/ClaudePFormal.lean), [`verify/lean/`](./verify/lean), [`verify/smt/`](./verify/smt)):** 135 machine-checked Lean 4 theorems across 11 modules (`-DwarningAsError=true`, `0 sorry`, standard axioms only), 14 Z3 SMT models proving 44 bit-precise bounds/overflow/state-machine claims pinned to 22 Zig source spans, and a 12-suite Zig↔Lean differential oracle agreeing on 37,376 randomized inputs.
-- **Adversarial, havoc & coverage-guided fuzzing (`zig build fuzz`, `zig build fuzz-havoc`, `./scripts/fuzz-linux.sh`, `tests/prop/mcp_fuzz.mjs`):** 12-target deterministic Zig fuzzer (`--seed`, `--iterations`), 4-phase OOM-injection + tailer retry + multi-threaded + `SharedState` concurrency havoc harness across 16 allocating targets, 32 coverage-guided `std.testing.fuzz` targets with corpus preflight, and 9,000+ randomized JS supply-chain & MCP fuzz trials.
-- **Allocation-profiled benchmarks (`zig build bench`, `scripts/check-bench.py`):** 12 workloads in [`bench/bench.zig`](./bench/bench.zig) covering small hot-path and 64 KiB streaming workloads with exact `CountingAllocator` allocation counts/bytes, throughput (`MiB/s`), interleaved cold/warm p50/p95/p99/IQR timings, `--json`, exact parity assertions, and a deterministic CI allocation-budget gate against [`bench/baseline.json`](./bench/baseline.json).
+- **Formal verification ([`formal/ClaudePFormal.lean`](./formal/ClaudePFormal.lean), [`verify/lean/`](./verify/lean), [`verify/smt/`](./verify/smt)):** 162 machine-checked Lean 4 theorems across 13 modules (`-DwarningAsError=true`, `0 sorry`, standard axioms only), 17 Z3 SMT models proving 56 bit-precise bounds/overflow/SIMD/state-machine claims pinned to 28 Zig source spans, and a 15-suite Zig↔Lean differential oracle agreeing on 47,616 randomized inputs.
+- **Adversarial, havoc & coverage-guided fuzzing (`zig build fuzz`, `zig build fuzz-havoc`, `./scripts/fuzz-linux.sh`, `tests/prop/mcp_fuzz.mjs`):** 15-target deterministic Zig fuzzer (`--seed`, `--iterations`) with grammar-guided nested/wide JSON generation, chunk-split invariance, and SIMD vs scalar differential checks; 4-phase OOM-injection (20 targets including >8 KiB stack-buffer heap-spill paths) + tailer retry + multi-threaded + `SharedState` concurrency havoc; 34 coverage-guided `std.testing.fuzz` targets with corpus preflight; and 9,000+ randomized JS supply-chain & MCP fuzz trials.
+- **Allocation-profiled & O(n) scaling benchmarks (`zig build bench`, `scripts/check-bench.py`):** 17 workloads in [`bench/bench.zig`](./bench/bench.zig) covering small hot-path, 4 KiB, and 64 KiB scaling payloads with exact `CountingAllocator` allocation counts/bytes, throughput (`MiB/s`), interleaved cold/warm p50/p95/p99/IQR timings, `--json`, exact parity assertions, and a deterministic CI allocation-budget + 4-pair O(n) scaling gate against [`bench/baseline.json`](./bench/baseline.json).
 
 ### Verification, testing, safety audit and benchmarks
 
-Every number below is freshly measured on `v0.2.0` (2026-12-18, Apple Silicon macOS, Zig 0.17.1, Lean 4.35.0, Z3 5.4.1; Linux coverage-guided fuzzing also runs continuously in GitHub Actions CI and weekly schedules).
+Every number below is freshly measured on `main` (2026-12-18, Apple Silicon macOS, Zig 0.17.1, Lean 4.35.0, Z3 5.4.1; Linux coverage-guided fuzzing also runs continuously in GitHub Actions CI and weekly schedules).
 
 | Gate | Command | Result |
 | --- | --- | --- |
-| Unit, property and fixture tests | `zig build test --summary all` | 827/828 passed (1 skipped) |
+| Unit, property and fixture tests | `zig build test --summary all` | 852/853 passed (1 skipped) across 15 build steps |
 | Node installer, MCP, fuzz & supply-chain suites | `node --test test/mcp.test.mjs .smithers/tests/*.test.mjs tests/prop/mcp_fuzz.mjs tests/prop/js_supplychain_prop.mjs` | 82/82 passed, 0 skipped |
-| Lean proofs | `python3 verify/check_lean.py` | 11 modules, 135 theorems, 0 `sorry`. 8 axiom-free, 127 using only `propext`, `Classical.choice`, `Quot.sound` |
-| Zig and Lean differential oracle | `python3 verify/differential.py` | 37,376 inputs agree across 12 suites (0 divergences) |
-| SMT models pinned to Zig source | `python3 verify/smt/run_smt_suite.py` | 14 models, 44 claims proved, 22 source pins match |
-| Resource audit | `python3 scripts/check-memory-audit.py` | 32 files (18 `[FV]`), 13 descriptor/process/signal sites, 153 resource scopes, 0 drift |
-| Allocation-failure sweep | `zig build fuzz-havoc` | 12,362 injected failures over 14,410 runs (128 inputs, 16 targets), 0 leaks, 0 swallowed errors |
-| Tailer retry after failure | `zig build fuzz-havoc` | 50 retried failures over 98 runs (24 transcripts × 2 caps), 0 lost or duplicated lines |
-| Multi-threaded & SharedState havoc | `zig build fuzz-havoc` | 4 threads / 680,000 mutated executions + 3 threads / 4,019 concurrent `SharedState` ops, 0 crashes, 0 races, 0 leaks |
-| Deterministic adversarial fuzzer | `zig build fuzz` | 12 targets, 3,000 base iterations/target, 0 crashes, 0 leaks |
-| Benchmark parity & allocation gate | `python3 scripts/check-bench.py --smoke` | 12 workloads, exact result parity & zero allocation regressions |
+| Lean proofs | `python3 verify/check_lean.py` | 13 modules, 162 theorems, 0 `sorry`. 12 axiom-free, 150 using only `propext`, `Classical.choice`, `Quot.sound` |
+| Zig and Lean differential oracle | `python3 verify/differential.py` | 47,616 inputs agree across 15 suites (0 divergences) |
+| SMT models pinned to Zig source | `python3 verify/smt/run_smt_suite.py` | 17 models, 56 claims proved, 28 source pins match |
+| Resource audit | `python3 scripts/check-memory-audit.py` | 32 files (22 `[FV]`), 13 descriptor/process/signal sites, 154 resource scopes, 0 drift |
+| Allocation-failure sweep | `zig build fuzz-havoc -- --smoke` | 2,058 injected failures over 2,538 runs (24 inputs, 20 targets incl. >8 KiB stack-spill), 0 leaks, 0 swallowed errors |
+| Tailer retry after failure | `zig build fuzz-havoc -- --smoke` | 12 retried failures over 20 runs (4 transcripts × 2 caps), 0 lost or duplicated lines |
+| Multi-threaded & SharedState havoc | `zig build fuzz-havoc -- --smoke` | 4 threads / 42,000 mutated executions + 3 threads / 602 concurrent `SharedState` ops, 0 crashes, 0 races, 0 leaks |
+| Deterministic adversarial fuzzer | `zig build fuzz` | 15 targets, 3,000 base iterations/target, 0 crashes, 0 leaks |
+| Benchmark parity, allocation & O(n) gate | `python3 scripts/check-bench.py --smoke` | 17 workloads within allocation budgets + 4 O(n) scaling pairs (`0.99×–1.01×` normalized t/size) |
 
 The proofs and models cover these invariants:
 
-- **Paste containment** ([`Paste.lean`](./verify/lean/ClaudePVerify/Paste.lean)): no prompt makes `PasteChunker` emit `ESC [ 2 0 1 ~`, so a prompt cannot close the bracketed paste and type its tail as keystrokes.
+- **Paste containment & SIMD fast-skip** ([`Paste.lean`](./verify/lean/ClaudePVerify/Paste.lean), [`paste_chunk.smt2`](./verify/smt/proofs/paste_chunk.smt2)): no prompt makes `PasteChunker` emit `ESC [ 2 0 1 ~`, and ESC-free `< 0xC0` runs preserve `end_match = 0` without UTF-8 splits (justifying 16-byte SIMD bulk copy).
 - **PTY DEC framing & SIMD fast-skip** ([`Terminal.lean`](./verify/lean/ClaudePVerify/Terminal.lean), [`terminal_dec.smt2`](./verify/smt/proofs/terminal_dec.smt2)): `DecDecoder.feed` is chunk-split invariant, never overflows its 64-byte carry buffer, and emits nothing on ESC-free spans (justifying SIMD fast-skip).
-- **Startup dialogs & CSI stripping** ([`Dialog.lean`](./verify/lean/ClaudePVerify/Dialog.lean)): unknown cursor selection never acts, negative selection never confirms, default options refuse dangerous modals (`bypass_permissions`, `dev_channels`), and `stripCsi` never grows, emits no ESC, and is identity on ESC-free spans (justifying SIMD bulk copy).
+- **Startup dialogs, `classifyDialog` & CSI stripping** ([`Dialog.lean`](./verify/lean/ClaudePVerify/Dialog.lean)): unknown cursor selection never acts, negative selection never confirms, default options refuse dangerous modals (`bypass_permissions`, `dev_channels`), `lastIndexOfIgnoreCase` finds the exact rightmost case-insensitive match (justifying SIMD backward scan), and `stripCsi` never grows, emits no ESC, and is identity on ESC-free spans.
+- **Streaming zero-DOM JSON classifier** ([`StreamJson.lean`](./verify/lean/ClaudePVerify/StreamJson.lean), [`stream_json.smt2`](./verify/smt/proofs/stream_json.smt2)): chunked string matching agrees iff `pieces.flatten = target`, duplicate keys are rejected in every scope (both linear and >16-key hash-map upgrade), and popping a child object restores the exact parent scope.
+- **Post-Stop matching & finalizer retry** ([`StopScan.lean`](./verify/lean/ClaudePVerify/StopScan.lean), [`finalizer_retry.smt2`](./verify/smt/proofs/finalizer_retry.smt2)): `normalizedPromptEqual` is an equivalence relation, `confirm_until <= deadline_ns`, `StopFailure` always forces `is_error = true` and clears `"success"`, and stale summaries are deferred until attempt 19 or deadline.
 - **Hook nonce auth, JSON depth & path safety** ([`Hook.lean`](./verify/lean/ClaudePVerify/Hook.lean), [`Path.lean`](./verify/lean/ClaudePVerify/Path.lean)): forged nonces are rejected, `jsonNestingDepth <= input.len`, and `validateTranscriptPath` requires leading `/`, no NUL, and no `..` traversal segment.
 - **Prompt queue** ([`Queue.lean`](./verify/lean/ClaudePVerify/Queue.lean), [`queue_admission.smt2`](./verify/smt/proofs/queue_admission.smt2)): the 64-prompt and 64 MiB caps hold after any sequence of pushes and pops, and prompts leave in arrival order.
 - **Daemon turns** ([`Daemon.lean`](./verify/lean/ClaudePVerify/Daemon.lean)): no event trace writes more `result` frames than dispatched turns or a second `system/init` frame, and a stale `Stop` changes nothing.
-- **Transcript accounting** ([`Transcript.lean`](./verify/lean/ClaudePVerify/Transcript.lean), [`usage.smt2`](./verify/smt/proofs/usage.smt2)): usage counters saturate and never decrease, a repeated `uuid` is skipped, and a resume offset scopes parsing to appended bytes.
+- **Transcript accounting & exit codes** ([`Transcript.lean`](./verify/lean/ClaudePVerify/Transcript.lean), [`usage.smt2`](./verify/smt/proofs/usage.smt2), [`emit_exit_code.smt2`](./verify/smt/proofs/emit_exit_code.smt2)): usage counters saturate and never decrease, repeated `uuid`s are skipped, resume offsets scope parsing to appended bytes, and exit codes strictly partition timeouts (`124`) vs other errors (`2`).
 - **Flags and environment** ([`Args.lean`](./verify/lean/ClaudePVerify/Args.lean), [`Env.lean`](./verify/lean/ClaudePVerify/Env.lean)): no wrapper-owned flag is rejected, and provider credentials survive the nested-session filter.
 - **Bit-precise arithmetic & watchdogs** ([`verify/smt/proofs/`](./verify/smt/proofs)): queue admission, NDJSON line growth, stream tailer partial caps, post-start ring buffer, failure-screen truncation, signal escalation, prompt watchdog termination, timeout/clock arithmetic, and paste chunk indexing cannot overflow or leave their bounds.
 
 The Lean files are models of the Zig code. The differential oracle and the source pins tie them to it: a changed Zig span fails `run_smt_suite.py` until the model is reviewed, and any changed `src/` file fails the [MEMORY.md](./MEMORY.md) audit until its row is reviewed.
 
-Measured `ReleaseFast` benchmark medians (`ns/op`, cold = empty arena per op, warm = retained capacity, samples interleaved, plus `CountingAllocator` allocations/op and throughput):
+Measured `ReleaseFast` benchmark budgets & reference medians (`ns/op`, cold = empty arena per op, warm = retained capacity, plus exact `CountingAllocator` allocations/op and throughput from [`bench/baseline.json`](./bench/baseline.json)):
 
-| Workload | Cold p50 | Warm p50 | Warm p99 | Warm MiB/s | Allocs/op | Alloc B/op |
-| --- | --- | --- | --- | --- | --- | --- |
-| `cli_flag_parsing` | 23,898.3 | 1,320.7 | 13,007.2 | 173.3 | 4 | 592 |
-| `transcript_jsonl_parse` | 42,372.9 | 10,802.1 | 96,791.7 | 90.7 | 14 | 9,772 |
-| `transcript_large_256` | 1,112,850.8 | 919,701.4 | 2,456,159.7 | 77.1 | 21 | 80,275 |
-| `stream_forwardable_64k` | 451,184.0 | 455,118.1 | 1,304,718.8 | 155.2 | 0 | 0 |
-| `pty_dec_query_framing` | 7,972.6 | 638.4 | 13,342.1 | 200.2 | 1 | 138 |
-| `pty_dec_64k_stream` | 48,679.7 | 31,113.0 | 82,122.4 | 2,008.9 | 3 | 1,125 |
-| `hook_daemon_event_framing` | 36,430.8 | 1,339.3 | 14,566.2 | 159.5 | 7 | 4,209 |
-| `daemon_line_buffer_64k` | 22,133.3 | 8,856.3 | 28,261.5 | 7,066.9 | 2 | 387 |
-| `paste_chunk_neutralize` | 9,836.2 | 9,284.8 | 27,434.0 | 289.2 | 0 | 0 |
-| `paste_chunk_64k` | 207,353.6 | 238,794.8 | 614,405.2 | 261.8 | 0 | 0 |
-| `dialog_strip_and_classify` | 65,307.8 | 65,167.7 | 367,529.2 | 118.2 | 0 | 0 |
-| `emit_and_settings_json` | 32,376.6 | 12,637.5 | 111,596.4 | 77.5 | 11 | 8,289 |
+| Workload | Cold p50 | Warm p50 | Warm MiB/s | Allocs/op | Alloc B/op |
+| --- | --- | --- | --- | --- | --- |
+| `cli_flag_parsing` | 24,257.2 | 1,506.2 | 152.0 | 4 | 592 |
+| `transcript_jsonl_parse` | 55,341.7 | 12,733.9 | 76.9 | 10 | 3,570 |
+| `transcript_small_16` | 80,652.6 | 50,628.1 | 82.7 | 10 | 4,473 |
+| `transcript_large_256` | 1,526,107.7 | 849,895.8 | 83.4 | 17 | 74,043 |
+| `stream_forwardable_4k` | 32,632.8 | 32,332.8 | 129.0 | 0 | 0 |
+| `stream_forwardable_64k` | 538,965.2 | 561,406.2 | 125.8 | 0 | 0 |
+| `pty_dec_query_framing` | 9,450.8 | 629.0 | 203.2 | 1 | 138 |
+| `pty_dec_4k_stream` | 11,054.3 | 2,186.7 | 1,809.5 | 1 | 137 |
+| `pty_dec_64k_stream` | 51,160.4 | 33,980.2 | 1,839.4 | 3 | 1,125 |
+| `hook_daemon_event_framing` | 8,960.5 | 1,490.7 | 143.3 | 1 | 9 |
+| `daemon_line_buffer_64k` | 27,558.9 | 12,307.8 | 5,085.0 | 2 | 387 |
+| `paste_chunk_neutralize` | 7,961.2 | 8,263.9 | 325.0 | 0 | 0 |
+| `paste_chunk_4k` | 6,084.0 | 6,100.6 | 641.6 | 0 | 0 |
+| `paste_chunk_64k` | 98,820.3 | 98,713.0 | 633.2 | 0 | 0 |
+| `dialog_strip_and_classify` | 41,474.0 | 38,359.9 | 200.8 | 0 | 0 |
+| `emit_and_settings_json` | 33,997.9 | 12,645.8 | 77.5 | 8 | 5,421 |
+| `stop_scan_continuation` | 11,076.0 | 3,181.8 | 74.0 | 1 | 161 |
 
 The real-`claude` integration suite (`CLAUDE_P_E2E=1 zig build test-integration`) needs an authenticated Claude session and runs on demand.
 

@@ -52,7 +52,7 @@ MODELS = {
         ("src/daemon/protocol.zig", "pub fn elapsedMs(", FUNCTION),
         ("src/daemon/protocol.zig", "fn progressTimedOut(", FUNCTION),
     ]),
-    "paste_chunk": (3, [("src/driver/paste.zig", "pub fn next(", METHOD)]),
+    "paste_chunk": (4, [("src/driver/paste.zig", "pub fn next(", METHOD)]),
     "pause": (3, [("src/driver/paste.zig", "pub fn pauseUntil(", FUNCTION)]),
     "terminal_dec": (3, [
         ("src/terminal.zig", "pub fn feed(", METHOD),
@@ -61,6 +61,10 @@ MODELS = {
     "stream_tailer": (4, [
         ("src/stream.zig", "pub fn pump(", METHOD),
         ("src/stream.zig", "fn forwardComplete(", METHOD),
+    ]),
+    "stream_json": (4, [
+        ("src/stream/json.zig", "fn recordObjectKey(", FUNCTION),
+        ("src/stream/json.zig", "fn stepObjectFrame(", FUNCTION),
     ]),
     "post_start_ring": (3, [
         ("src/driver/runtime.zig", "fn recordPostStart(", FUNCTION),
@@ -72,6 +76,14 @@ MODELS = {
         ("src/main.zig", "fn exitIfSignaled(", FUNCTION),
     ]),
     "prompt_watchdog": (4, [("src/driver/watchdog.zig", "pub fn promptWatchdogAction(", FUNCTION)]),
+    "finalizer_retry": (4, [
+        ("src/driver/finalizer.zig", "pub fn recordStop(", METHOD),
+        ("src/driver/finalizer.zig", "pub fn acceptParsedSummary(", METHOD),
+    ]),
+    "emit_exit_code": (3, [
+        ("src/emit.zig", "pub fn exitCodeForRunError(", FUNCTION),
+        ("src/emit.zig", "pub fn emitErrorResultDetail(", FUNCTION),
+    ]),
 }
 
 

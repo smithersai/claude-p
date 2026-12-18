@@ -74,11 +74,14 @@ const RecordAcc = struct {
     duration_api_ms: u64 = 0,
     saw_assistant: bool = false,
 
-    fn init(allocator: std.mem.Allocator) RecordAcc {
+    fn init(
+        allocator: std.mem.Allocator,
+        line_backing: std.mem.Allocator,
+    ) RecordAcc {
         return .{
             .allocator = allocator,
             .id_arena = std.heap.ArenaAllocator.init(allocator),
-            .line_arena = std.heap.ArenaAllocator.init(allocator),
+            .line_arena = std.heap.ArenaAllocator.init(line_backing),
         };
     }
 
@@ -273,7 +276,9 @@ fn parseRecords(
     opts: ParseOptions,
     matched_end: *usize,
 ) ParseError!Summary {
-    var acc = RecordAcc.init(allocator);
+    var line_stack: [8192]u8 = undefined;
+    var line_bfa = std.heap.BufferFirstAllocator.init(&line_stack, allocator);
+    var acc = RecordAcc.init(allocator, line_bfa.allocator());
     errdefer acc.deinitOwned();
     var line_iter = std.mem.splitScalar(u8, bytes, '\n');
     while (line_iter.next()) |raw_line| {

@@ -1456,6 +1456,55 @@ test "fuzz: buildArgv" {
     } });
 }
 
+fn scalarPasteChunkNext(text: []const u8, pos: *usize, m: *usize, buf: *[chunk_max]u8) ?[]const u8 {
+    var n: usize = 0;
+    while (pos.* < text.len) {
+        const b = text[pos.*];
+        if (n == buf.len) break;
+        if (b >= 0xC0) {
+            const seq: usize = std.unicode.utf8ByteSequenceLength(b) catch 1;
+            if (n > 0 and n + seq > buf.len) break;
+        }
+        if (m.* == paste_end.len - 1 and b == paste_end[paste_end.len - 1]) {
+            pos.* += 1;
+            continue;
+        }
+        m.* = if (b == paste_end[m.*]) m.* + 1 else if (b == paste_end[0]) 1 else 0;
+        buf[n] = b;
+        n += 1;
+        pos.* += 1;
+    }
+    return if (n == 0) null else buf[0..n];
+}
+
+fn fuzzPasteSimdDiff(_: void, input: []const u8) anyerror!void {
+    if (input.len == 0) return;
+    var simd: driver.PasteChunker = .{ .text = input };
+    var pos: usize = 0;
+    var m: usize = 0;
+    var b1: [chunk_max]u8 = undefined;
+    var b2: [chunk_max]u8 = undefined;
+    while (true) {
+        const c1 = simd.next(&b1);
+        const c2 = scalarPasteChunkNext(input, &pos, &m, &b2);
+        if (c1 == null or c2 == null) {
+            try testing.expect(c1 == null and c2 == null);
+            break;
+        }
+        try testing.expectEqualSlices(u8, c2.?, c1.?);
+        try testing.expect(std.mem.indexOf(u8, c1.?, paste_end) == null);
+    }
+}
+
+test "fuzz: SIMD PasteChunker matches independent scalar reference chunk-for-chunk" {
+    try raw_fuzz.run({}, fuzzPasteSimdDiff, .{ .corpus = &.{
+        "plain ascii longer than sixteen bytes for SIMD fast-skip path",
+        "prefix\x1b[201~suffix\x1b[201~~tail",
+        "caf\xc3\xa9 \xe6\x97\xa5\xe6\x9c\xac \xf0\x9f\x9a\x80 \x1b[201~",
+        "\x1b\x1b[201~\x1b[200~\xff\xfe\xc0\xc1",
+    } });
+}
+
 const repeat = @import("repeat").bytes;
 
 const raw_fuzz = @import("../raw_fuzz.zig");

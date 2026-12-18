@@ -61,6 +61,27 @@ pub fn build(b: *std.Build) void {
     const mod_tests = b.addTest(.{ .root_module = claude_p, .filters = test_filters });
     const run_mod_tests = b.addRunArtifact(mod_tests);
 
+    const platform_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/platform.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        }),
+        .filters = test_filters,
+    });
+    const run_platform_tests = b.addRunArtifact(platform_tests);
+
+    const repeat_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/repeat.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+        .filters = test_filters,
+    });
+    const run_repeat_tests = b.addRunArtifact(repeat_tests);
+
     const exe_tests = b.addTest(.{ .root_module = exe.root_module, .filters = test_filters });
     const run_exe_tests = b.addRunArtifact(exe_tests);
 
@@ -86,6 +107,8 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&run_mod_tests.step);
+    test_step.dependOn(&run_platform_tests.step);
+    test_step.dependOn(&run_repeat_tests.step);
     test_step.dependOn(&run_exe_tests.step);
     test_step.dependOn(&run_fixture_tests.step);
 

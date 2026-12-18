@@ -1,0 +1,53 @@
+; Stack-scoped key tracking and hash-map upgrade bounds in src/stream/json.zig
+; (recordObjectKey and stepObjectFrame).
+(set-logic QF_BV)
+(declare-const parent_start (_ BitVec 64))
+(declare-const key_start (_ BitVec 64))
+(declare-const keys_len (_ BitVec 64))
+(declare-const has_map Bool)
+(define-fun max_keys () (_ BitVec 64) (_ bv1073741824 64)) ; 2^30 keys bound (4 GiB+ JSON)
+(define-fun u32_max () (_ BitVec 64) (_ bv4294967295 64))
+; Scope stack invariant asserted on entry.
+(assert (bvule parent_start key_start))
+(assert (bvule key_start keys_len))
+(assert (bvule keys_len max_keys))
+(define-fun existing_len () (_ BitVec 64) (bvsub keys_len key_start))
+(define-fun upgrade () Bool (and (not has_map) (bvuge existing_len (_ bv16 64))))
+(define-fun keys_len_after_append () (_ BitVec 64) (bvadd keys_len (_ bv1 64)))
+(define-fun keys_len_after_pop () (_ BitVec 64) key_start)
+; Witness: a nested object upgrades to a hash map at exactly 16 keys.
+(push)
+(assert (= parent_start (_ bv3 64)))
+(assert (= key_start (_ bv7 64)))
+(assert (= keys_len (_ bv23 64)))
+(assert (not has_map))
+(assert upgrade)
+(check-sat)
+(pop)
+; Claim 1: existing_len never underflows and never exceeds keys_len.
+(push)
+(assert (bvugt existing_len keys_len))
+(check-sat)
+(pop)
+; Claim 2: hash-map upgrade capacity (existing_len + 1) fits in u32 without overflow.
+(push)
+(assert upgrade)
+(assert (or (bvult (bvadd existing_len (_ bv1 64)) (_ bv17 64))
+            (bvugt (bvadd existing_len (_ bv1 64)) u32_max)))
+(check-sat)
+(pop)
+; Claim 3: linear append (not has_map and existing_len < 16) preserves key_start <= keys_len'.
+(push)
+(assert (not has_map))
+(assert (bvult existing_len (_ bv16 64)))
+(assert (or (bvugt key_start keys_len_after_append)
+            (bvule keys_len_after_append keys_len)))
+(check-sat)
+(pop)
+; Claim 4: popping the object frame restores keys_len to key_start while preserving
+; the enclosing parent scope invariant (parent_start <= keys_len' <= keys_len).
+(push)
+(assert (or (bvugt parent_start keys_len_after_pop)
+            (bvugt keys_len_after_pop keys_len)))
+(check-sat)
+(pop)

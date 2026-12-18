@@ -78,13 +78,16 @@ fn stopRecordStatus(
     stop_last: ?[]const u8,
     current_prompt: ?[]const u8,
 ) !StopSummaryStatus {
-    const record = std.json.parseFromSlice(std.json.Value, allocator, line, .{}) catch |err| switch (err) {
+    var stack_buf: [8192]u8 = undefined;
+    var bfa = std.heap.BufferFirstAllocator.init(&stack_buf, allocator);
+    var arena = std.heap.ArenaAllocator.init(bfa.allocator());
+    defer arena.deinit();
+    const record = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), line, .{}) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return .none,
     };
-    defer record.deinit();
-    if (record.value != .object) return .none;
-    const obj = record.value.object;
+    if (record != .object) return .none;
+    const obj = record.object;
     const ty = obj.get("type") orelse return .none;
     if (ty != .string) return .none;
     if (std.mem.eql(u8, ty.string, "user")) {
@@ -176,13 +179,16 @@ pub fn scanStopRecords(
 }
 
 fn matchesPrompt(allocator: std.mem.Allocator, line: []const u8, prompt: []const u8) !bool {
-    const record = std.json.parseFromSlice(std.json.Value, allocator, line, .{}) catch |err| switch (err) {
+    var stack_buf: [8192]u8 = undefined;
+    var bfa = std.heap.BufferFirstAllocator.init(&stack_buf, allocator);
+    var arena = std.heap.ArenaAllocator.init(bfa.allocator());
+    defer arena.deinit();
+    const record = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), line, .{}) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return false,
     };
-    defer record.deinit();
-    if (record.value != .object) return false;
-    const obj = record.value.object;
+    if (record != .object) return false;
+    const obj = record.object;
     const ty = obj.get("type") orelse return false;
     return ty == .string and std.mem.eql(u8, ty.string, "user") and try userPromptMatches(allocator, obj, prompt);
 }

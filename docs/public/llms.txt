@@ -30,7 +30,7 @@
 - [Wiki: Transcript Parsing, Resume Offset Isolation, and Stop Races](https://smithersai.github.io/claude-p/wiki/transcript-and-streaming/): Offset-scoped parsing, deduplication, and provisional Stop confirmation.
 - [Wiki: Multi-Turn NDJSON Daemon Protocol](https://smithersai.github.io/claude-p/wiki/daemon-protocol/): Stdin/stdout frames, incremental paste, and dual watchdogs.
 - [Wiki: Supply-Chain Trust Root and Automated Releases](https://smithersai.github.io/claude-p/wiki/supply-chain-and-releases/): checksums.json trust root and merge-triggered releases.
-- [Wiki: Property Suites, Coverage-Guided Fuzzing, and Lighthouse Backpressure](https://smithersai.github.io/claude-p/wiki/fuzzing-and-verification/): 825+ Zig tests, 32 fuzz targets, 135 Lean theorems, 14 pinned Z3 SMT models, and Uphill backpressure.
+- [Wiki: Property Suites, Coverage-Guided Fuzzing, and Lighthouse Backpressure](https://smithersai.github.io/claude-p/wiki/fuzzing-and-verification/): 860+ Zig tests, 34 fuzz targets, 162 Lean theorems, 17 pinned Z3 SMT models, 15-suite differential oracle, and O(n) scaling benchmarks.
 - [Wiki: Smithers Cloud Factory, Object Store, and Cloud MCP Auth](https://smithersai.github.io/claude-p/wiki/smithers-cloud-factory/): Shared cache split, personalized UI, and one-time sandbox auth.
 - [Wiki: Contributing, Public TODOs, and Untrusted Execution Policy](https://smithersai.github.io/claude-p/wiki/contributing-and-triage/): Untrusted execution welcome policy and person-only governance.
 

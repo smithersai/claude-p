@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Benchmark allocation-budget and performance regression gate for claude-p.
+"""Benchmark allocation-budget, O(n) scaling, and performance regression gate.
 
 Runs `zig build bench -Doptimize=ReleaseFast -- --json` (or `--smoke --json`)
 and compares every workload against `bench/baseline.json`.
 
 - Allocation counts (`allocs_per_op`) and allocated bytes (`alloc_bytes_per_op`)
   are checked deterministically (zero flake on shared CI runners).
+- Paired small/large workloads (4 KiB vs 64 KiB, 16 lines vs 256 lines) are
+  checked for O(n) memory scaling deterministically and O(n) time scaling
+  (catching accidental quadratic regressions while tolerating CI runner jitter).
 - With `--check-timing`, also fails if warm p50 latency regresses beyond
   `--max-regression` (default 0.35 = 35%).
 - With `--update-baseline`, records fresh baseline budgets and reference timings.
@@ -20,6 +23,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "bench/baseline.json"
+
+# (pair_label, small_workload, large_workload, max_alloc_bytes_ratio, max_superlinear_factor)
+# For a 16x input growth, O(n) gives norm ~1.0 while O(n^2) gives norm ~16.0.
+SCALING_PAIRS = [
+    ("transcript_parse", "transcript_small_16", "transcript_large_256", 24.0, 6.0),
+    ("stream_forwardable", "stream_forwardable_4k", "stream_forwardable_64k", 2.0, 6.0),
+    ("pty_dec_stream", "pty_dec_4k_stream", "pty_dec_64k_stream", 24.0, 6.0),
+    ("paste_chunk", "paste_chunk_4k", "paste_chunk_64k", 2.0, 6.0),
+]
 
 
 def find_zig():
@@ -46,11 +58,57 @@ def run_bench(smoke):
     return json.loads(proc.stdout)
 
 
+def check_scaling(workloads, check_time_scaling):
+    failures = []
+    rows = []
+    for label, small_name, large_name, max_alloc_ratio, max_norm in SCALING_PAIRS:
+        if small_name not in workloads or large_name not in workloads:
+            failures.append(f"scaling pair {label}: missing {small_name} or {large_name}")
+            continue
+        sm = workloads[small_name]
+        lg = workloads[large_name]
+        size_ratio = lg["bytes_per_op"] / max(sm["bytes_per_op"], 1)
+        sm_alloc = sm["alloc_bytes_per_op"]
+        lg_alloc = lg["alloc_bytes_per_op"]
+        if sm_alloc == 0 and lg_alloc == 0:
+            alloc_ratio = 0.0
+        elif sm_alloc == 0:
+            alloc_ratio = float(lg_alloc)
+        else:
+            alloc_ratio = lg_alloc / sm_alloc
+        sm_ns = max(sm["warm"]["p50_ns"], 1.0)
+        lg_ns = lg["warm"]["p50_ns"]
+        time_ratio = lg_ns / sm_ns
+        norm = time_ratio / max(size_ratio, 1e-9)
+        rows.append((label, size_ratio, time_ratio, norm, alloc_ratio, max_alloc_ratio))
+        if alloc_ratio > max_alloc_ratio:
+            failures.append(
+                f"scaling {label}: alloc_bytes ratio {alloc_ratio:.2f}x > {max_alloc_ratio:.1f}x "
+                f"({sm_alloc} B -> {lg_alloc} B)"
+            )
+        if check_time_scaling and norm > max_norm:
+            failures.append(
+                f"scaling {label}: time/byte super-linear factor {norm:.2f}x > {max_norm:.1f}x "
+                f"(size {size_ratio:.1f}x, time {time_ratio:.1f}x)"
+            )
+    if rows:
+        print()
+        print(f"{'scaling pair':<24} {'size':>8} {'time':>9} {'t/size':>9} {'alloc B':>11} {'budget':>8}")
+        print("-" * 74)
+        for label, size_r, time_r, norm, alloc_r, max_ar in rows:
+            print(
+                f"{label:<24} {size_r:>7.1f}x {time_r:>8.2f}x {norm:>8.2f}x "
+                f"{alloc_r:>10.2f}x {max_ar:>7.1f}x"
+            )
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smoke", action="store_true", help="run fast CI smoke mode")
     parser.add_argument("--update-baseline", action="store_true", help="overwrite bench/baseline.json")
     parser.add_argument("--check-timing", action="store_true", help="also fail on warm p50 latency regressions")
+    parser.add_argument("--no-time-scaling", action="store_true", help="skip O(n) time-ratio check (alloc ratio still runs)")
     parser.add_argument("--max-regression", type=float, default=0.35, help="allowed warm p50 slowdown ratio")
     args = parser.parse_args()
 
@@ -59,7 +117,7 @@ def main():
 
     if args.update_baseline:
         out = {
-            "schema_version": 1,
+            "schema_version": 2,
             "workloads": {
                 name: {
                     "bytes_per_op": w["bytes_per_op"],
@@ -111,11 +169,13 @@ def main():
                 f"{name}: warm p50 {p50:.1f} ns regressed {delta * 100:+.1f}% vs {ref_p50:.1f} ns"
             )
 
+    failures.extend(check_scaling(workloads, not args.no_time_scaling))
+
     if failures:
         for f in failures:
             print(f"FAIL: {f}", file=sys.stderr)
         sys.exit(1)
-    print(f"bench gate: PASS ({len(base)} workloads within allocation budgets)")
+    print(f"\nbench gate: PASS ({len(base)} workloads within allocation budgets + {len(SCALING_PAIRS)} O(n) scaling checks)")
 
 
 if __name__ == "__main__":

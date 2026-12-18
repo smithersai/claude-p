@@ -627,6 +627,72 @@ test "dialog intent honors value boundaries, the end of options and the final pe
     }, .bypass_permissions));
 }
 
+fn refLastIndexIgnoreCase(hay: []const u8, needle: []const u8) ?usize {
+    if (needle.len == 0 or needle.len > hay.len) return null;
+    var i: usize = hay.len - needle.len;
+    while (true) {
+        if (std.ascii.eqlIgnoreCase(hay[i .. i + needle.len], needle)) return i;
+        if (i == 0) return null;
+        i -= 1;
+    }
+}
+
+fn refClassifyDialog(s: []const u8) driver.DialogKind {
+    var best: driver.DialogKind = .none;
+    var best_pos: usize = 0;
+    if (refLastIndexIgnoreCase(s, "trust")) |a| if (refLastIndexIgnoreCase(s, "folder")) |b| {
+        const p = @max(a, b);
+        if (best == .none or p >= best_pos) {
+            best = .trust;
+            best_pos = p;
+        }
+    };
+    if (refLastIndexIgnoreCase(s, "bypass")) |a| if (refLastIndexIgnoreCase(s, "permissions")) |b| if (refLastIndexIgnoreCase(s, "accept")) |c| {
+        const p = @max(a, @max(b, c));
+        if (best == .none or p >= best_pos) {
+            best = .bypass_permissions;
+            best_pos = p;
+        }
+    };
+    if (refLastIndexIgnoreCase(s, "loading")) |a| if (refLastIndexIgnoreCase(s, "development")) |b| if (refLastIndexIgnoreCase(s, "channels")) |c| {
+        const p = @max(a, @max(b, c));
+        if (best == .none or p >= best_pos) {
+            best = .dev_channels;
+            best_pos = p;
+        }
+    };
+    if (best == .none) return .none;
+    const ui_a = refLastIndexIgnoreCase(s, "for shortcuts");
+    const ui_b = refLastIndexIgnoreCase(s, "forshortcuts");
+    const ui = if (ui_a != null and ui_b != null) @max(ui_a.?, ui_b.?) else ui_a orelse ui_b;
+    if (ui) |u| if (u > best_pos) return .none;
+    return best;
+}
+
+fn fuzzDialogSimdDiff(_: void, input: []const u8) anyerror!void {
+    if (input.len == 0) return;
+    const stripped = try driver.stripCsi(testing.allocator, input);
+    defer testing.allocator.free(stripped);
+    try testing.expect(stripped.len <= input.len);
+    try testing.expect(std.mem.indexOfScalar(u8, stripped, 0x1b) == null);
+    try testing.expectEqual(refClassifyDialog(stripped), driver.classifyDialog(stripped));
+    const kind = driver.classifyDialog(stripped);
+    const analysis = driver.analyzeDialog(kind, stripped);
+    const act = driver.chooseDialogAction(kind, analysis, .none);
+    if (analysis.selection == .negative) try testing.expect(act != .confirm);
+}
+
+test "fuzz: SIMD dialog stripCsi + classifyDialog + analyzeDialog match scalar reference" {
+    try raw_fuzz.run({}, fuzzDialogSimdDiff, .{ .corpus = &.{
+        "Do you TRUST this folder?\n\xe2\x9d\xaf 1. No, exit\n2. Yes, I trust",
+        "\x1b[32mBypass Permissions\x1b[0m accept\x1b]0;title\x07",
+        "Loading development channels\n\xe2\x9d\xaf 1. Exit\n2. I am using",
+        "trust folder ... ? for shortcuts",
+        "BypassPermissionsacceptforshortcuts",
+        "\x1bPdcs\x1b\\plain\x1b]2;osc\x1b\x1b\\ok",
+    } });
+}
+
 const repeat = @import("repeat").bytes;
 
 const raw_fuzz = @import("../raw_fuzz.zig");

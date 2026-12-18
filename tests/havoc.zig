@@ -1,10 +1,11 @@
 //! Allocation-failure injection and multi-threaded havoc fuzzer (`zig build fuzz-havoc`).
 //!
 //! Four phases, all deterministic from fixed seeds (`--seed=<u64>`, `--smoke`):
-//!   1. OOM sweep: 16 allocating parsers, builders, emitters, daemon framing/queue,
-//!      and the on-disk hook harness run once per allocation site with that
-//!      allocation failing. Each run must return `error.OutOfMemory`, free
-//!      everything it allocated, and never report success after a failed allocation.
+//!   1. OOM sweep: 20 allocating parsers, builders, emitters, daemon framing/queue,
+//!      finalizer, stack-buffer heap-spill paths (>8 KiB JSON), and the on-disk
+//!      hook harness run once per allocation site with that allocation failing.
+//!      Each run must return `error.OutOfMemory`, free everything it allocated,
+//!      and never report success after a failed allocation.
 //!   2. Tailer resilience: `stream.Tailer` is retried after a single injected
 //!      failure at every allocation site. The forwarded transcript must equal
 //!      the failure-free run byte for byte (no lost or duplicated line).
@@ -300,6 +301,55 @@ fn targetArgvAndShellCmd(a: Allocator, input: []const u8) anyerror!void {
     if (!std.mem.startsWith(u8, cmd, "cd ")) return error.ShellCmdShape;
 }
 
+fn targetFinalizerState(a: Allocator, input: []const u8) anyerror!void {
+    var fin: claude_p.driver.finalizer.FinalizerState = .{ .allocator = a };
+    defer fin.deinit();
+    try fin.recordStop(false, "{\"session_id\":\"s-oom\",\"last_assistant_message\":\"answer\"}");
+    var fallback = try fin.fallbackStopSummary();
+    fallback.deinit(a);
+    try fin.recordStop(false, input);
+    try fin.recordStop(true, "{\"error\":\"rate limit\"}");
+}
+
+fn targetExtractSafePath(a: Allocator, input: []const u8) anyerror!void {
+    if (try claude_p.driver.watchdog.stop_scan.extractSafeTranscriptPath(a, input)) |p| a.free(p);
+    if (try claude_p.hook.extractTranscriptPath(a, "{\"transcript_path\":\"/tmp/t.jsonl\"}")) |p| a.free(p);
+    if (try claude_p.hook.extractSessionId(a, "{\"session_id\":\"s-1\"}")) |s| a.free(s);
+    if (try claude_p.hook.extractPrompt(a, "{\"prompt\":\"hello\"}")) |p| a.free(p);
+}
+
+const huge_json_pad = repeat("a", 9 * 1024);
+const huge_user_frame =
+    "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"" ++ huge_json_pad ++ "\"}}";
+const huge_hook_payload =
+    "{\"session_id\":\"s-big\",\"transcript_path\":\"/tmp/big.jsonl\",\"pad\":\"" ++ huge_json_pad ++ "\"}";
+const huge_stop_line =
+    "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"" ++ huge_json_pad ++ "\"}]}}";
+const huge_extra_settings =
+    "{\"env\":{\"BIG\":\"" ++ huge_json_pad ++ "\"}}";
+
+/// Exercises >8 KiB JSON payloads that intentionally spill past every
+/// `BufferFirstAllocator` stack buffer into the backing heap allocator.
+fn targetStackSpillJson(a: Allocator, _: []const u8) anyerror!void {
+    const content = (try claude_p.daemon.parseUserMessageContent(a, huge_user_frame)) orelse
+        return error.HugeUserFrameFailed;
+    a.free(content);
+    const sid = (try claude_p.hook.extractSessionId(a, huge_hook_payload)) orelse
+        return error.HugeHookFailed;
+    a.free(sid);
+    _ = try claude_p.driver.watchdog.stop_scan.isContinuationRecord(a, huge_stop_line, "done", "prompt");
+    _ = try claude_p.stream.isForwardable(a, huge_stop_line);
+}
+
+fn targetStackSpillSettings(a: Allocator, _: []const u8) anyerror!void {
+    const hooks = [_]claude_p.hook.ExtraHook{.{ .event = "Stop", .command = "true" }};
+    const json = try claude_p.hook.buildSettingsJson(a, "/tmp/claude-p-big/hook.sh", .{
+        .extra_hooks = &hooks,
+        .extra_settings_json = huge_extra_settings,
+    });
+    a.free(json);
+}
+
 const Target = struct { name: []const u8, run: *const fn (Allocator, []const u8) anyerror!void };
 
 const targets = [_]Target{
@@ -318,6 +368,10 @@ const targets = [_]Target{
     .{ .name = "driver.stop_scan", .run = targetStopScan },
     .{ .name = "stdin.composePrompt+hook.error", .run = targetStdinAndHookError },
     .{ .name = "driver.env.buildArgv+shellCmd", .run = targetArgvAndShellCmd },
+    .{ .name = "driver.FinalizerState", .run = targetFinalizerState },
+    .{ .name = "hook+stop_scan.extractPaths", .run = targetExtractSafePath },
+    .{ .name = "stack-spill JSON parsers (>8KiB)", .run = targetStackSpillJson },
+    .{ .name = "stack-spill settings JSON (>8KiB)", .run = targetStackSpillSettings },
 };
 
 /// Harness directories this process left under the temporary root.

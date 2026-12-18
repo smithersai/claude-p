@@ -16,6 +16,24 @@ pub const paste_chunk_bytes: usize = 512;
 /// Pause between consecutive chunks so the child drains each write cleanly.
 pub const paste_chunk_gap_ms: u64 = 8;
 
+fn safeAsciiPrefixLen(slice: []const u8) usize {
+    const vec_len = 16;
+    const Vec = @Vector(vec_len, u8);
+    const esc_vec: Vec = @splat(paste_end[0]);
+    const utf8_lead_vec: Vec = @splat(0xC0);
+    var i: usize = 0;
+    while (i + vec_len <= slice.len) : (i += vec_len) {
+        const chunk: Vec = slice[i..][0..vec_len].*;
+        const stop = (chunk == esc_vec) | (chunk >= utf8_lead_vec);
+        if (std.simd.firstTrue(stop)) |lane| return i + lane;
+    }
+    while (i < slice.len) : (i += 1) {
+        const b = slice[i];
+        if (b == paste_end[0] or b >= 0xC0) return i;
+    }
+    return slice.len;
+}
+
 /// Splits prompt text into PTY-safe chunks (`<= paste_chunk_bytes`), never
 /// splitting multi-byte UTF-8 codepoints and neutralizing embedded `\x1b[201~`.
 pub const PasteChunker = struct {
@@ -27,9 +45,18 @@ pub const PasteChunker = struct {
     pub fn next(self: *PasteChunker, buf: *[paste_chunk_bytes]u8) ?[]const u8 {
         std.debug.assert(self.pos <= self.text.len and self.end_match < paste_end.len);
         var n: usize = 0;
-        while (self.pos < self.text.len) {
+        while (self.pos < self.text.len and n < buf.len) {
+            if (self.end_match == 0) {
+                const rem = @min(buf.len - n, self.text.len - self.pos);
+                const span = safeAsciiPrefixLen(self.text[self.pos..][0..rem]);
+                if (span > 0) {
+                    @memcpy(buf[n..][0..span], self.text[self.pos..][0..span]);
+                    n += span;
+                    self.pos += span;
+                    if (n == buf.len or self.pos == self.text.len) break;
+                }
+            }
             const b = self.text[self.pos];
-            if (n == buf.len) break;
             if (b >= 0xC0) {
                 const seq_len: usize = std.unicode.utf8ByteSequenceLength(b) catch 1;
                 if (n > 0 and n + seq_len > buf.len) break;

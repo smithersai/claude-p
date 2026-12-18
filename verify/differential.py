@@ -3,20 +3,23 @@
 
 Builds `verify/oracle.zig` against the real `claude_p` module and compares it
 line by line with the Lean executable `verify/lean/.lake/build/bin/oracle`
-(run `lake build` in `verify/lean` first) across 12 differential suites:
+(run `lake build` in `verify/lean` first) across 15 differential suites:
 
-    flag             args.flags.isRejectedFlag         vs  ClaudePFormal.isRejectedFlag
-    env              driver.shouldStripChildEnv        vs  ClaudePFormal.shouldStripChildEnv
-    paste            driver.PasteChunker               vs  ClaudePVerify.Paste.emit
-    dec              terminal.DecDecoder               vs  ClaudePVerify.Terminal.feed
-    strip_csi        driver.stripCsi                   vs  ClaudePVerify.Dialog.stripCsi
-    dialog_action    driver.chooseDialogAction         vs  ClaudePVerify.Dialog.chooseDialogAction
-    dialog_confirm   driver.dialogConfirmAllowed       vs  ClaudePVerify.Dialog.dialogConfirmAllowed
-    hook_nonce       hook.parseLineWithNonce           vs  ClaudePVerify.Hook.parseLineWithNonce
-    json_depth       hook.settings.jsonNestingDepth    vs  ClaudePVerify.Hook.jsonNestingDepth
-    transcript_path  transcript.validateTranscriptPath vs  ClaudePVerify.Path.validateTranscriptPath
-    queue            daemon.queue.PromptQueue          vs  ClaudePVerify.Queue
-    usage            transcript.Usage.add              vs  ClaudePVerify.Transcript.Usage.add
+    flag               args.flags.isRejectedFlag         vs  ClaudePFormal.isRejectedFlag
+    env                driver.shouldStripChildEnv        vs  ClaudePFormal.shouldStripChildEnv
+    paste              driver.PasteChunker               vs  ClaudePVerify.Paste.emit
+    dec                terminal.DecDecoder               vs  ClaudePVerify.Terminal.feed
+    strip_csi          driver.stripCsi                   vs  ClaudePVerify.Dialog.stripCsi
+    dialog_classify    driver.classifyDialog             vs  ClaudePVerify.Dialog.classifyDialog
+    dialog_action      driver.chooseDialogAction         vs  ClaudePVerify.Dialog.chooseDialogAction
+    dialog_confirm     driver.dialogConfirmAllowed       vs  ClaudePVerify.Dialog.dialogConfirmAllowed
+    hook_nonce         hook.parseLineWithNonce           vs  ClaudePVerify.Hook.parseLineWithNonce
+    json_depth         hook.settings.jsonNestingDepth    vs  ClaudePVerify.Hook.jsonNestingDepth
+    transcript_path    transcript.validateTranscriptPath vs  ClaudePVerify.Path.validateTranscriptPath
+    queue              daemon.queue.PromptQueue          vs  ClaudePVerify.Queue
+    usage              transcript.Usage.add              vs  ClaudePVerify.Transcript.Usage.add
+    stop_match         stop_scan.finalTextMatchesStop    vs  ClaudePVerify.StopScan.finalTextMatchesStop
+    stream_type_match  stream.json.isForwardable         vs  ClaudePVerify.StreamJson.consumeStringMatches
 
 Any disagreement, missing line or crash exits non-zero.
 """
@@ -253,6 +256,79 @@ def usage_cases(rng, count):
     return cases
 
 
+def dialog_classify_cases(rng, count):
+    tokens = [
+        b"trust", b"TRUST", b"TrUsT", b"folder", b"FOLDER",
+        b"bypass", b"BYPASS", b"permissions", b"PeRmIsSiOnS", b"accept", b"ACCEPT",
+        b"loading", b"LOADING", b"development", b"channels", b"CHANNELS",
+        b"for shortcuts", b"FOR SHORTCUTS", b"forshortcuts", b"ForShortcuts",
+        b"plain output ", b"0123456789abcdef", b"==================", b"\r\n",
+    ]
+    cases = [
+        b"", b"plain output", b"Do you trust this folder?",
+        b"Bypass Permissions mode: Yes, I accept",
+        b"Loading development channels",
+        b"trust folder ... bypass permissions accept",
+        b"trust folder ... ? for shortcuts",
+        b"BypassPermissionsacceptforshortcuts",
+        b"x" * 17 + b"TrUsT" + b"y" * 19 + b"FoLdEr" + b"z" * 15,
+    ]
+    while len(cases) < count:
+        out = bytearray()
+        for _ in range(rng.randrange(1, 10)):
+            if rng.random() < 0.7:
+                out += rng.choice(tokens)
+            else:
+                out += rng.randbytes(rng.randrange(1, 24))
+        cases.append(bytes(out))
+    return [c.hex() for c in cases]
+
+
+def stop_match_cases(rng, count):
+    ws = [b"", b" ", b"\t", b"\r\n", b"  \t\n "]
+    words = [b"", b"ok", b"done", b"hello world", b"line1\nline2", b"caf\xc3\xa9", b"mismatch"]
+    cases = [
+        f"{b'ok'.hex()}:-",
+        f"{b'ok'.hex()}:{b'  \t\r\n'.hex()}",
+        f"{b'  ok\r\n'.hex()}:{b'\tok '.hex()}",
+        f"{b'old'.hex()}:{b'new'.hex()}",
+    ]
+    while len(cases) < count:
+        w1 = rng.choice(words)
+        w2 = w1 if rng.random() < 0.5 else rng.choice(words)
+        lhs = rng.choice(ws) + w1 + rng.choice(ws)
+        if rng.random() < 0.15:
+            cases.append(f"{lhs.hex()}:-")
+        else:
+            rhs = rng.choice(ws) + w2 + rng.choice(ws)
+            cases.append(f"{lhs.hex()}:{rhs.hex()}")
+    return cases
+
+
+def stream_type_match_cases(rng, count):
+    cases = [
+        "-",
+        b"result".hex(),
+        ",".join(b.hex() for b in [b"r", b"e", b"s", b"u", b"l", b"t"]),
+        ",".join(b.hex() for b in [b"res", b"", b"ult"]),
+        ",".join(b.hex() for b in [b"resul", b"t", b"s"]),
+        ",".join(b.hex() for b in [b"resul"]),
+        b"assistant".hex(),
+    ]
+    target = b"result"
+    while len(cases) < count:
+        if rng.random() < 0.45:
+            # Random arbitrary partition of "result" (including empty chunks)
+            cuts = sorted(rng.choices(range(len(target) + 1), k=rng.randrange(1, 6)))
+            pts = [0, *cuts, len(target)]
+            pieces = [target[a:b] for a, b in zip(pts, pts[1:])]
+        else:
+            n = rng.randrange(1, 5)
+            pieces = [bytes(rng.choices(b"resultax01 ", k=rng.randrange(0, 5))) for _ in range(n)]
+        cases.append(",".join(p.hex() for p in pieces) if pieces else "-")
+    return cases
+
+
 def lines(binary, mode, batch):
     result = subprocess.run([str(binary), mode, *batch], capture_output=True, text=True)
     if result.returncode != 0:
@@ -273,6 +349,7 @@ def main():
         "paste": paste_cases(rng, 2048),
         "dec": dec_cases(rng, 4096),
         "strip_csi": strip_csi_cases(rng, 4096),
+        "dialog_classify": dialog_classify_cases(rng, 4096),
         "dialog_action": dialog_action_cases(rng, 2048),
         "dialog_confirm": dialog_confirm_cases(rng, 2048),
         "hook_nonce": hook_nonce_cases(rng, 4096),
@@ -280,6 +357,8 @@ def main():
         "transcript_path": transcript_path_cases(rng, 4096),
         "queue": queue_cases(rng, 512),
         "usage": usage_cases(rng, 2048),
+        "stop_match": stop_match_cases(rng, 4096),
+        "stream_type_match": stream_type_match_cases(rng, 2048),
     }
     with tempfile.TemporaryDirectory() as prefix:
         subprocess.run(

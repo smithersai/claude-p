@@ -514,4 +514,178 @@ theorem stripCsiAux_identity_no_esc : ∀ (fuel : Nat) (bs : List Nat),
 theorem stripCsi_identity_no_esc (bs : List Nat) (h : 27 ∉ bs) : stripCsi bs = bs :=
   stripCsiAux_identity_no_esc bs.length bs (Nat.le_refl _) h
 
+-- ---------------------------------------------------------------------------
+-- Exact `classifyDialog` model (`src/driver/dialog.zig::classifyDialog`)
+-- ---------------------------------------------------------------------------
+
+/-- ASCII lowercase folding (`std.ascii.toLower`). -/
+def asciiLower (b : Nat) : Nat :=
+  if b ≥ 65 && b ≤ 90 then b + 32 else b
+
+/-- Byte-level ASCII case-insensitive equality (`std.ascii.eqlIgnoreCase`). -/
+def eqlIgnoreCase : List Nat → List Nat → Bool
+  | [], [] => true
+  | a :: as, b :: bs => asciiLower a == asciiLower b && eqlIgnoreCase as bs
+  | _, _ => false
+
+/-- Exact rightmost ASCII case-insensitive substring search (`lastIndexOfIgnoreCase`). -/
+def lastIndexOfIgnoreCaseAux (hay needle : List Nat) : Nat → Option Nat
+  | 0 => if eqlIgnoreCase (hay.take needle.length) needle then some 0 else none
+  | idx + 1 =>
+    if eqlIgnoreCase ((hay.drop (idx + 1)).take needle.length) needle then some (idx + 1)
+    else lastIndexOfIgnoreCaseAux hay needle idx
+
+def lastIndexOfIgnoreCase (hay needle : List Nat) : Option Nat :=
+  if needle.isEmpty || needle.length > hay.length then none
+  else lastIndexOfIgnoreCaseAux hay needle (hay.length - needle.length)
+
+/-- ASCII bytes of a literal string. -/
+def asciiBytes (s : String) : List Nat := s.toList.map Char.toNat
+
+def lastMainUiMarkerPos (stripped : List Nat) : Option Nat :=
+  match lastIndexOfIgnoreCase stripped (asciiBytes "for shortcuts"),
+        lastIndexOfIgnoreCase stripped (asciiBytes "forshortcuts") with
+  | some a, some b => some (Nat.max a b)
+  | some a, none => some a
+  | none, some b => some b
+  | none, none => none
+
+def considerDialog (cur : DialogKind × Nat) (kind : DialogKind) (pos : Nat) : DialogKind × Nat :=
+  if cur.1 == .none || pos ≥ cur.2 then (kind, pos) else cur
+
+/-- Exact byte-level model of `dialog.classifyDialog`. -/
+def classifyDialog (stripped : List Nat) : DialogKind :=
+  let s0 : DialogKind × Nat := (.none, 0)
+  let s1 :=
+    match lastIndexOfIgnoreCase stripped (asciiBytes "trust"),
+          lastIndexOfIgnoreCase stripped (asciiBytes "folder") with
+    | some tp, some fp => considerDialog s0 .trust (Nat.max tp fp)
+    | _, _ => s0
+  let s2 :=
+    match lastIndexOfIgnoreCase stripped (asciiBytes "bypass"),
+          lastIndexOfIgnoreCase stripped (asciiBytes "permissions"),
+          lastIndexOfIgnoreCase stripped (asciiBytes "accept") with
+    | some bp, some pp, some ap => considerDialog s1 .bypassPermissions (Nat.max bp (Nat.max pp ap))
+    | _, _, _ => s1
+  let s3 :=
+    match lastIndexOfIgnoreCase stripped (asciiBytes "loading"),
+          lastIndexOfIgnoreCase stripped (asciiBytes "development"),
+          lastIndexOfIgnoreCase stripped (asciiBytes "channels") with
+    | some lp, some dp, some cp => considerDialog s2 .devChannels (Nat.max lp (Nat.max dp cp))
+    | _, _, _ => s2
+  if s3.1 == .none then .none
+  else match lastMainUiMarkerPos stripped with
+    | some uiPos => if uiPos > s3.2 then .none else s3.1
+    | none => s3.1
+
+/-- `asciiLower` is idempotent. -/
+theorem asciiLower_idempotent (b : Nat) : asciiLower (asciiLower b) = asciiLower b := by
+  unfold asciiLower
+  by_cases h : b ≥ 65 ∧ b ≤ 90
+  · have h1 : (decide (b ≥ 65) && decide (b ≤ 90)) = true := by
+      simp only [Bool.and_eq_true, decide_eq_true_eq]; exact h
+    have h2 : (decide (b + 32 ≥ 65) && decide (b + 32 ≤ 90)) = false := by
+      have : ¬(b + 32 ≤ 90) := by omega
+      simp [this]
+    simp [h1, h2]
+    omega
+  · have h1 : (decide (b ≥ 65) && decide (b ≤ 90)) = false := by
+      cases hc : (decide (b ≥ 65) && decide (b ≤ 90))
+      · rfl
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at hc; exact absurd hc h
+    simp [h1]
+
+/-- `eqlIgnoreCase` is reflexive. -/
+theorem eqlIgnoreCase_refl : ∀ xs : List Nat, eqlIgnoreCase xs xs = true
+  | [] => rfl
+  | x :: xs => by simp [eqlIgnoreCase, eqlIgnoreCase_refl xs]
+
+/-- `eqlIgnoreCase` is symmetric. -/
+theorem eqlIgnoreCase_symm : ∀ xs ys : List Nat, eqlIgnoreCase xs ys = eqlIgnoreCase ys xs
+  | [], [] => rfl
+  | [], _ :: _ => rfl
+  | _ :: _, [] => rfl
+  | x :: xs, y :: ys => by
+    unfold eqlIgnoreCase
+    rw [eqlIgnoreCase_symm xs ys]
+    by_cases h : asciiLower x = asciiLower y
+    · simp [h]
+    · have h1 : (asciiLower x == asciiLower y) = false := beq_eq_false_iff_ne.mpr h
+      have h2 : (asciiLower y == asciiLower x) = false := beq_eq_false_iff_ne.mpr (fun e => h e.symm)
+      simp [h1, h2]
+
+/-- Soundness of `lastIndexOfIgnoreCaseAux`: any returned index matches `needle` case-insensitively
+and is `≤ bound`. -/
+theorem lastIndexOfIgnoreCaseAux_sound (hay needle : List Nat) :
+    ∀ (bound pos : Nat),
+      lastIndexOfIgnoreCaseAux hay needle bound = some pos →
+      pos ≤ bound ∧ eqlIgnoreCase ((hay.drop pos).take needle.length) needle = true
+  | 0, pos, h => by
+    unfold lastIndexOfIgnoreCaseAux at h
+    split at h
+    · rename_i hm
+      cases h
+      exact ⟨Nat.le_refl 0, by simpa using hm⟩
+    · cases h
+  | bound + 1, pos, h => by
+    unfold lastIndexOfIgnoreCaseAux at h
+    split at h
+    · rename_i hm
+      cases h
+      exact ⟨Nat.le_refl _, hm⟩
+    · have ⟨hle, hm⟩ := lastIndexOfIgnoreCaseAux_sound hay needle bound pos h
+      exact ⟨Nat.le_trans hle (Nat.le_succ _), hm⟩
+
+/-- Maximality of `lastIndexOfIgnoreCaseAux`: no index `j` strictly above `pos` (up to `bound`)
+matches `needle`. Justifies the SIMD backward scan in `src/driver/dialog.zig`. -/
+theorem lastIndexOfIgnoreCaseAux_max (hay needle : List Nat) :
+    ∀ (bound pos j : Nat),
+      lastIndexOfIgnoreCaseAux hay needle bound = some pos →
+      pos < j → j ≤ bound →
+      eqlIgnoreCase ((hay.drop j).take needle.length) needle = false
+  | 0, _, _, _, hlt, hle => by omega
+  | bound + 1, pos, j, h, hlt, hle => by
+    unfold lastIndexOfIgnoreCaseAux at h
+    split at h
+    · cases h; omega
+    · rename_i hno
+      by_cases hj : j = bound + 1
+      · subst hj; exact Bool.eq_false_iff.mpr hno
+      · exact lastIndexOfIgnoreCaseAux_max hay needle bound pos j h hlt (by omega)
+
+/-- Soundness of `lastIndexOfIgnoreCase`: any returned index is in bounds and matches `needle`. -/
+theorem lastIndexOfIgnoreCase_sound (hay needle : List Nat) (pos : Nat)
+    (h : lastIndexOfIgnoreCase hay needle = some pos) :
+    pos + needle.length ≤ hay.length ∧
+    eqlIgnoreCase ((hay.drop pos).take needle.length) needle = true := by
+  unfold lastIndexOfIgnoreCase at h
+  split at h
+  · cases h
+  · rename_i hok
+    simp only [Bool.or_eq_true, List.isEmpty_iff, decide_eq_true_eq, not_or] at hok
+    have ⟨hle, hm⟩ := lastIndexOfIgnoreCaseAux_sound hay needle (hay.length - needle.length) pos h
+    exact ⟨by omega, hm⟩
+
+/-- Maximality of `lastIndexOfIgnoreCase`: returned match is the rightmost valid index. -/
+theorem lastIndexOfIgnoreCase_rightmost (hay needle : List Nat) (pos j : Nat)
+    (h : lastIndexOfIgnoreCase hay needle = some pos)
+    (hlt : pos < j) (hfit : j + needle.length ≤ hay.length) :
+    eqlIgnoreCase ((hay.drop j).take needle.length) needle = false := by
+  unfold lastIndexOfIgnoreCase at h
+  split at h
+  · cases h
+  · exact lastIndexOfIgnoreCaseAux_max hay needle (hay.length - needle.length) pos j h hlt (by omega)
+
+set_option maxRecDepth 8192 in
+/-- Concrete classification invariants: latest dialog wins, case-insensitivity, and footer clearance. -/
+theorem classifyDialog_concrete :
+    classifyDialog (asciiBytes "plain output") = .none ∧
+    classifyDialog (asciiBytes "Do you TRUST this FOLDER?") = .trust ∧
+    classifyDialog (asciiBytes "Bypass Permissions mode: Yes, I accept") = .bypassPermissions ∧
+    classifyDialog (asciiBytes "Loading development channels") = .devChannels ∧
+    classifyDialog (asciiBytes "trust this folder ... Bypass Permissions accept") = .bypassPermissions ∧
+    classifyDialog (asciiBytes "trust this folder ... ? for shortcuts") = .none ∧
+    classifyDialog (asciiBytes "BypassPermissionsacceptforshortcuts") = .none := by
+  decide
+
 end ClaudePVerify.Dialog

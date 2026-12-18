@@ -58,7 +58,9 @@ pub fn formatRelayCommand(allocator: std.mem.Allocator, script_path: []const u8,
 
 /// Validate `opts` without creating files on disk.
 pub fn validateExtraSettings(allocator: std.mem.Allocator, opts: CreateOptions) !void {
-    var arena = std.heap.ArenaAllocator.init(allocator);
+    var stack_buf: [4096]u8 = undefined;
+    var bfa = std.heap.BufferFirstAllocator.init(&stack_buf, allocator);
+    var arena = std.heap.ArenaAllocator.init(bfa.allocator());
     defer arena.deinit();
     _ = try parseExtraSettings(arena.allocator(), opts);
 }
@@ -91,7 +93,9 @@ pub fn buildSettingsJson(
     script_path: []const u8,
     opts: CreateOptions,
 ) ![]u8 {
-    var arena = std.heap.ArenaAllocator.init(allocator);
+    var stack_buf: [8192]u8 = undefined;
+    var bfa = std.heap.BufferFirstAllocator.init(&stack_buf, allocator);
+    var arena = std.heap.ArenaAllocator.init(bfa.allocator());
     defer arena.deinit();
     const scratch = arena.allocator();
     const extra_obj = try parseExtraSettings(scratch, opts);

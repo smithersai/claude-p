@@ -1,101 +1,141 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "workloads": {
     "cli_flag_parsing": {
       "bytes_per_op": 240,
       "max_allocs_per_op": 4,
       "max_alloc_bytes_per_op": 592,
-      "ref_warm_p50_ns": 1300.8,
-      "ref_cold_p50_ns": 22033.2,
-      "ref_warm_mib_per_sec": 176.0
+      "ref_warm_p50_ns": 1506.2,
+      "ref_cold_p50_ns": 24257.2,
+      "ref_warm_mib_per_sec": 152.0
     },
     "transcript_jsonl_parse": {
       "bytes_per_op": 1027,
-      "max_allocs_per_op": 14,
-      "max_alloc_bytes_per_op": 9772,
-      "ref_warm_p50_ns": 10899.0,
-      "ref_cold_p50_ns": 44294.8,
-      "ref_warm_mib_per_sec": 89.9
+      "max_allocs_per_op": 10,
+      "max_alloc_bytes_per_op": 3570,
+      "ref_warm_p50_ns": 12733.9,
+      "ref_cold_p50_ns": 55341.7,
+      "ref_warm_mib_per_sec": 76.9
+    },
+    "transcript_small_16": {
+      "bytes_per_op": 4388,
+      "max_allocs_per_op": 10,
+      "max_alloc_bytes_per_op": 4473,
+      "ref_warm_p50_ns": 50628.1,
+      "ref_cold_p50_ns": 80652.6,
+      "ref_warm_mib_per_sec": 82.7
     },
     "transcript_large_256": {
-      "bytes_per_op": 74335,
-      "max_allocs_per_op": 21,
-      "max_alloc_bytes_per_op": 80275,
-      "ref_warm_p50_ns": 830982.7,
-      "ref_cold_p50_ns": 770263.8,
-      "ref_warm_mib_per_sec": 85.3
+      "bytes_per_op": 74327,
+      "max_allocs_per_op": 17,
+      "max_alloc_bytes_per_op": 74043,
+      "ref_warm_p50_ns": 849895.8,
+      "ref_cold_p50_ns": 1526107.7,
+      "ref_warm_mib_per_sec": 83.4
     },
-    "stream_forwardable_64k": {
-      "bytes_per_op": 74079,
+    "stream_forwardable_4k": {
+      "bytes_per_op": 4372,
       "max_allocs_per_op": 0,
       "max_alloc_bytes_per_op": 0,
-      "ref_warm_p50_ns": 447888.8,
-      "ref_cold_p50_ns": 450586.8,
-      "ref_warm_mib_per_sec": 157.7
+      "ref_warm_p50_ns": 32332.8,
+      "ref_cold_p50_ns": 32632.8,
+      "ref_warm_mib_per_sec": 129.0
+    },
+    "stream_forwardable_64k": {
+      "bytes_per_op": 74071,
+      "max_allocs_per_op": 0,
+      "max_alloc_bytes_per_op": 0,
+      "ref_warm_p50_ns": 561406.2,
+      "ref_cold_p50_ns": 538965.2,
+      "ref_warm_mib_per_sec": 125.8
     },
     "pty_dec_query_framing": {
       "bytes_per_op": 134,
       "max_allocs_per_op": 1,
       "max_alloc_bytes_per_op": 138,
-      "ref_warm_p50_ns": 536.9,
-      "ref_cold_p50_ns": 7938.4,
-      "ref_warm_mib_per_sec": 238.0
+      "ref_warm_p50_ns": 629.0,
+      "ref_cold_p50_ns": 9450.8,
+      "ref_warm_mib_per_sec": 203.2
+    },
+    "pty_dec_4k_stream": {
+      "bytes_per_op": 4149,
+      "max_allocs_per_op": 1,
+      "max_alloc_bytes_per_op": 137,
+      "ref_warm_p50_ns": 2186.7,
+      "ref_cold_p50_ns": 11054.3,
+      "ref_warm_mib_per_sec": 1809.5
     },
     "pty_dec_64k_stream": {
       "bytes_per_op": 65538,
       "max_allocs_per_op": 3,
       "max_alloc_bytes_per_op": 1125,
-      "ref_warm_p50_ns": 29301.0,
-      "ref_cold_p50_ns": 56087.0,
-      "ref_warm_mib_per_sec": 2133.1
+      "ref_warm_p50_ns": 33980.2,
+      "ref_cold_p50_ns": 51160.4,
+      "ref_warm_mib_per_sec": 1839.4
     },
     "hook_daemon_event_framing": {
       "bytes_per_op": 224,
-      "max_allocs_per_op": 7,
-      "max_alloc_bytes_per_op": 4209,
-      "ref_warm_p50_ns": 1327,
-      "ref_cold_p50_ns": 41392.8,
-      "ref_warm_mib_per_sec": 161.0
+      "max_allocs_per_op": 1,
+      "max_alloc_bytes_per_op": 9,
+      "ref_warm_p50_ns": 1490.7,
+      "ref_cold_p50_ns": 8960.5,
+      "ref_warm_mib_per_sec": 143.3
     },
     "daemon_line_buffer_64k": {
       "bytes_per_op": 65626,
       "max_allocs_per_op": 2,
       "max_alloc_bytes_per_op": 387,
-      "ref_warm_p50_ns": 8800.5,
-      "ref_cold_p50_ns": 29212.0,
-      "ref_warm_mib_per_sec": 7111.6
+      "ref_warm_p50_ns": 12307.8,
+      "ref_cold_p50_ns": 27558.9,
+      "ref_warm_mib_per_sec": 5085.0
     },
     "paste_chunk_neutralize": {
       "bytes_per_op": 2816,
       "max_allocs_per_op": 0,
       "max_alloc_bytes_per_op": 0,
-      "ref_warm_p50_ns": 9246.6,
-      "ref_cold_p50_ns": 9240.7,
-      "ref_warm_mib_per_sec": 290.4
+      "ref_warm_p50_ns": 8263.9,
+      "ref_cold_p50_ns": 7961.2,
+      "ref_warm_mib_per_sec": 325.0
+    },
+    "paste_chunk_4k": {
+      "bytes_per_op": 4104,
+      "max_allocs_per_op": 0,
+      "max_alloc_bytes_per_op": 0,
+      "ref_warm_p50_ns": 6100.6,
+      "ref_cold_p50_ns": 6084.0,
+      "ref_warm_mib_per_sec": 641.6
     },
     "paste_chunk_64k": {
       "bytes_per_op": 65544,
       "max_allocs_per_op": 0,
       "max_alloc_bytes_per_op": 0,
-      "ref_warm_p50_ns": 188751.6,
-      "ref_cold_p50_ns": 194719.3,
-      "ref_warm_mib_per_sec": 331.2
+      "ref_warm_p50_ns": 98713.0,
+      "ref_cold_p50_ns": 98820.3,
+      "ref_warm_mib_per_sec": 633.2
     },
     "dialog_strip_and_classify": {
       "bytes_per_op": 8078,
       "max_allocs_per_op": 0,
       "max_alloc_bytes_per_op": 0,
-      "ref_warm_p50_ns": 65109.4,
-      "ref_cold_p50_ns": 65630.7,
-      "ref_warm_mib_per_sec": 118.3
+      "ref_warm_p50_ns": 38359.9,
+      "ref_cold_p50_ns": 41474.0,
+      "ref_warm_mib_per_sec": 200.8
     },
     "emit_and_settings_json": {
       "bytes_per_op": 1027,
-      "max_allocs_per_op": 11,
-      "max_alloc_bytes_per_op": 8289,
-      "ref_warm_p50_ns": 12675.5,
-      "ref_cold_p50_ns": 38594.8,
-      "ref_warm_mib_per_sec": 77.3
+      "max_allocs_per_op": 8,
+      "max_alloc_bytes_per_op": 5421,
+      "ref_warm_p50_ns": 12645.8,
+      "ref_cold_p50_ns": 33997.9,
+      "ref_warm_mib_per_sec": 77.5
+    },
+    "stop_scan_continuation": {
+      "bytes_per_op": 247,
+      "max_allocs_per_op": 1,
+      "max_alloc_bytes_per_op": 161,
+      "ref_warm_p50_ns": 3181.8,
+      "ref_cold_p50_ns": 11076,
+      "ref_warm_mib_per_sec": 74.0
     }
   }
 }

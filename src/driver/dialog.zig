@@ -104,8 +104,9 @@ fn looseStartsWithAny(hay: []const u8, needles: []const []const u8) bool {
 fn looseContainsAny(hay: []const u8, needles: []const []const u8) bool {
     for (needles) |n| {
         var i: usize = 0;
-        while (i < hay.len) : (i += 1) {
-            if (hay[i] == n[0] and looseMatch(hay[i..], n) != null) return true;
+        while (std.mem.indexOfScalarPos(u8, hay, i, n[0])) |pos| {
+            if (looseMatch(hay[pos..], n) != null) return true;
+            i = pos + 1;
         }
     }
     return false;
@@ -113,12 +114,39 @@ fn looseContainsAny(hay: []const u8, needles: []const []const u8) bool {
 
 fn lastIndexOfIgnoreCase(haystack: []const u8, needle: []const u8) ?usize {
     if (needle.len == 0 or needle.len > haystack.len) return null;
-    var i: usize = haystack.len - needle.len;
-    while (true) {
-        if (std.ascii.eqlIgnoreCase(haystack[i .. i + needle.len], needle)) return i;
-        if (i == 0) return null;
-        i -= 1;
+    const first_lo = std.ascii.toLower(needle[0]);
+    const first_hi = std.ascii.toUpper(needle[0]);
+    const vec_len = 16;
+    const Vec = @Vector(vec_len, u8);
+    const lo_vec: Vec = @splat(first_lo);
+    const hi_vec: Vec = @splat(first_hi);
+    var end: usize = haystack.len - needle.len + 1;
+    while (end >= vec_len) {
+        const base = end - vec_len;
+        const chunk: Vec = haystack[base..][0..vec_len].*;
+        const hit = (chunk == lo_vec) | (chunk == hi_vec);
+        if (@reduce(.Or, hit)) {
+            const hit_arr: [vec_len]bool = hit;
+            var lane: usize = vec_len;
+            while (lane > 0) {
+                lane -= 1;
+                if (hit_arr[lane] and std.ascii.eqlIgnoreCase(haystack[base + lane ..][0..needle.len], needle)) {
+                    return base + lane;
+                }
+            }
+        }
+        end = base;
     }
+    var i = end;
+    while (i > 0) {
+        i -= 1;
+        if ((haystack[i] == first_lo or haystack[i] == first_hi) and
+            std.ascii.eqlIgnoreCase(haystack[i .. i + needle.len], needle))
+        {
+            return i;
+        }
+    }
+    return null;
 }
 
 fn lastMainUiMarkerPos(stripped: []const u8) ?usize {
@@ -169,13 +197,16 @@ pub fn analyzeDialog(kind: DialogKind, stripped: []const u8) DialogAnalysis {
     var out: DialogAnalysis = .{};
     if (kind == .none) return out;
     const m = dialogMarkers(kind);
-    var i: usize = 0;
-    while (i < stripped.len) : (i += 1) {
-        const c = stripped[i];
+    var dot_scan: usize = 0;
+    while (std.mem.indexOfScalarPos(u8, stripped, dot_scan, '.')) |dot_pos| : (dot_scan = dot_pos + 1) {
+        var p = dot_pos;
+        while (p > 0 and isSpace(stripped[p - 1])) : (p -= 1) {}
+        if (p == 0) continue;
+        const digit_pos = p - 1;
+        const c = stripped[digit_pos];
         if (c < '1' or c > '9') continue;
-        if (i > 0 and std.ascii.isDigit(stripped[i - 1])) continue;
-        const after_dot = looseMatch(stripped[i + 1 ..], ".") orelse continue;
-        if (looseStartsWithAny(stripped[i + 1 + after_dot ..], m.affirmative)) {
+        if (digit_pos > 0 and std.ascii.isDigit(stripped[digit_pos - 1])) continue;
+        if (looseStartsWithAny(stripped[dot_pos + 1 ..], m.affirmative)) {
             out.affirmative_digit = c;
         }
     }
@@ -298,24 +329,30 @@ pub fn stripCsiInto(out: []u8, bytes: []const u8) []u8 {
             },
             ']' => {
                 i += 2;
-                while (i < bytes.len) : (i += 1) {
-                    if (bytes[i] == 0x07) {
-                        i += 1;
+                while (std.mem.indexOfAnyPos(u8, bytes, i, "\x07\x1b")) |pos| {
+                    if (bytes[pos] == 0x07) {
+                        i = pos + 1;
                         break;
                     }
-                    if (bytes[i] == 0x1b and i + 1 < bytes.len and bytes[i + 1] == '\\') {
-                        i += 2;
+                    if (pos + 1 < bytes.len and bytes[pos + 1] == '\\') {
+                        i = pos + 2;
                         break;
                     }
+                    i = pos + 1;
+                } else {
+                    i = bytes.len;
                 }
             },
             'P', 'X', '^', '_' => {
                 i += 2;
-                while (i < bytes.len) : (i += 1) {
-                    if (bytes[i] == 0x1b and i + 1 < bytes.len and bytes[i + 1] == '\\') {
-                        i += 2;
+                while (std.mem.indexOfScalarPos(u8, bytes, i, 0x1b)) |pos| {
+                    if (pos + 1 < bytes.len and bytes[pos + 1] == '\\') {
+                        i = pos + 2;
                         break;
                     }
+                    i = pos + 1;
+                } else {
+                    i = bytes.len;
                 }
             },
             // A malformed escape before UTF-8 consumes only the ESC byte.

@@ -1,6 +1,6 @@
 //! Standalone deterministic adversarial fuzzer for `zig build fuzz`.
 //!
-//! Fuzzes 12 targets with `DebugAllocator` leak detection enabled and
+//! Fuzzes 15 targets with `DebugAllocator` leak detection enabled and
 //! independent oracle / TigerStyle invariant assertions on every iteration:
 //!   1. Bundled short `-p` flags and rejected flag spellings (`args.flags.isRejectedFlag`)
 //!   2. CLI argument parsing (`claude_p.args.parse` + `driver.env.validateOptions`)
@@ -14,6 +14,9 @@
 //!  10. Bounded UTF-8-safe failure screen rendering (`driver.runtime.diag.formatFailureScreen`)
 //!  11. Transcript path validation, JSON nesting depth, and `hook.buildSettingsJson` round-trip
 //!  12. Output formatters (`emitJson`/`emitStreamJson`), `stdin.composePrompt`, and `stop_scan`
+//!  13. Grammar-guided nested/wide JSON fuzzer (duplicate keys, `\uXXXX` escapes, 16-key map upgrade)
+//!  14. Multi-boundary chunk-split invariance (`DecDecoder`, `LineBuffer`) & SIMD vs scalar `PasteChunker`
+//!  15. SIMD vs scalar differential check for `classifyDialog`, `analyzeDialog`, `stripCsiInto`, & `stop_scan`
 //!
 //! Zero crashes, zero panics, zero leaks. Supports `--iterations=<N>` and `--seed=<u64>`.
 const std = @import("std");
@@ -719,6 +722,303 @@ fn fuzzEmitStdinStopScan(allocator: std.mem.Allocator, rand: std.Random, iters: 
     }
 }
 
+fn appendGrammarJson(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    rand: std.Random,
+    depth: usize,
+) !void {
+    if (depth == 0) {
+        const leaves = [_][]const u8{
+            "null",
+            "true",
+            "false",
+            "0",
+            "-42",
+            "1e9999",
+            "\"result\"",
+            "\"res\\u0075lt\"",
+            "\"assistant\"",
+            "\"caf\\u00e9\\uD83D\\uDE80\"",
+            "\"\\n\\t\\\"\\\\\"",
+        };
+        try out.appendSlice(allocator, leaves[rand.uintLessThan(usize, leaves.len)]);
+        return;
+    }
+    switch (rand.uintLessThan(u8, 4)) {
+        0 => {
+            try out.append(allocator, '[');
+            const n = rand.uintAtMost(usize, 4);
+            for (0..n) |i| {
+                if (i > 0) try out.append(allocator, ',');
+                try appendGrammarJson(allocator, out, rand, depth - 1);
+            }
+            try out.append(allocator, ']');
+        },
+        1, 2 => {
+            try out.append(allocator, '{');
+            // Sometimes emit >16 keys to force recordObjectKey's hash-map upgrade path.
+            const wide = depth >= 2 and rand.uintLessThan(u8, 8) == 0;
+            const n = if (wide) 17 + rand.uintAtMost(usize, 6) else rand.uintAtMost(usize, 5);
+            const inject_dup = n >= 2 and rand.uintLessThan(u8, 4) == 0;
+            const dup_idx = if (inject_dup) rand.uintLessThan(usize, n - 1) else n;
+            var kbuf: [24]u8 = undefined;
+            for (0..n) |i| {
+                if (i > 0) try out.append(allocator, ',');
+                if (inject_dup and i == n - 1) {
+                    const ks = if (rand.boolean())
+                        std.fmt.bufPrint(&kbuf, "\"k\\u003{d}\"", .{dup_idx % 10}) catch unreachable
+                    else
+                        std.fmt.bufPrint(&kbuf, "\"k{d}\"", .{dup_idx}) catch unreachable;
+                    try out.appendSlice(allocator, ks);
+                } else if (i == 0 and rand.uintLessThan(u8, 3) == 0) {
+                    try out.appendSlice(allocator, if (rand.boolean()) "\"type\"" else "\"ty\\u0070e\"");
+                } else {
+                    const ks = std.fmt.bufPrint(&kbuf, "\"k{d}\"", .{i}) catch unreachable;
+                    try out.appendSlice(allocator, ks);
+                }
+                try out.append(allocator, ':');
+                try appendGrammarJson(allocator, out, rand, depth - 1);
+            }
+            try out.append(allocator, '}');
+        },
+        else => try appendGrammarJson(allocator, out, rand, 0),
+    }
+}
+
+fn fuzzGrammarJsonAndStream(allocator: std.mem.Allocator, rand: std.Random, iters: usize) !void {
+    std.debug.assert(iters > 0);
+    var doc: std.ArrayList(u8) = .empty;
+    defer doc.deinit(allocator);
+
+    for (0..@max(iters / 2, 1)) |_| {
+        doc.clearRetainingCapacity();
+        try doc.append(allocator, '{');
+        const fields = rand.uintAtMost(usize, 20);
+        const dup = fields >= 2 and rand.uintLessThan(u8, 4) == 0;
+        var kbuf: [24]u8 = undefined;
+        for (0..fields) |i| {
+            if (i > 0) try doc.append(allocator, ',');
+            if (i == 0 and rand.uintLessThan(u8, 2) == 0) {
+                try doc.appendSlice(allocator, if (rand.boolean()) "\"type\"" else "\"ty\\u0070e\"");
+            } else if (dup and i == fields - 1) {
+                try doc.appendSlice(allocator, if (rand.boolean()) "\"k0\"" else "\"k\\u0030\"");
+            } else {
+                const ks = std.fmt.bufPrint(&kbuf, "\"k{d}\"", .{i}) catch unreachable;
+                try doc.appendSlice(allocator, ks);
+            }
+            try doc.append(allocator, ':');
+            try appendGrammarJson(allocator, &doc, rand, rand.uintAtMost(usize, 3));
+        }
+        try doc.append(allocator, '}');
+        if (rand.uintLessThan(u8, 6) == 0 and doc.items.len > 0) {
+            doc.items[rand.uintLessThan(usize, doc.items.len)] = rand.int(u8);
+        }
+
+        const expected = try referenceIsForwardable(allocator, doc.items);
+        const actual = try claude_p.stream.isForwardable(allocator, doc.items);
+        std.debug.assert(actual == expected);
+        std.debug.assert(claude_p.hook.settings.jsonNestingDepth(doc.items) <= doc.items.len);
+        if (claude_p.transcript.parse(allocator, doc.items)) |s| {
+            var summary = s;
+            summary.deinit(allocator);
+        } else |_| {}
+    }
+}
+
+fn scalarPasteNext(
+    text: []const u8,
+    pos: *usize,
+    end_match: *usize,
+    buf: *[claude_p.driver.paste_chunk_bytes]u8,
+) ?[]const u8 {
+    const pe = claude_p.driver.paste_end;
+    var n: usize = 0;
+    while (pos.* < text.len) {
+        const b = text[pos.*];
+        if (n == buf.len) break;
+        if (b >= 0xC0) {
+            const seq_len: usize = std.unicode.utf8ByteSequenceLength(b) catch 1;
+            if (n > 0 and n + seq_len > buf.len) break;
+        }
+        if (end_match.* == pe.len - 1 and b == pe[pe.len - 1]) {
+            pos.* += 1;
+            continue;
+        }
+        if (b == pe[end_match.*]) {
+            end_match.* += 1;
+        } else {
+            end_match.* = if (b == pe[0]) 1 else 0;
+        }
+        buf[n] = b;
+        n += 1;
+        pos.* += 1;
+    }
+    return if (n == 0) null else buf[0..n];
+}
+
+fn fuzzChunkSplitInvariance(allocator: std.mem.Allocator, rand: std.Random, iters: usize) !void {
+    std.debug.assert(iters > 0);
+    const paste_pieces = [_][]const u8{
+        "plain ascii span spanning well past 32 bytes for SIMD fast-skip verification ",
+        "\x1b[201~",
+        "\x1b[201~~",
+        "\x1b\x1b[201~",
+        "\x1b[200~",
+        "caf\xc3\xa9",
+        "\xe6\x97\xa5\xe6\x9c\xac",
+        "\xf0\x9f\x9a\x80",
+        "\xff\xfe",
+    };
+    var buf: std.ArrayList(u8) = .empty;
+    defer buf.deinit(allocator);
+
+    for (0..@max(iters / 2, 1)) |_| {
+        buf.clearRetainingCapacity();
+        const parts = 1 + rand.uintAtMost(usize, 24);
+        for (0..parts) |_| {
+            try buf.appendSlice(allocator, paste_pieces[rand.uintLessThan(usize, paste_pieces.len)]);
+        }
+        var simd: claude_p.driver.PasteChunker = .{ .text = buf.items };
+        var s_pos: usize = 0;
+        var s_match: usize = 0;
+        var b1: [claude_p.driver.paste_chunk_bytes]u8 = undefined;
+        var b2: [claude_p.driver.paste_chunk_bytes]u8 = undefined;
+        while (true) {
+            const c1 = simd.next(&b1);
+            const c2 = scalarPasteNext(buf.items, &s_pos, &s_match, &b2);
+            if (c1 == null or c2 == null) {
+                std.debug.assert(c1 == null and c2 == null);
+                break;
+            }
+            std.debug.assert(std.mem.eql(u8, c1.?, c2.?));
+            std.debug.assert(std.mem.indexOf(u8, c1.?, claude_p.driver.paste_end) == null);
+        }
+
+        // LineBuffer 1-byte vs random-chunk invariance.
+        var whole_lines: std.ArrayList(u8) = .empty;
+        defer whole_lines.deinit(allocator);
+        var byte_lines: std.ArrayList(u8) = .empty;
+        defer byte_lines.deinit(allocator);
+        var lb1: claude_p.daemon.protocol.LineBuffer = .{};
+        defer lb1.bytes.deinit(allocator);
+        var rem1: []const u8 = buf.items;
+        while (try lb1.next(allocator, &rem1, true)) |ev| switch (ev) {
+            .line => |ln| {
+                try whole_lines.appendSlice(allocator, ln);
+                try whole_lines.append(allocator, 0);
+            },
+            .oversized => try whole_lines.append(allocator, 1),
+        };
+        var lb2: claude_p.daemon.protocol.LineBuffer = .{};
+        defer lb2.bytes.deinit(allocator);
+        for (buf.items) |ch| {
+            var one: []const u8 = &.{ch};
+            while (try lb2.next(allocator, &one, false)) |ev| switch (ev) {
+                .line => |ln| {
+                    try byte_lines.appendSlice(allocator, ln);
+                    try byte_lines.append(allocator, 0);
+                },
+                .oversized => try byte_lines.append(allocator, 1),
+            };
+        }
+        var empty: []const u8 = "";
+        while (try lb2.next(allocator, &empty, true)) |ev| switch (ev) {
+            .line => |ln| {
+                try byte_lines.appendSlice(allocator, ln);
+                try byte_lines.append(allocator, 0);
+            },
+            .oversized => try byte_lines.append(allocator, 1),
+        };
+        std.debug.assert(std.mem.eql(u8, whole_lines.items, byte_lines.items));
+    }
+}
+
+fn scalarLastIndexOfIgnoreCase(hay: []const u8, needle: []const u8) ?usize {
+    if (needle.len == 0 or needle.len > hay.len) return null;
+    var i: usize = hay.len - needle.len;
+    while (true) {
+        if (std.ascii.eqlIgnoreCase(hay[i .. i + needle.len], needle)) return i;
+        if (i == 0) return null;
+        i -= 1;
+    }
+}
+
+fn scalarClassifyDialog(stripped: []const u8) claude_p.driver.DialogKind {
+    var best: claude_p.driver.DialogKind = .none;
+    var best_pos: usize = 0;
+    if (scalarLastIndexOfIgnoreCase(stripped, "trust")) |tp| {
+        if (scalarLastIndexOfIgnoreCase(stripped, "folder")) |fp| {
+            const p = @max(tp, fp);
+            if (best == .none or p >= best_pos) {
+                best = .trust;
+                best_pos = p;
+            }
+        }
+    }
+    if (scalarLastIndexOfIgnoreCase(stripped, "bypass")) |bp| {
+        if (scalarLastIndexOfIgnoreCase(stripped, "permissions")) |pp| {
+            if (scalarLastIndexOfIgnoreCase(stripped, "accept")) |ap| {
+                const p = @max(bp, @max(pp, ap));
+                if (best == .none or p >= best_pos) {
+                    best = .bypass_permissions;
+                    best_pos = p;
+                }
+            }
+        }
+    }
+    if (scalarLastIndexOfIgnoreCase(stripped, "loading")) |lp| {
+        if (scalarLastIndexOfIgnoreCase(stripped, "development")) |dp| {
+            if (scalarLastIndexOfIgnoreCase(stripped, "channels")) |cp| {
+                const p = @max(lp, @max(dp, cp));
+                if (best == .none or p >= best_pos) {
+                    best = .dev_channels;
+                    best_pos = p;
+                }
+            }
+        }
+    }
+    if (best == .none) return .none;
+    const a = scalarLastIndexOfIgnoreCase(stripped, "for shortcuts");
+    const b = scalarLastIndexOfIgnoreCase(stripped, "forshortcuts");
+    const ui = if (a != null and b != null) @max(a.?, b.?) else a orelse b;
+    if (ui) |u| if (u > best_pos) return .none;
+    return best;
+}
+
+fn fuzzDialogSimdAndStopScan(rand: std.Random, iters: usize) void {
+    std.debug.assert(iters > 0);
+    const dialog = claude_p.driver.dialog;
+    const stop_scan = claude_p.driver.watchdog.stop_scan;
+    const parts = [_][]const u8{
+        "TRUST",                   "folder",                     "ByPaSs",
+        "Permissions",             "ACCEPT",                     "loading",
+        "DEVELOPMENT",             "channels",                   "for shortcuts",
+        "ForShortcuts",            "  1 . Yes, I trust ",        "2. Yes, I accept",
+        "3 . I am using ",         "\xe2\x9d\xaf 1. No, exit\n", "\xe2\x9d\xaf Yes, I trust\n",
+        "0123456789abcdefABCDEF ", "\x1b]0;title\x07",           "\x1b]2;a\x1b\x1b\\b",
+        "\x1bPdcs\x1b\\ok",        "\x1b[38;5;214m",
+    };
+    var raw: [512]u8 = undefined;
+    var stripped_buf: [512]u8 = undefined;
+
+    for (0..iters) |_| {
+        var len: usize = 0;
+        const n = 1 + rand.uintAtMost(usize, 10);
+        for (0..n) |_| {
+            const p = parts[rand.uintLessThan(usize, parts.len)];
+            if (len + p.len > raw.len) break;
+            @memcpy(raw[len..][0..p.len], p);
+            len += p.len;
+        }
+        const stripped = dialog.stripCsiInto(&stripped_buf, raw[0..len]);
+        std.debug.assert(dialog.classifyDialog(stripped) == scalarClassifyDialog(stripped));
+        std.debug.assert(stop_scan.finalTextMatchesStop(stripped, stripped));
+        std.debug.assert(stop_scan.finalTextMatchesStop(stripped, null));
+        std.debug.assert(stop_scan.finalTextMatchesStop(stripped, " \t\r\n"));
+    }
+}
+
 pub fn main(init: std.process.Init) !void {
     var gpa: std.heap.DebugAllocator(.{}) = .init;
     defer {
@@ -756,12 +1056,15 @@ pub fn main(init: std.process.Init) !void {
     fuzzFailureScreen(rand, @max(iters / 2, 1));
     try fuzzPathAndSettings(allocator, rand, iters);
     try fuzzEmitStdinStopScan(allocator, rand, iters);
+    try fuzzGrammarJsonAndStream(allocator, rand, iters);
+    try fuzzChunkSplitInvariance(allocator, rand, iters);
+    fuzzDialogSimdAndStopScan(rand, iters);
 
     var buf: [512]u8 = undefined;
     var stdout_w = std.Io.File.stdout().writerStreaming(platform.io(), &buf);
     const out = &stdout_w.interface;
     try out.print(
-        "claude-p fuzz: PASS (12 targets, {d} base iterations/target, seed=0x{x}, 0 crashes, 0 leaks)\n",
+        "claude-p fuzz: PASS (15 targets, {d} base iterations/target, seed=0x{x}, 0 crashes, 0 leaks)\n",
         .{ iters, seed },
     );
     try out.flush();

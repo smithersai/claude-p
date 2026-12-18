@@ -6,10 +6,12 @@ import ClaudePVerify.Hook
 import ClaudePVerify.Path
 import ClaudePVerify.Queue
 import ClaudePVerify.Transcript
+import ClaudePVerify.StreamJson
+import ClaudePVerify.StopScan
 
 /-!
 Executable models for `verify/differential.py`, which compares each line
-against the production Zig code built from `verify/oracle.zig` across 12
+against the production Zig code built from `verify/oracle.zig` across 15
 differential modes covering every executable formal model.
 -/
 
@@ -156,12 +158,34 @@ def answerUsage (input : String) : Option String :=
     | _, _ => none
   | _ => none
 
+def formatDialogKind : Dialog.DialogKind → String
+  | .none => "none"
+  | .trust => "trust"
+  | .bypassPermissions => "bypass_permissions"
+  | .devChannels => "dev_channels"
+
+def answerStopMatch (input : String) : Option String :=
+  match splitOn ':' input with
+  | [finalHex, stopHex] =>
+    let finalBytes := decodeHex finalHex.toList
+    let stopOpt := if stopHex == "-" then none else some (decodeHex stopHex.toList)
+    some (if StopScan.finalTextMatchesStop finalBytes stopOpt then "1" else "0")
+  | _ => none
+
+def answerStreamTypeMatch (input : String) : Option String :=
+  let pieces :=
+    if input == "-" then []
+    else (splitOn ',' input).map (fun h => decodeHex h.toList)
+  let target := Dialog.asciiBytes "result"
+  some (if StreamJson.consumeStringMatches pieces target then "1" else "0")
+
 def answer (mode input : String) : Option String :=
   if mode = "flag" then some (if ClaudePFormal.isRejectedFlag input then "1" else "0")
   else if mode = "env" then some (if ClaudePFormal.shouldStripChildEnv input then "1" else "0")
   else if mode = "paste" then some (encodeHex (Paste.emit 0 (decodeHex input.toList)))
   else if mode = "dec" then answerDec input
   else if mode = "strip_csi" then some (encodeHex (Dialog.stripCsi (decodeHex input.toList)))
+  else if mode = "dialog_classify" then some (formatDialogKind (Dialog.classifyDialog (decodeHex input.toList)))
   else if mode = "dialog_action" then answerDialogAction input
   else if mode = "dialog_confirm" then answerDialogConfirm input
   else if mode = "hook_nonce" then answerHookNonce input
@@ -169,6 +193,8 @@ def answer (mode input : String) : Option String :=
   else if mode = "transcript_path" then some (if Path.validateTranscriptPath (decodeHex input.toList) then "1" else "0")
   else if mode = "queue" then answerQueue input
   else if mode = "usage" then answerUsage input
+  else if mode = "stop_match" then answerStopMatch input
+  else if mode = "stream_type_match" then answerStreamTypeMatch input
   else none
 
 def main (args : List String) : IO UInt32 := do

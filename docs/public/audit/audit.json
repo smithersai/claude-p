@@ -2,8 +2,8 @@
   "schema": "smithers-lighthouse-audit/v1",
   "repository": "smithersai/claude-p",
   "version": "0.2.0",
-  "commit": "fcf6a7357d84",
-  "generatedAt": "2026-12-18T07:33:23.113Z",
+  "commit": "4d7c2f93b125",
+  "generatedAt": "2026-12-18T16:17:58.681Z",
   "overallScore": 97,
   "overallBand": "good",
   "provenance": {
@@ -41,7 +41,7 @@
           "metric": "module-prod-lines",
           "item": "src/hook.zig",
           "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
-          "value": "431",
+          "value": "450",
           "target": "500",
           "baseline": "",
           "score": 100,
@@ -54,6 +54,18 @@
           "item": "src/args.zig",
           "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
           "value": "399",
+          "target": "500",
+          "baseline": "",
+          "score": 100,
+          "band": "good",
+          "passed": true,
+          "note": ""
+        },
+        {
+          "metric": "module-prod-lines",
+          "item": "src/driver/dialog.zig",
+          "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
+          "value": "397",
           "target": "500",
           "baseline": "",
           "score": 100,
@@ -111,9 +123,9 @@
         },
         {
           "metric": "module-prod-lines",
-          "item": "src/driver/dialog.zig",
+          "item": "src/daemon/protocol.zig",
           "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
-          "value": "360",
+          "value": "369",
           "target": "500",
           "baseline": "",
           "score": 100,
@@ -125,19 +137,7 @@
           "metric": "module-prod-lines",
           "item": "src/transcript.zig",
           "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
-          "value": "354",
-          "target": "500",
-          "baseline": "",
-          "score": 100,
-          "band": "good",
-          "passed": true,
-          "note": ""
-        },
-        {
-          "metric": "module-prod-lines",
-          "item": "src/daemon/protocol.zig",
-          "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
-          "value": "353",
+          "value": "359",
           "target": "500",
           "baseline": "",
           "score": 100,
@@ -161,7 +161,7 @@
           "metric": "module-prod-lines",
           "item": "src/driver/stop_scan.zig",
           "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
-          "value": "304",
+          "value": "310",
           "target": "500",
           "baseline": "",
           "score": 100,
@@ -183,6 +183,18 @@
         },
         {
           "metric": "module-prod-lines",
+          "item": "src/daemon.zig",
+          "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
+          "value": "287",
+          "target": "500",
+          "baseline": "",
+          "score": 100,
+          "band": "good",
+          "passed": true,
+          "note": ""
+        },
+        {
+          "metric": "module-prod-lines",
           "item": "src/driver/env.zig",
           "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
           "value": "284",
@@ -195,9 +207,9 @@
         },
         {
           "metric": "module-prod-lines",
-          "item": "src/daemon.zig",
+          "item": "src/driver/watchdog.zig",
           "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
-          "value": "279",
+          "value": "259",
           "target": "500",
           "baseline": "",
           "score": 100,
@@ -207,9 +219,9 @@
         },
         {
           "metric": "module-prod-lines",
-          "item": "src/driver/watchdog.zig",
+          "item": "src/platform.zig",
           "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
-          "value": "259",
+          "value": "242",
           "target": "500",
           "baseline": "",
           "score": 100,
@@ -233,7 +245,7 @@
           "metric": "module-prod-lines",
           "item": "src/hook/settings.zig",
           "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
-          "value": "217",
+          "value": "221",
           "target": "500",
           "baseline": "",
           "score": 100,
@@ -291,9 +303,9 @@
         },
         {
           "metric": "module-prod-lines",
-          "item": "src/platform.zig",
+          "item": "src/driver/paste.zig",
           "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
-          "value": "179",
+          "value": "178",
           "target": "500",
           "baseline": "",
           "score": 100,
@@ -351,18 +363,6 @@
         },
         {
           "metric": "module-prod-lines",
-          "item": "src/driver/paste.zig",
-          "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
-          "value": "151",
-          "target": "500",
-          "baseline": "",
-          "score": 100,
-          "band": "good",
-          "passed": true,
-          "note": ""
-        },
-        {
-          "metric": "module-prod-lines",
           "item": "src/driver/diag.zig",
           "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
           "value": "102",
@@ -401,7 +401,7 @@
           "metric": "module-prod-lines",
           "item": "src/repeat.zig",
           "description": "Keep each Zig source module under 500 production lines by factoring state machines into cohesive files.",
-          "value": "12",
+          "value": "39",
           "target": "500",
           "baseline": "",
           "score": 100,
@@ -447,9 +447,9 @@
         },
         {
           "metric": "module-bytes",
-          "item": "src/transcript.zig",
+          "item": "src/hook.zig",
           "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
-          "value": "25.2 kB",
+          "value": "25.5 kB",
           "target": "20.0 kB",
           "baseline": "",
           "score": 71,
@@ -459,12 +459,12 @@
         },
         {
           "metric": "module-bytes",
-          "item": "src/hook.zig",
+          "item": "src/transcript.zig",
           "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
-          "value": "24.9 kB",
+          "value": "25.4 kB",
           "target": "20.0 kB",
           "baseline": "",
-          "score": 72,
+          "score": 71,
           "band": "average",
           "passed": false,
           "note": ""
@@ -531,6 +531,18 @@
         },
         {
           "metric": "module-bytes",
+          "item": "src/daemon/protocol.zig",
+          "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
+          "value": "22.7 kB",
+          "target": "20.0 kB",
+          "baseline": "",
+          "score": 79,
+          "band": "average",
+          "passed": false,
+          "note": ""
+        },
+        {
+          "metric": "module-bytes",
           "item": "src/main.zig",
           "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
           "value": "22.6 kB",
@@ -555,18 +567,6 @@
         },
         {
           "metric": "module-bytes",
-          "item": "src/daemon/protocol.zig",
-          "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
-          "value": "21.9 kB",
-          "target": "20.0 kB",
-          "baseline": "",
-          "score": 82,
-          "band": "average",
-          "passed": false,
-          "note": ""
-        },
-        {
-          "metric": "module-bytes",
           "item": "src/stream.zig",
           "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
           "value": "21.8 kB",
@@ -581,10 +581,10 @@
           "metric": "module-bytes",
           "item": "src/driver/dialog.zig",
           "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
-          "value": "20.1 kB",
+          "value": "21.4 kB",
           "target": "20.0 kB",
           "baseline": "",
-          "score": 89,
+          "score": 84,
           "band": "average",
           "passed": false,
           "note": ""
@@ -593,7 +593,7 @@
           "metric": "module-bytes",
           "item": "src/driver/stop_scan.zig",
           "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
-          "value": "19.3 kB",
+          "value": "19.7 kB",
           "target": "20.0 kB",
           "baseline": "",
           "score": 100,
@@ -641,7 +641,7 @@
           "metric": "module-bytes",
           "item": "src/daemon.zig",
           "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
-          "value": "17.4 kB",
+          "value": "17.6 kB",
           "target": "20.0 kB",
           "baseline": "",
           "score": 100,
@@ -653,7 +653,7 @@
           "metric": "module-bytes",
           "item": "src/hook/settings.zig",
           "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
-          "value": "16.0 kB",
+          "value": "16.2 kB",
           "target": "20.0 kB",
           "baseline": "",
           "score": 100,
@@ -664,6 +664,18 @@
         {
           "metric": "module-bytes",
           "item": "src/driver/watchdog.zig",
+          "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
+          "value": "14.6 kB",
+          "target": "20.0 kB",
+          "baseline": "",
+          "score": 100,
+          "band": "good",
+          "passed": true,
+          "note": ""
+        },
+        {
+          "metric": "module-bytes",
+          "item": "src/platform.zig",
           "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
           "value": "14.6 kB",
           "target": "20.0 kB",
@@ -699,9 +711,9 @@
         },
         {
           "metric": "module-bytes",
-          "item": "src/stdin.zig",
+          "item": "src/driver/paste.zig",
           "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
-          "value": "13.4 kB",
+          "value": "13.5 kB",
           "target": "20.0 kB",
           "baseline": "",
           "score": 100,
@@ -711,9 +723,9 @@
         },
         {
           "metric": "module-bytes",
-          "item": "src/driver/paste.zig",
+          "item": "src/stdin.zig",
           "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
-          "value": "12.4 kB",
+          "value": "13.4 kB",
           "target": "20.0 kB",
           "baseline": "",
           "score": 100,
@@ -783,9 +795,9 @@
         },
         {
           "metric": "module-bytes",
-          "item": "src/platform.zig",
+          "item": "src/repeat.zig",
           "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
-          "value": "6.0 kB",
+          "value": "4.6 kB",
           "target": "20.0 kB",
           "baseline": "",
           "score": 100,
@@ -810,18 +822,6 @@
           "item": "bin/claude-p.js",
           "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
           "value": "1.9 kB",
-          "target": "20.0 kB",
-          "baseline": "",
-          "score": 100,
-          "band": "good",
-          "passed": true,
-          "note": ""
-        },
-        {
-          "metric": "module-bytes",
-          "item": "src/repeat.zig",
-          "description": "Keep each Zig source file and JS installer/launcher script lean and free of duplicated logic.",
-          "value": "491 B",
           "target": "20.0 kB",
           "baseline": "",
           "score": 100,
@@ -1660,13 +1660,13 @@
           "metric": "max-fn-lines",
           "item": "src/daemon.zig",
           "description": "Keep every Zig function at or under 70 lines (TigerStyle rule); split event loops and parsers into helpers.",
-          "value": "73",
+          "value": "69",
           "target": "70",
           "baseline": "",
-          "score": 86,
-          "band": "average",
-          "passed": false,
-          "note": "runWithIo at line 123 (73 lines)"
+          "score": 100,
+          "band": "good",
+          "passed": true,
+          "note": ""
         },
         {
           "metric": "max-fn-lines",
@@ -1742,6 +1742,18 @@
         },
         {
           "metric": "max-fn-lines",
+          "item": "src/driver/dialog.zig",
+          "description": "Keep every Zig function at or under 70 lines (TigerStyle rule); split event loops and parsers into helpers.",
+          "value": "52",
+          "target": "70",
+          "baseline": "",
+          "score": 100,
+          "band": "good",
+          "passed": true,
+          "note": ""
+        },
+        {
+          "metric": "max-fn-lines",
           "item": "src/terminal.zig",
           "description": "Keep every Zig function at or under 70 lines (TigerStyle rule); split event loops and parsers into helpers.",
           "value": "52",
@@ -1793,18 +1805,6 @@
           "item": "src/args.zig",
           "description": "Keep every Zig function at or under 70 lines (TigerStyle rule); split event loops and parsers into helpers.",
           "value": "49",
-          "target": "70",
-          "baseline": "",
-          "score": 100,
-          "band": "good",
-          "passed": true,
-          "note": ""
-        },
-        {
-          "metric": "max-fn-lines",
-          "item": "src/driver/dialog.zig",
-          "description": "Keep every Zig function at or under 70 lines (TigerStyle rule); split event loops and parsers into helpers.",
-          "value": "46",
           "target": "70",
           "baseline": "",
           "score": 100,
@@ -1886,6 +1886,18 @@
         },
         {
           "metric": "max-fn-lines",
+          "item": "src/driver/paste.zig",
+          "description": "Keep every Zig function at or under 70 lines (TigerStyle rule); split event loops and parsers into helpers.",
+          "value": "36",
+          "target": "70",
+          "baseline": "",
+          "score": 100,
+          "band": "good",
+          "passed": true,
+          "note": ""
+        },
+        {
+          "metric": "max-fn-lines",
           "item": "src/driver/stop_scan.zig",
           "description": "Keep every Zig function at or under 70 lines (TigerStyle rule); split event loops and parsers into helpers.",
           "value": "36",
@@ -1922,33 +1934,21 @@
         },
         {
           "metric": "max-fn-lines",
+          "item": "src/hook/settings.zig",
+          "description": "Keep every Zig function at or under 70 lines (TigerStyle rule); split event loops and parsers into helpers.",
+          "value": "33",
+          "target": "70",
+          "baseline": "",
+          "score": 100,
+          "band": "good",
+          "passed": true,
+          "note": ""
+        },
+        {
+          "metric": "max-fn-lines",
           "item": "src/daemon/queue.zig",
           "description": "Keep every Zig function at or under 70 lines (TigerStyle rule); split event loops and parsers into helpers.",
           "value": "31",
-          "target": "70",
-          "baseline": "",
-          "score": 100,
-          "band": "good",
-          "passed": true,
-          "note": ""
-        },
-        {
-          "metric": "max-fn-lines",
-          "item": "src/hook/settings.zig",
-          "description": "Keep every Zig function at or under 70 lines (TigerStyle rule); split event loops and parsers into helpers.",
-          "value": "31",
-          "target": "70",
-          "baseline": "",
-          "score": 100,
-          "band": "good",
-          "passed": true,
-          "note": ""
-        },
-        {
-          "metric": "max-fn-lines",
-          "item": "src/driver/paste.zig",
-          "description": "Keep every Zig function at or under 70 lines (TigerStyle rule); split event loops and parsers into helpers.",
-          "value": "27",
           "target": "70",
           "baseline": "",
           "score": 100,
@@ -1984,7 +1984,7 @@
           "metric": "max-fn-lines",
           "item": "src/platform.zig",
           "description": "Keep every Zig function at or under 70 lines (TigerStyle rule); split event loops and parsers into helpers.",
-          "value": "17",
+          "value": "18",
           "target": "70",
           "baseline": "",
           "score": 100,
@@ -2006,9 +2006,9 @@
         },
         {
           "metric": "max-fn-lines",
-          "item": "src/args/flags.zig",
+          "item": "src/repeat.zig",
           "description": "Keep every Zig function at or under 70 lines (TigerStyle rule); split event loops and parsers into helpers.",
-          "value": "10",
+          "value": "11",
           "target": "70",
           "baseline": "",
           "score": 100,
@@ -2018,7 +2018,7 @@
         },
         {
           "metric": "max-fn-lines",
-          "item": "src/repeat.zig",
+          "item": "src/args/flags.zig",
           "description": "Keep every Zig function at or under 70 lines (TigerStyle rule); split event loops and parsers into helpers.",
           "value": "10",
           "target": "70",
@@ -2426,26 +2426,14 @@
         },
         {
           "metric": "assert-density",
-          "item": "src/platform.zig",
+          "item": "src/driver/dialog.zig",
           "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
-          "value": "0",
+          "value": "15",
           "target": "15",
           "baseline": "",
-          "score": 0,
-          "band": "poor",
-          "passed": false,
-          "note": ""
-        },
-        {
-          "metric": "assert-density",
-          "item": "src/repeat.zig",
-          "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
-          "value": "0",
-          "target": "15",
-          "baseline": "",
-          "score": 0,
-          "band": "poor",
-          "passed": false,
+          "score": 100,
+          "band": "good",
+          "passed": true,
           "note": ""
         },
         {
@@ -2474,7 +2462,7 @@
         },
         {
           "metric": "assert-density",
-          "item": "src/driver/dialog.zig",
+          "item": "src/driver/paste.zig",
           "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
           "value": "17",
           "target": "15",
@@ -2510,7 +2498,7 @@
         },
         {
           "metric": "assert-density",
-          "item": "src/daemon.zig",
+          "item": "src/driver/runtime.zig",
           "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
           "value": "18",
           "target": "15",
@@ -2522,7 +2510,7 @@
         },
         {
           "metric": "assert-density",
-          "item": "src/driver/runtime.zig",
+          "item": "src/hook.zig",
           "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
           "value": "18",
           "target": "15",
@@ -2546,7 +2534,7 @@
         },
         {
           "metric": "assert-density",
-          "item": "src/hook.zig",
+          "item": "src/transcript.zig",
           "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
           "value": "19",
           "target": "15",
@@ -2570,21 +2558,9 @@
         },
         {
           "metric": "assert-density",
-          "item": "src/driver/paste.zig",
+          "item": "src/daemon.zig",
           "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
-          "value": "20",
-          "target": "15",
-          "baseline": "",
-          "score": 100,
-          "band": "good",
-          "passed": true,
-          "note": ""
-        },
-        {
-          "metric": "assert-density",
-          "item": "src/transcript.zig",
-          "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
-          "value": "20",
+          "value": "21",
           "target": "15",
           "baseline": "",
           "score": 100,
@@ -2678,7 +2654,31 @@
         },
         {
           "metric": "assert-density",
+          "item": "src/repeat.zig",
+          "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
+          "value": "26",
+          "target": "15",
+          "baseline": "",
+          "score": 100,
+          "band": "good",
+          "passed": true,
+          "note": ""
+        },
+        {
+          "metric": "assert-density",
           "item": "src/driver/spawn.zig",
+          "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
+          "value": "27",
+          "target": "15",
+          "baseline": "",
+          "score": 100,
+          "band": "good",
+          "passed": true,
+          "note": ""
+        },
+        {
+          "metric": "assert-density",
+          "item": "src/hook/settings.zig",
           "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
           "value": "27",
           "target": "15",
@@ -2702,18 +2702,6 @@
         },
         {
           "metric": "assert-density",
-          "item": "src/hook/settings.zig",
-          "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
-          "value": "28",
-          "target": "15",
-          "baseline": "",
-          "score": 100,
-          "band": "good",
-          "passed": true,
-          "note": ""
-        },
-        {
-          "metric": "assert-density",
           "item": "src/driver/diag.zig",
           "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
           "value": "29",
@@ -2726,7 +2714,7 @@
         },
         {
           "metric": "assert-density",
-          "item": "src/daemon/protocol.zig",
+          "item": "src/stream/json.zig",
           "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
           "value": "31",
           "target": "15",
@@ -2738,9 +2726,9 @@
         },
         {
           "metric": "assert-density",
-          "item": "src/stream/json.zig",
+          "item": "src/daemon/protocol.zig",
           "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
-          "value": "31",
+          "value": "33",
           "target": "15",
           "baseline": "",
           "score": 100,
@@ -2807,10 +2795,22 @@
           "band": "good",
           "passed": true,
           "note": ""
+        },
+        {
+          "metric": "assert-density",
+          "item": "src/platform.zig",
+          "description": "Assert protocol, offset, and PTY state invariants with `std.debug.assert` (target >= 15 per kLOC).",
+          "value": "62",
+          "target": "15",
+          "baseline": "",
+          "score": 100,
+          "band": "good",
+          "passed": true,
+          "note": ""
         }
       ],
-      "passedCount": 159,
-      "failedCount": 3
+      "passedCount": 162,
+      "failedCount": 0
     },
     {
       "id": "correctness",
@@ -4092,30 +4092,6 @@
         },
         {
           "metric": "unit-tests",
-          "item": "src/platform.zig",
-          "description": "Keep thorough inline unit tests in every src/*.zig module (target >= 20 tests per module).",
-          "value": "0",
-          "target": "20",
-          "baseline": "",
-          "score": 0,
-          "band": "poor",
-          "passed": false,
-          "note": ""
-        },
-        {
-          "metric": "unit-tests",
-          "item": "src/repeat.zig",
-          "description": "Keep thorough inline unit tests in every src/*.zig module (target >= 20 tests per module).",
-          "value": "0",
-          "target": "20",
-          "baseline": "",
-          "score": 0,
-          "band": "poor",
-          "passed": false,
-          "note": ""
-        },
-        {
-          "metric": "unit-tests",
           "item": "src/args/flags.zig",
           "description": "Keep thorough inline unit tests in every src/*.zig module (target >= 20 tests per module).",
           "value": "20",
@@ -4321,6 +4297,30 @@
         {
           "metric": "unit-tests",
           "item": "src/main.zig",
+          "description": "Keep thorough inline unit tests in every src/*.zig module (target >= 20 tests per module).",
+          "value": "20",
+          "target": "20",
+          "baseline": "",
+          "score": 100,
+          "band": "good",
+          "passed": true,
+          "note": ""
+        },
+        {
+          "metric": "unit-tests",
+          "item": "src/platform.zig",
+          "description": "Keep thorough inline unit tests in every src/*.zig module (target >= 20 tests per module).",
+          "value": "20",
+          "target": "20",
+          "baseline": "",
+          "score": 100,
+          "band": "good",
+          "passed": true,
+          "note": ""
+        },
+        {
+          "metric": "unit-tests",
+          "item": "src/repeat.zig",
           "description": "Keep thorough inline unit tests in every src/*.zig module (target >= 20 tests per module).",
           "value": "20",
           "target": "20",
@@ -4823,8 +4823,8 @@
           "note": ""
         }
       ],
-      "passedCount": 61,
-      "failedCount": 2
+      "passedCount": 63,
+      "failedCount": 0
     },
     {
       "id": "documentation",
@@ -4833,18 +4833,6 @@
       "score": 97,
       "band": "good",
       "items": [
-        {
-          "metric": "pub-doc-coverage",
-          "item": "src/platform.zig",
-          "description": "Document public Zig functions and constants with `///` doc comments (target >= 90%).",
-          "value": "14",
-          "target": "90",
-          "baseline": "",
-          "score": 14,
-          "band": "poor",
-          "passed": false,
-          "note": "3/21 pub decls have /// doc comments"
-        },
         {
           "metric": "pub-doc-coverage",
           "item": "src/args.zig",
@@ -5112,6 +5100,18 @@
         {
           "metric": "pub-doc-coverage",
           "item": "src/main.zig",
+          "description": "Document public Zig functions and constants with `///` doc comments (target >= 90%).",
+          "value": "100",
+          "target": "90",
+          "baseline": "",
+          "score": 100,
+          "band": "good",
+          "passed": true,
+          "note": ""
+        },
+        {
+          "metric": "pub-doc-coverage",
+          "item": "src/platform.zig",
           "description": "Document public Zig functions and constants with `///` doc comments (target >= 90%).",
           "value": "100",
           "target": "90",
@@ -5626,8 +5626,8 @@
           "note": ""
         }
       ],
-      "passedCount": 65,
-      "failedCount": 1
+      "passedCount": 66,
+      "failedCount": 0
     },
     {
       "id": "factory",
@@ -5719,7 +5719,7 @@
       "category": "footprint",
       "metric": "module-bytes",
       "item": "15 items",
-      "from": 25200,
+      "from": 25490,
       "to": 20000,
       "label": "footprint module-bytes"
     }
@@ -5732,7 +5732,7 @@
       "item": "src/daemon.zig",
       "change": "worse",
       "before": 276,
-      "after": 279
+      "after": 287
     },
     {
       "category": "footprint",
@@ -5750,7 +5750,7 @@
       "item": "src/daemon/protocol.zig",
       "change": "worse",
       "before": 351,
-      "after": 353
+      "after": 369
     },
     {
       "category": "footprint",
@@ -5804,7 +5804,7 @@
       "item": "src/driver/dialog.zig",
       "change": "worse",
       "before": 358,
-      "after": 360
+      "after": 397
     },
     {
       "category": "footprint",
@@ -5822,7 +5822,7 @@
       "item": "src/driver/paste.zig",
       "change": "worse",
       "before": 147,
-      "after": 151
+      "after": 178
     },
     {
       "category": "footprint",
@@ -5858,7 +5858,7 @@
       "item": "src/driver/stop_scan.zig",
       "change": "worse",
       "before": 302,
-      "after": 304
+      "after": 310
     },
     {
       "category": "footprint",
@@ -5876,7 +5876,7 @@
       "item": "src/hook.zig",
       "change": "worse",
       "before": 424,
-      "after": 431
+      "after": 450
     },
     {
       "category": "footprint",
@@ -5885,7 +5885,7 @@
       "item": "src/hook/settings.zig",
       "change": "worse",
       "before": 215,
-      "after": 217
+      "after": 221
     },
     {
       "category": "footprint",
@@ -5912,7 +5912,7 @@
       "item": "src/transcript.zig",
       "change": "worse",
       "before": 343,
-      "after": 354
+      "after": 359
     },
     {
       "category": "footprint",
@@ -5939,7 +5939,7 @@
       "item": "src/daemon.zig",
       "change": "worse",
       "before": 17210,
-      "after": 17370
+      "after": 17640
     },
     {
       "category": "footprint",
@@ -5957,7 +5957,7 @@
       "item": "src/daemon/protocol.zig",
       "change": "worse",
       "before": 21910,
-      "after": 21950
+      "after": 22690
     },
     {
       "category": "footprint",
@@ -6011,7 +6011,7 @@
       "item": "src/driver/dialog.zig",
       "change": "worse",
       "before": 19720,
-      "after": 20050
+      "after": 21410
     },
     {
       "category": "footprint",
@@ -6038,7 +6038,7 @@
       "item": "src/driver/paste.zig",
       "change": "worse",
       "before": 12320,
-      "after": 12450
+      "after": 13530
     },
     {
       "category": "footprint",
@@ -6074,7 +6074,7 @@
       "item": "src/driver/stop_scan.zig",
       "change": "worse",
       "before": 19040,
-      "after": 19330
+      "after": 19680
     },
     {
       "category": "footprint",
@@ -6092,7 +6092,7 @@
       "item": "src/hook.zig",
       "change": "worse",
       "before": 24340,
-      "after": 24870
+      "after": 25490
     },
     {
       "category": "footprint",
@@ -6101,7 +6101,7 @@
       "item": "src/hook/settings.zig",
       "change": "worse",
       "before": 15920,
-      "after": 15970
+      "after": 16210
     },
     {
       "category": "footprint",
@@ -6146,7 +6146,7 @@
       "item": "src/transcript.zig",
       "change": "worse",
       "before": 24000,
-      "after": 25200
+      "after": 25400
     },
     {
       "category": "footprint",
@@ -6156,15 +6156,6 @@
       "change": "worse",
       "before": 11480,
       "after": 11970
-    },
-    {
-      "category": "style",
-      "subject": null,
-      "metric": "max-fn-lines",
-      "item": "src/daemon.zig",
-      "change": "worse",
-      "before": 72,
-      "after": 73
     },
     {
       "category": "style",
@@ -6191,7 +6182,16 @@
       "item": "src/driver/dialog.zig",
       "change": "worse",
       "before": 44,
-      "after": 46
+      "after": 52
+    },
+    {
+      "category": "style",
+      "subject": null,
+      "metric": "max-fn-lines",
+      "item": "src/driver/paste.zig",
+      "change": "worse",
+      "before": 27,
+      "after": 36
     },
     {
       "category": "style",
@@ -6201,6 +6201,15 @@
       "change": "worse",
       "before": 55,
       "after": 58
+    },
+    {
+      "category": "style",
+      "subject": null,
+      "metric": "max-fn-lines",
+      "item": "src/hook/settings.zig",
+      "change": "worse",
+      "before": 31,
+      "after": 33
     },
     {
       "category": "style",
@@ -6242,6 +6251,24 @@
       "category": "style",
       "subject": null,
       "metric": "assert-density",
+      "item": "src/driver/dialog.zig",
+      "change": "worse",
+      "before": 17,
+      "after": 15
+    },
+    {
+      "category": "style",
+      "subject": null,
+      "metric": "assert-density",
+      "item": "src/driver/paste.zig",
+      "change": "worse",
+      "before": 20,
+      "after": 17
+    },
+    {
+      "category": "style",
+      "subject": null,
+      "metric": "assert-density",
       "item": "src/driver/spawn.zig",
       "change": "worse",
       "before": 28,
@@ -6264,6 +6291,24 @@
       "change": "worse",
       "before": 20,
       "after": 19
+    },
+    {
+      "category": "style",
+      "subject": null,
+      "metric": "assert-density",
+      "item": "src/hook.zig",
+      "change": "worse",
+      "before": 19,
+      "after": 18
+    },
+    {
+      "category": "style",
+      "subject": null,
+      "metric": "assert-density",
+      "item": "src/hook/settings.zig",
+      "change": "worse",
+      "before": 28,
+      "after": 27
     },
     {
       "category": "style",
@@ -6299,7 +6344,7 @@
       "item": "src/platform.zig",
       "change": "new",
       "before": null,
-      "after": 179
+      "after": 242
     },
     {
       "category": "footprint",
@@ -6308,7 +6353,7 @@
       "item": "src/repeat.zig",
       "change": "new",
       "before": null,
-      "after": 12
+      "after": 39
     },
     {
       "category": "footprint",
@@ -6326,7 +6371,7 @@
       "item": "src/platform.zig",
       "change": "new",
       "before": null,
-      "after": 5970
+      "after": 14600
     },
     {
       "category": "footprint",
@@ -6335,7 +6380,7 @@
       "item": "src/repeat.zig",
       "change": "new",
       "before": null,
-      "after": 491
+      "after": 4580
     },
     {
       "category": "footprint",
@@ -6353,7 +6398,7 @@
       "item": "src/platform.zig",
       "change": "new",
       "before": null,
-      "after": 17
+      "after": 18
     },
     {
       "category": "style",
@@ -6362,7 +6407,7 @@
       "item": "src/repeat.zig",
       "change": "new",
       "before": null,
-      "after": 10
+      "after": 11
     },
     {
       "category": "style",
@@ -6380,7 +6425,7 @@
       "item": "src/platform.zig",
       "change": "new",
       "before": null,
-      "after": 0
+      "after": 62
     },
     {
       "category": "style",
@@ -6389,7 +6434,7 @@
       "item": "src/repeat.zig",
       "change": "new",
       "before": null,
-      "after": 0
+      "after": 26
     },
     {
       "category": "style",
@@ -6407,7 +6452,7 @@
       "item": "src/platform.zig",
       "change": "new",
       "before": null,
-      "after": 0
+      "after": 20
     },
     {
       "category": "testing",
@@ -6416,7 +6461,7 @@
       "item": "src/repeat.zig",
       "change": "new",
       "before": null,
-      "after": 0
+      "after": 20
     },
     {
       "category": "testing",
@@ -6434,7 +6479,7 @@
       "item": "src/platform.zig",
       "change": "new",
       "before": null,
-      "after": 14
+      "after": 100
     },
     {
       "category": "documentation",
@@ -6484,6 +6529,33 @@
     {
       "category": "style",
       "subject": null,
+      "metric": "max-fn-lines",
+      "item": "src/daemon.zig",
+      "change": "better",
+      "before": 72,
+      "after": 69
+    },
+    {
+      "category": "style",
+      "subject": null,
+      "metric": "assert-density",
+      "item": "src/daemon.zig",
+      "change": "better",
+      "before": 18,
+      "after": 21
+    },
+    {
+      "category": "style",
+      "subject": null,
+      "metric": "assert-density",
+      "item": "src/daemon/protocol.zig",
+      "change": "better",
+      "before": 31,
+      "after": 33
+    },
+    {
+      "category": "style",
+      "subject": null,
       "metric": "assert-density",
       "item": "src/driver/env.zig",
       "change": "better",
@@ -6506,7 +6578,7 @@
       "item": "src/transcript.zig",
       "change": "better",
       "before": 9,
-      "after": 20
+      "after": 19
     },
     {
       "category": "testing",

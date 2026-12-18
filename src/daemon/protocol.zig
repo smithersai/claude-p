@@ -92,15 +92,18 @@ pub fn elapsedMs(start_ns: i128, now_ns: i128) u64 {
 /// Extract the user-message content from a hub-style stdin frame.
 /// Caller owns the returned heap-allocated slice.
 pub fn parseUserMessageContent(allocator: std.mem.Allocator, line: []const u8) !?[]u8 {
-    var parsed = std.json.parseFromSlice(std.json.Value, allocator, line, .{
+    var stack_buf: [8192]u8 = undefined;
+    var bfa = std.heap.BufferFirstAllocator.init(&stack_buf, allocator);
+    var arena = std.heap.ArenaAllocator.init(bfa.allocator());
+    defer arena.deinit();
+    const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), line, .{
         .ignore_unknown_fields = true,
     }) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return null,
     };
-    defer parsed.deinit();
-    if (parsed.value != .object) return null;
-    const obj = parsed.value.object;
+    if (parsed != .object) return null;
+    const obj = parsed.object;
     const tval = obj.get("type") orelse return null;
     if (tval != .string or !std.mem.eql(u8, tval.string, "user")) return null;
     return extractContent(allocator, obj) catch |err| switch (err) {
@@ -120,8 +123,7 @@ fn extractContent(allocator: std.mem.Allocator, obj: std.json.ObjectMap) !?[]u8 
     if (content == .string) return try allocator.dupe(u8, content.string);
     if (content != .array) return null;
 
-    var buf: std.ArrayList(u8) = .empty;
-    defer buf.deinit(allocator);
+    var total_len: usize = 0;
     for (content.array.items) |item| {
         if (item != .object) return error.UnsupportedContentBlock;
         const kind = item.object.get("type") orelse return error.UnsupportedContentBlock;
@@ -130,9 +132,17 @@ fn extractContent(allocator: std.mem.Allocator, obj: std.json.ObjectMap) !?[]u8 
         }
         const text = item.object.get("text") orelse return error.UnsupportedContentBlock;
         if (text != .string) return error.UnsupportedContentBlock;
-        try buf.appendSlice(allocator, text.string);
+        total_len += text.string.len;
     }
-    return try buf.toOwnedSlice(allocator);
+    const out = try allocator.alloc(u8, total_len);
+    var pos: usize = 0;
+    for (content.array.items) |item| {
+        const text = item.object.get("text").?.string;
+        @memcpy(out[pos..][0..text.len], text);
+        pos += text.len;
+    }
+    std.debug.assert(pos == total_len);
+    return out;
 }
 
 /// Decoded daemon stdin control or user prompt frame.
@@ -161,13 +171,16 @@ pub fn readInputFrame(allocator: std.mem.Allocator, writer: *std.Io.Writer, line
 
 fn parseInputFrame(allocator: std.mem.Allocator, line: []const u8) !InputFrame {
     std.debug.assert(line.len > 0);
-    const parsed = std.json.parseFromSlice(std.json.Value, allocator, line, .{}) catch |err| switch (err) {
+    var stack_buf: [8192]u8 = undefined;
+    var bfa = std.heap.BufferFirstAllocator.init(&stack_buf, allocator);
+    var arena = std.heap.ArenaAllocator.init(bfa.allocator());
+    defer arena.deinit();
+    const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), line, .{}) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.InvalidJson,
     };
-    defer parsed.deinit();
-    if (parsed.value != .object) return error.UnsupportedFrameType;
-    const obj = parsed.value.object;
+    if (parsed != .object) return error.UnsupportedFrameType;
+    const obj = parsed.object;
     const kind = obj.get("type") orelse return error.UnsupportedFrameType;
     if (kind != .string) return error.UnsupportedFrameType;
     if (std.mem.eql(u8, kind.string, "ping")) return .ping;
@@ -228,12 +241,15 @@ pub const LineBuffer = struct {
 
 fn isFrameOfType(allocator: std.mem.Allocator, line: []const u8, frame_type: []const u8) bool {
     std.debug.assert(frame_type.len > 0);
-    var parsed = std.json.parseFromSlice(std.json.Value, allocator, line, .{
+    var stack_buf: [8192]u8 = undefined;
+    var bfa = std.heap.BufferFirstAllocator.init(&stack_buf, allocator);
+    var arena = std.heap.ArenaAllocator.init(bfa.allocator());
+    defer arena.deinit();
+    const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), line, .{
         .ignore_unknown_fields = true,
     }) catch return false;
-    defer parsed.deinit();
-    if (parsed.value != .object) return false;
-    const tval = parsed.value.object.get("type") orelse return false;
+    if (parsed != .object) return false;
+    const tval = parsed.object.get("type") orelse return false;
     return tval == .string and std.mem.eql(u8, tval.string, frame_type);
 }
 

@@ -11,10 +11,10 @@
       "document": ".smithers/wiki/pages/index.md",
       "sha256": "32deb96e11239108c2aa113300e4a47061c71c067f251972fc242685d7d8df07",
       "inputs": {
-        "README.md": "331ef298023a418cb15c852beec30b7cfb9d6469b5b11fef0704d752e0287495",
+        "README.md": "cdfbed8e1e019d21d2abb7bb6afe126c7c271b8010df79f50aae313e34d37f53",
         "SPEC.md": "8a018c39345bd2411ef304a32488434ee177c2f04203fe5eb8dc1a6a186876f5",
         "CLAUDE.md": "a6cc00acc2ffd38a0b01ad35692d82edbe9b91b12e915487794c304a50f34e30",
-        "build.zig": "aac34f12bde6da795376b6c0d4086d228ae47facd9dccc8cac2d796b6d07c20b",
+        "build.zig": "e2bb9215ffe3ca48a8edc245eab0ff5248c1ebfb5dc42a4838ad6c3637e50010",
         "src/root.zig": "6bab10da522d09f25bc9abe9f3942316b0e48f84b0b50dd5db7527d10c99b886"
       }
     },
@@ -48,7 +48,7 @@
       "document": ".smithers/wiki/pages/hook-relay-and-fifo.md",
       "sha256": "9cf70b557e23849ca405e339c95edc65596e10d883f119976e581881f4a7fd28",
       "inputs": {
-        "src/hook.zig": "7f69c02011160d5b86aa27ec5eb7cc8ab1ac22d01a2b430c282913c5d25fdfc9",
+        "src/hook.zig": "692c28753830c20bb57f92d1164e08878ab927cd1ab61a3d1f3357eb0dc0e008",
         "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca"
       }
     },
@@ -59,7 +59,7 @@
       "document": ".smithers/wiki/pages/transcript-and-streaming.md",
       "sha256": "cf922251d783d2310805cb0b1addd90f2b7bf778a0ce86457ca7ebd4b9c04d39",
       "inputs": {
-        "src/transcript.zig": "c5c25c89b0bbd35ed3d3083875a9ff475b980be8632cdf3d1084b400ca721ae1",
+        "src/transcript.zig": "1f0e54e824d8da4ebfac6ce729e5331d4775c60da2fc6b79b182ebb5e61c3c62",
         "src/stream.zig": "9688045f340acd232241b510204b6d32261ae59279191eb29ccd9400778cf864",
         "src/emit.zig": "aa50c3a2608cab832145e2e5c2937bd0eb20a091b23fe01c8e4b4d751f041d0a"
       }
@@ -71,7 +71,7 @@
       "document": ".smithers/wiki/pages/daemon-protocol.md",
       "sha256": "9105654cdc90d062c914a0621157dd8025925a3969662a24aa1926769e45b89d",
       "inputs": {
-        "src/daemon.zig": "86ccb77b039eefd556427cb9b403853f9afadc7bf2819fec8ac518bf24c7de41",
+        "src/daemon.zig": "c300a95f15c4bb3b964469a65e10ea6e16ff28817c1c06b392d4d1c5c44e1bdc",
         "src/main.zig": "001685067e49bf3141b50bed2ecfd6ad31989439f0e33b81f47f55db0e8482f9",
         "src/emit.zig": "aa50c3a2608cab832145e2e5c2937bd0eb20a091b23fe01c8e4b4d751f041d0a"
       }
@@ -95,7 +95,7 @@
       "title": "Property Suites, Coverage-Guided Fuzzing, and Lighthouse Backpressure",
       "kind": "quality",
       "document": ".smithers/wiki/pages/fuzzing-and-verification.md",
-      "sha256": "605a40d3d1393910bdcb0d42e3d8ab68396b729128194ecac9925107813aa38b",
+      "sha256": "3a16b7138a97957d562fb6859b6e4aab6b601e2084555b00f5b881cb64344887",
       "inputs": {
         "tests/prop_fuzz.zig": "d73e7df8fcfa225c05b58ddae5b5345528aa6ad2908e3b62b157921c9fa85785",
         "tests/integration.zig": "0cf9132e8e7c96c5414b24263d5c197818cb36b91b551c36b5d84582c124c805",
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "ecc6347e709e395c5dee357f3db949014eb5576e59dbfba2fc448693be5959f7"
+  "digest": "77f7c2cc7d761c4af8737f5f5a9b9a2fc515d61c307a77a2b335eae3e9a47d80"
 }
