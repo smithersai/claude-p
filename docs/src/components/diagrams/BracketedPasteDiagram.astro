@@ -1,4 +1,6 @@
 ---
+import DiagramFrame from '../DiagramFrame.astro';
+
 interface Props {
   caption?: string;
 }
@@ -7,8 +9,8 @@ const {
 } = Astro.props;
 ---
 
-<figure class="cp-diagram">
-  <svg viewBox="0 0 820 300" role="img" aria-label="Paced bracketed paste and prompt acceptance watchdog diagram">
+<DiagramFrame caption={caption} label="Paced bracketed paste and prompt acceptance watchdog diagram">
+  <svg viewBox="0 0 820 300" aria-hidden="true">
     <defs>
       <marker id="pst-arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
         <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--diag-border-strong)" />
@@ -86,5 +88,4 @@ const {
     <text x="550" y="247" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="var(--diag-text)">3. Re-run typePrompt (max 4×)</text>
     <text x="550" y="264" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="var(--diag-rose)">4th miss → PromptNotAccepted</text>
   </svg>
-  <figcaption>{caption}</figcaption>
-</figure>
+</DiagramFrame>

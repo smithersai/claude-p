@@ -1,4 +1,6 @@
 ---
+import DiagramFrame from '../DiagramFrame.astro';
+
 interface Props {
   caption?: string;
 }
@@ -7,8 +9,8 @@ const {
 } = Astro.props;
 ---
 
-<figure class="cp-diagram">
-  <svg viewBox="0 0 840 318" role="img" aria-label="VT escape sequence byte grammar for the five Ink startup queries">
+<DiagramFrame caption={caption} label="VT escape sequence byte grammar for the five Ink startup queries">
+  <svg viewBox="0 0 840 318" aria-hidden="true">
     <defs>
       <marker id="vt-arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
         <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--diag-border-strong)" />
@@ -140,5 +142,4 @@ const {
     <text x="612" y="273" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="var(--diag-green)">t</text>
     <text x="612" y="286" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.5" fill="var(--diag-muted)">74</text>
   </svg>
-  <figcaption>{caption}</figcaption>
-</figure>
+</DiagramFrame>

@@ -36,36 +36,52 @@
   --diag-border-strong: #64748b;
   --diag-text: #0f172a;
   --diag-muted: #475569;
-  --diag-accent: #b45309;
+  --diag-accent: #994407;
   --diag-accent-fill: rgba(217, 119, 6, 0.11);
-  --diag-blue: #0284c7;
+  --diag-blue: #03618c;
   --diag-blue-fill: rgba(2, 132, 199, 0.10);
-  --diag-green: #059669;
+  --diag-green: #046443;
   --diag-green-fill: rgba(5, 150, 105, 0.10);
-  --diag-rose: #e11d48;
+  --diag-rose: #b11643;
   --diag-rose-fill: rgba(225, 29, 72, 0.10);
-  --diag-purple: #7c3aed;
+  --diag-purple: #6825ba;
   --diag-purple-fill: rgba(124, 58, 237, 0.10);
 }
 
 /* Diagram figure container */
 .cp-diagram {
   margin: 1.65rem 0;
-  padding: 1.2rem 1.25rem 0.95rem;
+  padding: clamp(0.65rem, 2vw, 1.2rem);
   border: 1px solid var(--diag-border);
   border-radius: 10px;
   background: var(--diag-bg);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
+/* Keep labels legible at narrow widths without panning the caption. */
+.cp-diagram-scroll {
+  overflow-x: auto;
+  padding: 0.25rem;
+  scrollbar-color: var(--diag-border-strong) var(--diag-surface);
+}
+
+.cp-diagram-scroll:focus-visible,
+.hf-exercise-details summary:focus-visible {
+  outline: 2px solid var(--diag-accent);
+  outline-offset: 3px;
+}
+
 .cp-diagram svg {
   display: block;
   width: 100%;
+  min-width: 46rem;
+  max-width: none;
   height: auto;
   overflow: visible;
 }
 
 .cp-diagram figcaption {
+  overflow-wrap: anywhere;
   margin-top: 0.8rem;
   padding-top: 0.65rem;
   border-top: 1px dashed var(--diag-border);
@@ -77,7 +93,7 @@
 /* Head First-style interactive trace exercises */
 .hf-exercise {
   margin: 1.6rem 0;
-  padding: 1.1rem 1.2rem;
+  padding: clamp(0.8rem, 2vw, 1.2rem);
   border-radius: 10px;
   border: 1px solid var(--diag-border);
   border-top: 3px solid var(--diag-purple);
@@ -101,10 +117,31 @@
 
 .hf-exercise-details summary {
   cursor: pointer;
+  min-height: 2.75rem;
+  padding: 0.6rem 0.7rem;
+  border-radius: 6px;
+  background: var(--diag-accent-fill);
   font-weight: 600;
   font-size: 0.9rem;
   color: var(--diag-accent);
   user-select: none;
+}
+
+@media (hover: hover) {
+  .hf-exercise-details summary:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hf-exercise-details[open] .hf-exercise-answer {
+    animation: reveal-answer 160ms ease-out;
+  }
+
+  @keyframes reveal-answer {
+    from { opacity: 0; transform: translateY(-0.25rem); }
+  }
 }
 
 .hf-exercise-answer {
@@ -121,24 +158,25 @@
 
 /* Head First-style tutorial callout boxes */
 .hf-box {
+  --callout-color: var(--diag-accent);
   margin: 1.4rem 0;
-  padding: 1rem 1.15rem;
+  padding: clamp(0.8rem, 2vw, 1.15rem);
   border-radius: 10px;
   border: 1px solid var(--diag-border);
-  border-left: 4px solid var(--diag-accent);
+  border-left: 4px solid var(--callout-color);
   background: var(--diag-surface);
 }
 
 .hf-box.hf-bytes {
-  border-left-color: var(--diag-blue);
+  --callout-color: var(--diag-blue);
 }
 
 .hf-box.hf-check {
-  border-left-color: var(--diag-green);
+  --callout-color: var(--diag-green);
 }
 
 .hf-box.hf-trap {
-  border-left-color: var(--diag-rose);
+  --callout-color: var(--diag-rose);
 }
 
 .hf-title {
@@ -147,19 +185,7 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
   margin-bottom: 0.45rem;
-  color: var(--diag-accent);
-}
-
-.hf-box.hf-bytes .hf-title {
-  color: var(--diag-blue);
-}
-
-.hf-box.hf-check .hf-title {
-  color: var(--diag-green);
-}
-
-.hf-box.hf-trap .hf-title {
-  color: var(--diag-rose);
+  color: var(--callout-color);
 }
 
 .hf-box > p:last-child,

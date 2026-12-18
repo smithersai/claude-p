@@ -1,4 +1,6 @@
 ---
+import DiagramFrame from '../DiagramFrame.astro';
+
 interface Props {
   caption?: string;
 }
@@ -7,8 +9,8 @@ const {
 } = Astro.props;
 ---
 
-<figure class="cp-diagram">
-  <svg viewBox="0 0 840 248" role="img" aria-label="Stop hook versus transcript disk flush race timeline">
+<DiagramFrame caption={caption} label="Stop hook versus transcript disk flush race timeline">
+  <svg viewBox="0 0 840 248" aria-hidden="true">
     <defs>
       <marker id="race-arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
         <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--diag-border-strong)" />
@@ -57,5 +59,4 @@ const {
     <text x="727" y="197" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="700" fill="var(--diag-accent)">fallback (if exhausted)</text>
     <text x="727" y="213" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9.5" fill="var(--diag-muted)">synthesize from Stop payload</text>
   </svg>
-  <figcaption>{caption}</figcaption>
-</figure>
+</DiagramFrame>

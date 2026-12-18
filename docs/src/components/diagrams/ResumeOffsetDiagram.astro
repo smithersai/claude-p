@@ -1,4 +1,6 @@
 ---
+import DiagramFrame from '../DiagramFrame.astro';
+
 interface Props {
   caption?: string;
 }
@@ -7,8 +9,8 @@ const {
 } = Astro.props;
 ---
 
-<figure class="cp-diagram">
-  <svg viewBox="0 0 820 236" role="img" aria-label="Transcript byte offset isolation diagram for resumed sessions">
+<DiagramFrame caption={caption} label="Transcript byte offset isolation diagram for resumed sessions">
+  <svg viewBox="0 0 820 236" aria-hidden="true">
     <text x="24" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="var(--diag-muted)">
       ~/.claude/projects/…/&lt;session-id&gt;.jsonl
     </text>
@@ -35,5 +37,4 @@ const {
     <text x="556" y="196" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10.5" fill="var(--diag-muted)">pump + parse retries 20×20 ms</text>
     <text x="556" y="212" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10.5" fill="var(--diag-muted)">(early exit on Stop-text match)</text>
   </svg>
-  <figcaption>{caption}</figcaption>
-</figure>
+</DiagramFrame>

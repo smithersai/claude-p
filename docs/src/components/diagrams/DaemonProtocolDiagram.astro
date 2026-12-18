@@ -1,4 +1,6 @@
 ---
+import DiagramFrame from '../DiagramFrame.astro';
+
 interface Props {
   caption?: string;
 }
@@ -7,8 +9,8 @@ const {
 } = Astro.props;
 ---
 
-<figure class="cp-diagram">
-  <svg viewBox="0 0 860 420" role="img" aria-label="Daemon mode NDJSON protocol and state machine diagram">
+<DiagramFrame caption={caption} label="Daemon mode NDJSON protocol and state machine diagram">
+  <svg viewBox="0 0 860 420" aria-hidden="true">
     <defs>
       <marker id="dmn-arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
         <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--diag-border-strong)" />
@@ -114,5 +116,4 @@ const {
     <line x1="260" y1="182" x2="301" y2="182" stroke="var(--diag-blue)" stroke-width="1.8" marker-end="url(#dmn-arr-b)" />
     <line x1="556" y1="182" x2="597" y2="182" stroke="var(--diag-green)" stroke-width="1.8" marker-end="url(#dmn-arr-g)" />
   </svg>
-  <figcaption>{caption}</figcaption>
-</figure>
+</DiagramFrame>

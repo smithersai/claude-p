@@ -1,4 +1,6 @@
 ---
+import DiagramFrame from '../DiagramFrame.astro';
+
 interface Props {
   caption?: string;
 }
@@ -7,8 +9,8 @@ const {
 } = Astro.props;
 ---
 
-<figure class="cp-diagram">
-  <svg viewBox="0 0 820 176" role="img" aria-label="One-shot four-stage pipeline diagram">
+<DiagramFrame caption={caption} label="One-shot four-stage pipeline diagram">
+  <svg viewBox="0 0 820 176" aria-hidden="true">
     <defs>
       <marker id="pipe-arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
         <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--diag-border-strong)" />
@@ -52,5 +54,4 @@ const {
     <line x1="396" y1="87" x2="417" y2="87" stroke="var(--diag-border-strong)" stroke-width="1.8" marker-end="url(#pipe-arr)" />
     <line x1="598" y1="87" x2="619" y2="87" stroke="var(--diag-border-strong)" stroke-width="1.8" marker-end="url(#pipe-arr)" />
   </svg>
-  <figcaption>{caption}</figcaption>
-</figure>
+</DiagramFrame>

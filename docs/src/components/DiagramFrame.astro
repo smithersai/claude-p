@@ -1,0 +1,15 @@
+---
+interface Props {
+  caption: string;
+  label: string;
+}
+
+const { caption, label } = Astro.props;
+---
+
+<figure class="cp-diagram">
+  <div class="cp-diagram-scroll" tabindex="0" role="img" aria-label={label}>
+    <slot />
+  </div>
+  <figcaption>{caption}</figcaption>
+</figure>

@@ -1,4 +1,6 @@
 ---
+import DiagramFrame from '../DiagramFrame.astro';
+
 interface Props {
   caption?: string;
 }
@@ -7,8 +9,8 @@ const {
 } = Astro.props;
 ---
 
-<figure class="cp-diagram">
-  <svg viewBox="0 0 840 278" role="img" aria-label="Child environment variable filtering diagram">
+<DiagramFrame caption={caption} label="Child environment variable filtering diagram">
+  <svg viewBox="0 0 840 278" aria-hidden="true">
     <defs>
       <marker id="env-arr-r" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
         <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--diag-rose)" />
@@ -62,5 +64,4 @@ const {
     <line x1="634" y1="138" x2="677" y2="138" stroke="var(--diag-green)" stroke-width="1.6" marker-end="url(#env-arr-g)" />
     <line x1="634" y1="222" x2="677" y2="222" stroke="var(--diag-accent)" stroke-width="1.6" marker-end="url(#env-arr-a)" />
   </svg>
-  <figcaption>{caption}</figcaption>
-</figure>
+</DiagramFrame>

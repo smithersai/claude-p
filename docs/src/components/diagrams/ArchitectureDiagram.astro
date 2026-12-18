@@ -1,4 +1,6 @@
 ---
+import DiagramFrame from '../DiagramFrame.astro';
+
 interface Props {
   caption?: string;
 }
@@ -7,8 +9,8 @@ const {
 } = Astro.props;
 ---
 
-<figure class="cp-diagram">
-  <svg viewBox="0 0 860 412" role="img" aria-label="claude-p system architecture diagram">
+<DiagramFrame caption={caption} label="claude-p system architecture diagram">
+  <svg viewBox="0 0 860 412" aria-hidden="true">
     <defs>
       <marker id="arch-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
         <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--diag-border-strong)" />
@@ -105,5 +107,4 @@ const {
     <line x1="94" y1="156" x2="94" y2="293" stroke="var(--diag-accent)" stroke-width="1.5" marker-end="url(#arch-arrow-accent)" />
     <text x="86" y="226" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="var(--diag-accent)">on Stop</text>
   </svg>
-  <figcaption>{caption}</figcaption>
-</figure>
+</DiagramFrame>
