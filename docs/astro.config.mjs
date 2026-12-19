@@ -7,6 +7,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'claude-p',
+      components: { SiteTitle: './src/components/SiteTitle.astro' },
       favicon: '/favicon.svg',
       description:
         'Emulates claude -p by driving the interactive claude UI inside an in-process zmux PTY session. text and json match claude -p; stream-json is filtered transcript JSONL plus a claude -p-shaped result.',

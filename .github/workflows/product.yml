@@ -1,0 +1,13 @@
+name: Product policy
+
+"on":
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  product:
+    uses: smithersai/smithers/.github/workflows/product.yml@b9eca666d7c95b29bcb0854e6cb7d06c8f36624f

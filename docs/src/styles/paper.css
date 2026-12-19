@@ -1,0 +1,64 @@
+/*! tailwindcss v4.3.3 | MIT License | https://tailwindcss.com */
+:root {
+  color-scheme: light;
+  --sm-sans: Geist, system-ui, sans-serif;
+  --sm-mono: GeistMono, "Geist Mono", ui-monospace, monospace;
+  --sm-space: 4px;
+  --sm-control: 6px;
+  --sm-card: 10px;
+  --sm-target: 44px;
+  --sm-grid: 24px;
+  --sm-paper: #f7f4ee;
+  --sm-surface: #fffefa;
+  --sm-wash: #f0efe7;
+  --sm-ink: #211d18;
+  --sm-muted: #665f54;
+  --sm-line: #dedfd8;
+  --sm-rule: #89877d;
+  --sm-brand: #0f766e;
+  --sm-onBrand: #fffefa;
+  --sm-focus: #1565cf;
+  --sm-success: #007454;
+  --sm-warning: #9f481c;
+  --sm-danger: #bc3036;
+  --sm-run: #6140cb;
+  --sm-ran: #34597d;
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --sm-paper: #0d1514;
+  --sm-surface: #15201e;
+  --sm-wash: #1e2b28;
+  --sm-ink: #ece7db;
+  --sm-muted: #b5b2a7;
+  --sm-line: #354440;
+  --sm-rule: #82968f;
+  --sm-brand: #45c4b2;
+  --sm-onBrand: #0d1514;
+  --sm-focus: #75baff;
+  --sm-success: #4cdeb0;
+  --sm-warning: #ffb185;
+  --sm-danger: #ff8585;
+  --sm-run: #b099ff;
+  --sm-ran: #a3c5e8;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) {
+    color-scheme: dark;
+    --sm-paper: #0d1514;
+    --sm-surface: #15201e;
+    --sm-wash: #1e2b28;
+    --sm-ink: #ece7db;
+    --sm-muted: #b5b2a7;
+    --sm-line: #354440;
+    --sm-rule: #82968f;
+    --sm-brand: #45c4b2;
+    --sm-onBrand: #0d1514;
+    --sm-focus: #75baff;
+    --sm-success: #4cdeb0;
+    --sm-warning: #ffb185;
+    --sm-danger: #ff8585;
+    --sm-run: #b099ff;
+    --sm-ran: #a3c5e8;
+  }
+}

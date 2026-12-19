@@ -1,19 +1,30 @@
-/* Crisp, K&R-meets-systems-manual visual palette and diagram styling */
-:root {
-  --sl-color-accent-low: #172536;
-  --sl-color-accent: #d97706;
-  --sl-color-accent-high: #fde68a;
+@import './paper.css';
 
-  /* Theme-aware SVG diagram tokens (dark mode default) */
-  --diag-bg: #11161f;
-  --diag-surface: #18202c;
-  --diag-surface-alt: #1d2736;
-  --diag-border: #334155;
-  --diag-border-strong: #64748b;
-  --diag-text: #e2e8f0;
-  --diag-muted: #94a3b8;
-  --diag-accent: #f59e0b;
-  --diag-accent-fill: rgba(245, 158, 11, 0.14);
+:root, :root[data-theme] {
+  --sl-font: var(--sm-sans);
+  --sl-font-mono: var(--sm-mono);
+  --sl-color-bg: var(--sm-paper);
+  --sl-color-bg-nav: var(--sm-surface);
+  --sl-color-bg-sidebar: var(--sm-surface);
+  --sl-color-bg-inline-code: var(--sm-wash);
+  --sl-color-hairline: var(--sm-line);
+  --sl-color-hairline-light: var(--sm-line);
+  --sl-color-white: var(--sm-ink);
+  --sl-color-black: var(--sm-paper);
+  --sl-color-text: var(--sm-ink);
+  --sl-color-text-accent: var(--sm-brand);
+  --sl-color-accent-low: var(--sm-wash);
+  --sl-color-accent: var(--sm-brand);
+  --sl-color-accent-high: var(--sm-brand);
+  --diag-bg: var(--sm-paper);
+  --diag-surface: var(--sm-surface);
+  --diag-surface-alt: var(--sm-wash);
+  --diag-border: var(--sm-line);
+  --diag-border-strong: var(--sm-rule);
+  --diag-text: var(--sm-ink);
+  --diag-muted: var(--sm-muted);
+  --diag-accent: var(--sm-warning);
+  --diag-accent-fill: color-mix(in srgb, var(--sm-warning) 9%, transparent);
   --diag-blue: #38bdf8;
   --diag-blue-fill: rgba(56, 189, 248, 0.13);
   --diag-green: #34d399;
@@ -25,19 +36,6 @@
 }
 
 :root[data-theme='light'] {
-  --sl-color-accent-low: #fef3c7;
-  --sl-color-accent: #b45309;
-  --sl-color-accent-high: #78350f;
-
-  --diag-bg: #f8fafc;
-  --diag-surface: #ffffff;
-  --diag-surface-alt: #f1f5f9;
-  --diag-border: #cbd5e1;
-  --diag-border-strong: #64748b;
-  --diag-text: #0f172a;
-  --diag-muted: #475569;
-  --diag-accent: #994407;
-  --diag-accent-fill: rgba(217, 119, 6, 0.11);
   --diag-blue: #03618c;
   --diag-blue-fill: rgba(2, 132, 199, 0.10);
   --diag-green: #046443;
@@ -46,6 +44,33 @@
   --diag-rose-fill: rgba(225, 29, 72, 0.10);
   --diag-purple: #6825ba;
   --diag-purple-fill: rgba(124, 58, 237, 0.10);
+}
+
+.site-title {
+  color: var(--sm-ink);
+  gap: 0.6rem;
+  font-size: clamp(0.9rem, 3vw, 1.1rem);
+  white-space: nowrap;
+}
+
+.site-title::before {
+  content: "";
+  display: block;
+  width: clamp(5.5rem, 26vw, 7.5rem);
+  aspect-ratio: 630 / 108;
+  background: currentColor;
+  mask: url('./mark.svg') center / contain no-repeat;
+}
+
+.site-title span {
+  padding-inline-start: 0.6rem;
+  border-inline-start: 1px solid var(--sm-rule);
+}
+
+.hero .sl-link-button.primary, .sidebar-content a[aria-current='page'] {
+  background: var(--sm-brand);
+  color: var(--sm-onBrand);
+  border-radius: var(--sm-control);
 }
 
 /* Diagram figure container */
