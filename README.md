@@ -1,12 +1,32 @@
 # claude-p
 
+<pre align="center">
+███████╗███╗   ███╗██╗████████╗██╗  ██╗███████╗██████╗ ███████╗
+██╔════╝████╗ ████║██║╚══██╔══╝██║  ██║██╔════╝██╔══██╗██╔════╝
+███████╗██╔████╔██║██║   ██║   ███████║█████╗  ██████╔╝███████╗
+╚════██║██║╚██╔╝██║██║   ██║   ██╔══██║██╔══╝  ██╔══██╗╚════██║
+███████║██║ ╚═╝ ██║██║   ██║   ██║  ██║███████╗██║  ██║███████║
+╚══════╝╚═╝     ╚═╝╚═╝   ╚═╝   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚══════╝
+</pre>
+
+<p align="center"><strong>Drive an interactive Claude Code session from a script.</strong></p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#output-formats">Output formats</a> ·
+  <a href="#exit-codes">Exit codes</a> ·
+  <a href="#caveats">Caveats</a>
+</p>
+
 > **Use at your own risk.** This package and repository exist for
 > **educational purposes** and demonstrates why client-side restrictions
 > on how a product is used are fundamentally unenforceable.
 
-A `claude -p` emulator that drives the interactive `claude` UI inside an
+## Overview
+
+`claude-p` emulates `claude -p` by driving the interactive `claude` UI inside an
 in-process [zmux][zmux] PTY session. `text` and `json` output follow
-`claude -p`'s result shape; `stream-json` emits Claude Code
+`claude -p`'s result shape. `stream-json` emits Claude Code
 session-transcript lines plus a `claude -p`-shaped `result` envelope (see
 [Output formats](#output-formats)).
 
