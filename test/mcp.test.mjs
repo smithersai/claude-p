@@ -132,7 +132,20 @@ if (args[0] === "daemon") {
     }) + "\\n");
     process.exit(1);
   }
-  if (prompt === "__SLEEP__") {
+  if (prompt === "__TICK__") {
+    const log = (line) => fs.appendFileSync(process.env.MOCK_TICK_LOG, line + "\\n");
+    process.on("SIGTERM", () => {
+      log("sigterm");
+      if (process.env.MOCK_IGNORE_SIGTERM !== "1") process.exit(143);
+    });
+    log("pid " + process.pid);
+    setInterval(() => log("tick"), 20);
+    setTimeout(() => process.exit(0), 20000);
+  } else if (prompt === "__SLOW__") {
+    setTimeout(() => {
+      process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "slow-reply:" + stdinData }) + "\\n");
+    }, 400);
+  } else if (prompt === "__SLEEP__") {
     setTimeout(() => process.exit(0), 5000);
   } else {
     process.stdout.write(JSON.stringify({
@@ -160,6 +173,7 @@ class McpClient {
     this.framing = framing;
     this.buf = Buffer.alloc(0);
     this.pending = new Map();
+    this.received = [];
     this.nextId = 1;
     this.stderr = "";
 
@@ -205,6 +219,7 @@ class McpClient {
   }
 
   onMessage(msg) {
+    this.received.push(msg);
     const waiter = this.pending.get(msg.id);
     if (waiter) {
       this.pending.delete(msg.id);
@@ -474,6 +489,113 @@ test("claude_p_daemon lifecycle: start, list, send, interrupt, stop", async () =
   } finally {
     const code = await client.close();
     assert.equal(code, 0);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Start `count` ticking `claude_p_run` calls and wait until every child is working.
+async function withTickingRuns({ count = 1, env = {} }, body) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-p-mcp-cancel-"));
+  const tickLog = path.join(tmpDir, "ticks.log");
+  const lines = () => (fs.existsSync(tickLog) ? fs.readFileSync(tickLog, "utf8").split("\n").filter(Boolean) : []);
+  const pids = () => lines().filter((l) => l.startsWith("pid ")).map((l) => Number(l.slice(4)));
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: createMockClaudeP(tmpDir), MOCK_TICK_LOG: tickLog, ...env } });
+  try {
+    const ids = [];
+    for (let i = 0; i < count; i += 1) {
+      ids.push(client.nextId);
+      client
+        .request("tools/call", { name: "claude_p_run", arguments: { prompt: "__TICK__" } })
+        .catch(() => {});
+      const deadline = Date.now() + 10_000;
+      while (pids().length <= i) {
+        assert.ok(Date.now() < deadline, "mock child never started");
+        await sleep(10);
+      }
+    }
+    await body({ client, ids, lines, pids: pids() });
+  } finally {
+    for (const pid of pids()) if (isAlive(pid)) process.kill(pid, "SIGKILL");
+    client.proc.kill("SIGKILL");
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+async function waitForDeath(pid, ms) {
+  const deadline = Date.now() + ms;
+  while (isAlive(pid) && Date.now() < deadline) await sleep(10);
+  return !isAlive(pid);
+}
+
+test("notifications/cancelled stops only the named claude_p_run and sends no response", async () => {
+  await withTickingRuns({ count: 2 }, async ({ client, ids, lines, pids }) => {
+    // Malformed, unknown, and wrongly typed ids are ignored.
+    for (const params of [undefined, null, [], {}, { requestId: null }, { requestId: 999 }, { requestId: String(ids[0]) }]) {
+      client.notify("notifications/cancelled", params);
+    }
+    await client.request("ping");
+    await sleep(100);
+    assert.ok(pids.every(isAlive), "an invalid cancel must not stop a run");
+
+    client.notify("notifications/cancelled", { requestId: ids[0], reason: "test" });
+    assert.ok(await waitForDeath(pids[0], 1000), "cancelled child must stop within 1 s");
+    assert.equal(lines().filter((l) => l === "sigterm").length, 1);
+    assert.ok(isAlive(pids[1]), "the other run must keep going");
+
+    // A repeated cancel is harmless, and the last cancel lets the server drain and exit.
+    client.notify("notifications/cancelled", { requestId: ids[0] });
+    client.notify("notifications/cancelled", { requestId: ids[1] });
+    assert.ok(await waitForDeath(pids[1], 1000));
+    assert.equal(await client.close(), 0);
+    assert.deepEqual(client.received.filter((m) => ids.includes(m.id)), []);
+  });
+});
+
+test("cancel escalates to SIGKILL when the child ignores SIGTERM", async () => {
+  await withTickingRuns({ env: { MOCK_IGNORE_SIGTERM: "1" } }, async ({ client, ids, lines, pids }) => {
+    client.notify("notifications/cancelled", { requestId: ids[0] });
+    assert.ok(await waitForDeath(pids[0], 4000));
+    assert.ok(lines().includes("sigterm"));
+    assert.equal(await client.close(), 0);
+    assert.ok(!client.received.some((m) => m.id === ids[0]));
+  });
+});
+
+for (const [sig, expected] of [["SIGTERM", 143], ["SIGINT", 130], ["SIGHUP", 129]]) {
+  test(`${sig} to the server stops in-flight claude_p_run children before it exits`, async () => {
+    await withTickingRuns({ count: 2 }, async ({ client, pids }) => {
+      const closed = new Promise((resolve) => client.proc.once("exit", resolve));
+      client.proc.kill(sig);
+      assert.equal(await closed, expected);
+      assert.deepEqual(pids.filter(isAlive), [], "no child may outlive the server");
+    });
+  });
+}
+
+test("closing stdin still lets an in-flight claude_p_run answer", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-p-mcp-piped-"));
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: createMockClaudeP(tmpDir) } });
+  try {
+    const pending = client.request("tools/call", {
+      name: "claude_p_run",
+      arguments: { prompt: "__SLOW__", stdin: "payload" },
+    });
+    const closed = client.close();
+    assert.equal((await pending).result.structuredContent.result, "slow-reply:payload");
+    assert.equal(await closed, 0);
+  } finally {
+    client.proc.kill("SIGKILL");
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

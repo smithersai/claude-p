@@ -69,7 +69,7 @@
       "title": "Multi-Turn NDJSON Daemon Protocol",
       "kind": "subsystem",
       "document": ".smithers/wiki/pages/daemon-protocol.md",
-      "sha256": "db99ccb9c4d4d3944cb0f66873c9eb9ebcdb89632e6ea603de44f42b18decef6",
+      "sha256": "a4732fab3c1f67702782722386b472253514759bba73b7be875572391cc4a700",
       "inputs": {
         "src/daemon.zig": "c300a95f15c4bb3b964469a65e10ea6e16ff28817c1c06b392d4d1c5c44e1bdc",
         "src/main.zig": "001685067e49bf3141b50bed2ecfd6ad31989439f0e33b81f47f55db0e8482f9",
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "0dd4a6258f5e51a60b625312460f1e1d10351f21969a7e8174ef960ef88ea889"
+  "digest": "41070cb9c524aca1f3cbf9c08827a093721d8982b9ed91e02a9d6910a0eef9a8"
 }

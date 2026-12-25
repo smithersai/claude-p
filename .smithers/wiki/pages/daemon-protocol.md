@@ -38,6 +38,10 @@ sequenceDiagram
 - [[startup-dialogs-and-paste]]
 - [[transcript-and-streaming]]
 
+## Cancelling a one-shot MCP request
+
+For `claude_p_run`, send `notifications/cancelled` with the original JSON-RPC ID in `params.requestId`. The server signals only the matching process and suppresses its response. A process that ignores SIGTERM gets SIGKILL after 1.5 seconds. Closing stdin lets pending calls finish. SIGINT, SIGTERM and SIGHUP stop active one-shot processes and shut down daemons. Use `claude_p_daemon_interrupt` to interrupt a turn in a persistent session.
+
 ## Timeout handling in the MCP adapter
 
 When `claude_p_daemon_send` times out, the caller gets a timeout error immediately. The session remains busy. The adapter repeats the interrupt every 250 ms until the pending turn ends and discards its result. A subsequent send waits for that cleanup before starting its own timer. If the daemon never finishes the old turn, the adapter stops it after 10 seconds plus 1 ms per 200 bytes of the original frame. Start a fresh session in that case.

@@ -494,7 +494,11 @@ function summarizeEnvelope(envelope) {
   };
 }
 
-async function handleClaudePRun(rawArgs) {
+// Live `claude_p_run` children, stopped when the server receives a signal.
+const oneShotChildren = new Set();
+
+async function handleClaudePRun(rawArgs, { signal: cancelSignal } = {}) {
+  if (shuttingDown) throw new Error("claude-p-mcp is shutting down");
   const args = rawArgs ?? {};
   if (!isPlainObject(args)) throw new Error("arguments must be an object");
 
@@ -543,6 +547,8 @@ async function handleClaudePRun(rawArgs) {
       env: buildSanitizedChildEnv(),
       stdio: [hasStdin ? "pipe" : "ignore", "pipe", "pipe"],
     });
+    oneShotChildren.add(child);
+    child.once("exit", () => oneShotChildren.delete(child));
 
     const timeoutMs = Math.ceil(timeoutSec * 1000);
     const hardGraceMs = Math.min(2000, Math.max(250, Math.round(timeoutMs * 0.25)));
@@ -572,6 +578,15 @@ async function handleClaudePRun(rawArgs) {
       resolve(makeToolResult(payload, isError));
     }
 
+    // The caller drops the response of a cancelled request, so only wait for the child.
+    cancelSignal?.addEventListener(
+      "abort",
+      () => {
+        void stopOneShotChild(child).then(() => finish({ ok: false, error: "cancelled" }, true));
+      },
+      { once: true },
+    );
+
     child.stdout.on("data", (chunk) => stdoutBuf.push(chunk));
     child.stderr.on("data", (chunk) => stderrBuf.push(chunk));
 
@@ -581,6 +596,7 @@ async function handleClaudePRun(rawArgs) {
     }
 
     child.on("error", (err) => {
+      if (child.pid === undefined) oneShotChildren.delete(child);
       finish(
         {
           ok: false,
@@ -761,7 +777,7 @@ function handleDaemonFrame(session, line) {
   }
 }
 
-function stopChildProcess(child, { force = false, graceMs = 3000 } = {}) {
+function stopChildProcess(child, { force = false, graceMs = 3000, settleOn = "close" } = {}) {
   return new Promise((resolve) => {
     if (!child || child.exitCode !== null || child.signalCode !== null) {
       resolve({ exitCode: child?.exitCode ?? null, signal: child?.signalCode ?? null });
@@ -777,7 +793,7 @@ function stopChildProcess(child, { force = false, graceMs = 3000 } = {}) {
       resolve({ exitCode: code, signal });
     };
 
-    child.once("close", cleanup);
+    child.once(settleOn, cleanup);
 
     try {
       if (child.stdin && !child.stdin.destroyed) {
@@ -810,6 +826,12 @@ function stopChildProcess(child, { force = false, graceMs = 3000 } = {}) {
       termTimer.unref();
     }
   });
+}
+
+// SIGTERM lets claude-p stop `claude` and remove its temp dir; SIGKILL follows after 1.5 s.
+// Settles on "exit": a descendant holding the output pipes must not block the server.
+function stopOneShotChild(child) {
+  return stopChildProcess(child, { force: true, settleOn: "exit" });
 }
 
 /**
@@ -1485,6 +1507,9 @@ function sendError(id, code, message, data) {
   writeMessage({ jsonrpc: "2.0", id, error });
 }
 
+// In-flight `claude_p_run` requests by JSON-RPC id, for `notifications/cancelled`.
+const cancellableRuns = new Map();
+
 async function dispatchRequest(req) {
   if (!isPlainObject(req) || req.jsonrpc !== "2.0" || typeof req.method !== "string") {
     const id = isPlainObject(req) && (typeof req.id === "string" || typeof req.id === "number") ? req.id : null;
@@ -1497,6 +1522,9 @@ async function dispatchRequest(req) {
 
   // Notifications carry no id and must never receive a response.
   if (!hasId) {
+    if (method === "notifications/cancelled" && isPlainObject(params)) {
+      cancellableRuns.get(params.requestId)?.abort();
+    }
     return;
   }
 
@@ -1548,13 +1576,19 @@ async function dispatchRequest(req) {
           sendError(id, -32602, "Invalid params: tool arguments must be an object");
           return;
         }
+        const cancel = new AbortController();
+        if (params.name === "claude_p_run") cancellableRuns.set(id, cancel);
+        let result;
         try {
-          const result = await handler(params.arguments ?? {});
-          sendResult(id, result);
+          result = await handler(params.arguments ?? {}, { signal: cancel.signal });
         } catch (toolErr) {
           const message = redactSecrets(toolErr instanceof Error ? toolErr.message : String(toolErr));
-          sendResult(id, makeToolResult({ ok: false, error: message }, true));
+          result = makeToolResult({ ok: false, error: message }, true);
+        } finally {
+          if (cancellableRuns.get(id) === cancel) cancellableRuns.delete(id);
         }
+        // MCP: a cancelled request gets no response.
+        if (!cancel.signal.aborted) sendResult(id, result);
         return;
       }
 
@@ -1749,7 +1783,7 @@ function installProcessHandlers() {
       if (shuttingDown) return;
       shuttingDown = true;
       const sigNum = os.constants.signals[sig] ?? 15;
-      shutdownAllDaemons({ force: true })
+      Promise.all([shutdownAllDaemons({ force: true }), ...[...oneShotChildren].map(stopOneShotChild)])
         .catch(() => {})
         .finally(() => {
           process.exit(128 + sigNum);
