@@ -27,6 +27,12 @@ const MAX_TOOL_STDERR_CHARS = 16384;
 const MAX_EXTRA_ARGS = 64;
 const MAX_EXTRA_ARG_BYTES = 8192;
 const MAX_DAEMONS = 16;
+const INTERRUPT_FRAME = '{"type":"interrupt"}\n';
+const INTERRUPT_REPEAT_MS = 250;
+// Covers the daemon's resume settle (6 s) plus its interrupt window (1.5 s).
+const DRAIN_BASE_MS = 10_000;
+// The daemon reads stdin in 4 KiB steps, so a large prompt delays the interrupt.
+const DRAIN_PROMPT_BYTES_PER_MS = 200;
 
 const SESSION_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -796,6 +802,45 @@ function stopChildProcess(child, { force = false, graceMs = 3000 } = {}) {
   });
 }
 
+/**
+ * Interrupt a turn whose caller timed out and discard its late result.
+ * The session stays busy until that result arrives, so it can never answer a
+ * later prompt. The daemon ignores an interrupt it reads before the turn is
+ * busy, so the frame is repeated. If no result arrives in time, stop the daemon.
+ */
+function drainTimedOutTurn(session, turn, frameBytes) {
+  turn.includeEvents = false;
+  turn.events = [];
+  session.draining = new Promise((resolve) => {
+    const sendInterrupt = () => {
+      if (session.proc.stdin.writable) session.proc.stdin.write(INTERRUPT_FRAME, "utf8");
+    };
+    const repeatTimer = setInterval(sendInterrupt, INTERRUPT_REPEAT_MS);
+    const boundMs = DRAIN_BASE_MS + Math.ceil(frameBytes / DRAIN_PROMPT_BYTES_PER_MS);
+    const boundTimer = setTimeout(async () => {
+      clearInterval(repeatTimer);
+      session.pendingTurn = null;
+      session.status = "stopping";
+      session.lastError = "timed-out turn did not end after interrupt; daemon stopped";
+      await stopChildProcess(session.proc, { force: true });
+      session.draining = null;
+      resolve();
+    }, boundMs);
+    repeatTimer.unref();
+    boundTimer.unref();
+
+    const finish = () => {
+      clearInterval(repeatTimer);
+      clearTimeout(boundTimer);
+      session.draining = null;
+      resolve();
+    };
+    turn.resolve = finish;
+    turn.reject = finish;
+    sendInterrupt();
+  });
+}
+
 async function handleDaemonStart(rawArgs) {
   const args = rawArgs ?? {};
   if (!isPlainObject(args)) throw new Error("arguments must be an object");
@@ -867,6 +912,7 @@ async function handleDaemonStart(rawArgs) {
     stderrTail: "",
     initWaiter: null,
     pendingTurn: null,
+    draining: null,
   };
   daemons.set(sessionName, session);
 
@@ -968,6 +1014,8 @@ async function handleDaemonSend(rawArgs) {
   if (!session) {
     throw new Error(`No daemon session named "${sessionName}". Call claude_p_daemon_start first.`);
   }
+  // A timed-out turn may still be ending. Wait for it (bounded) before accepting a prompt.
+  if (session.draining) await session.draining;
   if (session.status === "exited" || session.status === "stopping") {
     throw new Error(`Daemon session "${sessionName}" is not active (status: ${session.status})`);
   }
@@ -989,9 +1037,8 @@ async function handleDaemonSend(rawArgs) {
     outcome = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (session.pendingTurn) {
-          session.pendingTurn = null;
-          if (session.status === "busy") session.status = "idle";
-          reject(new Error(`Timed out after ${timeoutSec}s waiting for daemon turn result`));
+          drainTimedOutTurn(session, session.pendingTurn, Buffer.byteLength(frame, "utf8"));
+          reject(new Error(`Timed out after ${timeoutSec}s waiting for daemon turn result; interrupting the turn`));
         }
       }, Math.ceil(timeoutSec * 1000));
       timer.unref();
@@ -1083,7 +1130,7 @@ async function handleDaemonInterrupt(rawArgs) {
     throw new Error(`Daemon session "${sessionName}" is not active (status: ${session.status})`);
   }
 
-  session.proc.stdin.write('{"type":"interrupt"}\n', "utf8");
+  session.proc.stdin.write(INTERRUPT_FRAME, "utf8");
   return makeToolResult(
     {
       ok: true,

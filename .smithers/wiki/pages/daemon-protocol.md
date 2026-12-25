@@ -37,3 +37,7 @@ sequenceDiagram
 - [[index]]
 - [[startup-dialogs-and-paste]]
 - [[transcript-and-streaming]]
+
+## Timeout handling in the MCP adapter
+
+When `claude_p_daemon_send` times out, the caller gets a timeout error immediately. The session remains busy. The adapter repeats the interrupt every 250 ms until the pending turn ends and discards its result. A subsequent send waits for that cleanup before starting its own timer. If the daemon never finishes the old turn, the adapter stops it after 10 seconds plus 1 ms per 200 bytes of the original frame. Start a fresh session in that case.
