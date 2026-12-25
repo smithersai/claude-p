@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -252,6 +252,28 @@ test("skill files are synced with valid frontmatter and MCP bin is executable", 
 
   const stat = fs.statSync(MCP_BIN);
   assert.ok((stat.mode & 0o111) !== 0, "bin/claude-p-mcp.mjs must have executable bit set");
+});
+
+test("MCP initializes through an npm-style bin symlink", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-p-bin-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const entry = path.join(dir, "claude-p-mcp");
+  fs.symlinkSync(MCP_BIN, entry);
+  const request = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2025-03-26", capabilities: {} },
+  };
+  const result = spawnSync(process.execPath, [entry], {
+    input: JSON.stringify(request) + "\n",
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stdout.trim(), "symlinked server exited without a reply");
+  assert.equal(JSON.parse(result.stdout).result.serverInfo.name, "claude-p-mcp");
 });
 
 test("MCP initialize, ping, tools/list, resources/read, prompts/get, and help work over NDJSON", async () => {
