@@ -108,6 +108,8 @@ jobs:
         uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
           version: 0.17.1
+          # Without this every leg shares one key and only the first save wins.
+          cache-key: ${{ matrix.target }}
 
       - name: zig build (${{ matrix.target }})
         run: zig build -Doptimize=ReleaseSafe -Dtarget=${{ matrix.target }} -p out

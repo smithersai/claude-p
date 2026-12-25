@@ -11,8 +11,8 @@
       "document": ".smithers/wiki/pages/index.md",
       "sha256": "32deb96e11239108c2aa113300e4a47061c71c067f251972fc242685d7d8df07",
       "inputs": {
-        "README.md": "6b9d64ada2ab7198f07fd7447c87d808b453ab273a2afbb37bd721b2dcde3451",
-        "SPEC.md": "7e7e6667ccbfde0538dcc0cec4a29fc25379b4e5ab742ebfee16b2cd9c9dae14",
+        "README.md": "7b68644cde3e524c5033ae5890e1e59f5e1a9ffc05289a97cbf18611ce1fe0a9",
+        "SPEC.md": "60b1ba0ed5a27eccebadc0b0fe03db52a81bb54c086f2c2af6b76ba1820bca9a",
         "CLAUDE.md": "a6cc00acc2ffd38a0b01ad35692d82edbe9b91b12e915487794c304a50f34e30",
         "build.zig": "e2bb9215ffe3ca48a8edc245eab0ff5248c1ebfb5dc42a4838ad6c3637e50010",
         "src/root.zig": "6bab10da522d09f25bc9abe9f3942316b0e48f84b0b50dd5db7527d10c99b886"
@@ -69,7 +69,7 @@
       "title": "Multi-Turn NDJSON Daemon Protocol",
       "kind": "subsystem",
       "document": ".smithers/wiki/pages/daemon-protocol.md",
-      "sha256": "9105654cdc90d062c914a0621157dd8025925a3969662a24aa1926769e45b89d",
+      "sha256": "a4732fab3c1f67702782722386b472253514759bba73b7be875572391cc4a700",
       "inputs": {
         "src/daemon.zig": "c300a95f15c4bb3b964469a65e10ea6e16ff28817c1c06b392d4d1c5c44e1bdc",
         "src/main.zig": "001685067e49bf3141b50bed2ecfd6ad31989439f0e33b81f47f55db0e8482f9",
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "9a9f1d77cc36caca074753025fa60139cc4c3f765a253d303418dde0f2ba459f"
+  "digest": "7ebbcaaef32d999ac2b8aff0ed01f13c21a0b67eed2f48d72d43c1b805b0ad27"
 }

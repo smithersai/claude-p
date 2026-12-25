@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -75,6 +75,24 @@ if (args[0] === "daemon") {
         }, 5000);
         return;
       }
+      const finishLate = (ms) => setTimeout(() => {
+        busyTimer = null;
+        process.stdout.write(JSON.stringify({
+          type: "result", subtype: "success", session_id: "sess-daemon-1", is_error: false, result: "late", num_turns: turn,
+        }) + "\\n");
+      }, ms);
+      if (content === "__DEAF__") return; // Never answers and ignores interrupts.
+      if (content === "__LATE__") {
+        finishLate(900); // Ignores interrupts, then succeeds after the caller timed out.
+        return;
+      }
+      if (content === "__QUEUED__") {
+        // Not busy yet, so an early interrupt is ignored like in src/daemon/runtime.zig.
+        setTimeout(() => {
+          busyTimer = finishLate(5000);
+        }, 700);
+        return;
+      }
       process.stdout.write(JSON.stringify({ type: "assistant", turn, content }) + "\\n");
       process.stdout.write(JSON.stringify({
         type: "result",
@@ -114,7 +132,20 @@ if (args[0] === "daemon") {
     }) + "\\n");
     process.exit(1);
   }
-  if (prompt === "__SLEEP__") {
+  if (prompt === "__TICK__") {
+    const log = (line) => fs.appendFileSync(process.env.MOCK_TICK_LOG, line + "\\n");
+    process.on("SIGTERM", () => {
+      log("sigterm");
+      if (process.env.MOCK_IGNORE_SIGTERM !== "1") process.exit(143);
+    });
+    log("pid " + process.pid);
+    setInterval(() => log("tick"), 20);
+    setTimeout(() => process.exit(0), 20000);
+  } else if (prompt === "__SLOW__") {
+    setTimeout(() => {
+      process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "slow-reply:" + stdinData }) + "\\n");
+    }, 400);
+  } else if (prompt === "__SLEEP__") {
     setTimeout(() => process.exit(0), 5000);
   } else {
     process.stdout.write(JSON.stringify({
@@ -142,6 +173,7 @@ class McpClient {
     this.framing = framing;
     this.buf = Buffer.alloc(0);
     this.pending = new Map();
+    this.received = [];
     this.nextId = 1;
     this.stderr = "";
 
@@ -187,6 +219,7 @@ class McpClient {
   }
 
   onMessage(msg) {
+    this.received.push(msg);
     const waiter = this.pending.get(msg.id);
     if (waiter) {
       this.pending.delete(msg.id);
@@ -252,6 +285,28 @@ test("skill files are synced with valid frontmatter and MCP bin is executable", 
 
   const stat = fs.statSync(MCP_BIN);
   assert.ok((stat.mode & 0o111) !== 0, "bin/claude-p-mcp.mjs must have executable bit set");
+});
+
+test("MCP initializes through an npm-style bin symlink", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-p-bin-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const entry = path.join(dir, "claude-p-mcp");
+  fs.symlinkSync(MCP_BIN, entry);
+  const request = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2025-03-26", capabilities: {} },
+  };
+  const result = spawnSync(process.execPath, [entry], {
+    input: JSON.stringify(request) + "\n",
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stdout.trim(), "symlinked server exited without a reply");
+  assert.equal(JSON.parse(result.stdout).result.serverInfo.name, "claude-p-mcp");
 });
 
 test("MCP initialize, ping, tools/list, resources/read, prompts/get, and help work over NDJSON", async () => {
@@ -458,4 +513,306 @@ test("claude_p_daemon lifecycle: start, list, send, interrupt, stop", async () =
     assert.equal(code, 0);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Start `count` ticking `claude_p_run` calls and wait until every child is working.
+async function withTickingRuns({ count = 1, env = {} }, body) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-p-mcp-cancel-"));
+  const tickLog = path.join(tmpDir, "ticks.log");
+  const lines = () => (fs.existsSync(tickLog) ? fs.readFileSync(tickLog, "utf8").split("\n").filter(Boolean) : []);
+  const pids = () => lines().filter((l) => l.startsWith("pid ")).map((l) => Number(l.slice(4)));
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: createMockClaudeP(tmpDir), MOCK_TICK_LOG: tickLog, ...env } });
+  try {
+    const ids = [];
+    for (let i = 0; i < count; i += 1) {
+      ids.push(client.nextId);
+      client
+        .request("tools/call", { name: "claude_p_run", arguments: { prompt: "__TICK__" } })
+        .catch(() => {});
+      const deadline = Date.now() + 10_000;
+      while (pids().length <= i) {
+        assert.ok(Date.now() < deadline, "mock child never started");
+        await sleep(10);
+      }
+    }
+    await body({ client, ids, lines, pids: pids() });
+  } finally {
+    for (const pid of pids()) if (isAlive(pid)) process.kill(pid, "SIGKILL");
+    client.proc.kill("SIGKILL");
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+async function waitForDeath(pid, ms) {
+  const deadline = Date.now() + ms;
+  while (isAlive(pid) && Date.now() < deadline) await sleep(10);
+  return !isAlive(pid);
+}
+
+test("notifications/cancelled stops only the named claude_p_run and sends no response", async () => {
+  await withTickingRuns({ count: 2 }, async ({ client, ids, lines, pids }) => {
+    // Malformed, unknown, and wrongly typed ids are ignored.
+    for (const params of [undefined, null, [], {}, { requestId: null }, { requestId: 999 }, { requestId: String(ids[0]) }]) {
+      client.notify("notifications/cancelled", params);
+    }
+    await client.request("ping");
+    await sleep(100);
+    assert.ok(pids.every(isAlive), "an invalid cancel must not stop a run");
+
+    client.notify("notifications/cancelled", { requestId: ids[0], reason: "test" });
+    assert.ok(await waitForDeath(pids[0], 1000), "cancelled child must stop within 1 s");
+    assert.equal(lines().filter((l) => l === "sigterm").length, 1);
+    assert.ok(isAlive(pids[1]), "the other run must keep going");
+
+    // A repeated cancel is harmless, and the last cancel lets the server drain and exit.
+    client.notify("notifications/cancelled", { requestId: ids[0] });
+    client.notify("notifications/cancelled", { requestId: ids[1] });
+    assert.ok(await waitForDeath(pids[1], 1000));
+    assert.equal(await client.close(), 0);
+    assert.deepEqual(client.received.filter((m) => ids.includes(m.id)), []);
+  });
+});
+
+test("cancel escalates to SIGKILL when the child ignores SIGTERM", async () => {
+  await withTickingRuns({ env: { MOCK_IGNORE_SIGTERM: "1" } }, async ({ client, ids, lines, pids }) => {
+    client.notify("notifications/cancelled", { requestId: ids[0] });
+    assert.ok(await waitForDeath(pids[0], 4000));
+    assert.ok(lines().includes("sigterm"));
+    assert.equal(await client.close(), 0);
+    assert.ok(!client.received.some((m) => m.id === ids[0]));
+  });
+});
+
+for (const [sig, expected] of [["SIGTERM", 143], ["SIGINT", 130], ["SIGHUP", 129]]) {
+  test(`${sig} to the server stops in-flight claude_p_run children before it exits`, async () => {
+    await withTickingRuns({ count: 2 }, async ({ client, pids }) => {
+      const closed = new Promise((resolve) => client.proc.once("exit", resolve));
+      client.proc.kill(sig);
+      assert.equal(await closed, expected);
+      assert.deepEqual(pids.filter(isAlive), [], "no child may outlive the server");
+    });
+  });
+}
+
+test("closing stdin still lets an in-flight claude_p_run answer", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-p-mcp-piped-"));
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: createMockClaudeP(tmpDir) } });
+  try {
+    const pending = client.request("tools/call", {
+      name: "claude_p_run",
+      arguments: { prompt: "__SLOW__", stdin: "payload" },
+    });
+    const closed = client.close();
+    assert.equal((await pending).result.structuredContent.result, "slow-reply:payload");
+    assert.equal(await closed, 0);
+  } finally {
+    client.proc.kill("SIGKILL");
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("claude_p_daemon_send: a timed-out turn is interrupted and its result never answers a later prompt", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-p-mcp-timeout-"));
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: createMockClaudeP(tmpDir) } });
+  const call = async (name, args = {}) =>
+    (await client.request("tools/call", { name: `claude_p_daemon_${name}`, arguments: args })).result.structuredContent;
+
+  try {
+    // __HANG__ stops on interrupt, __LATE__ still succeeds late, __QUEUED__ misses the first interrupt.
+    await Promise.all(
+      ["__HANG__", "__LATE__", "__QUEUED__"].map(async (prompt) => {
+        const sessionName = `w${prompt}`;
+        await call("start", { sessionName, cwd: tmpDir });
+        const timedOut = await call("send", { sessionName, prompt, timeoutSec: 0.3, includeEvents: true });
+        assert.equal(timedOut.ok, false);
+        assert.match(timedOut.error, /^Timed out after 0\.3s waiting for daemon turn result/);
+        assert.equal(timedOut.status, "busy");
+
+        const started = Date.now();
+        for (let i = 0; i < 5; i += 1) {
+          const next = await call("send", { sessionName, prompt: `after-${i}`, timeoutSec: 5 });
+          assert.equal(next.ok, true, `${prompt}: ${next.error}`);
+          assert.equal(next.result, `daemon-reply:after-${i}`, prompt);
+        }
+        // All three end well before the mock's 5 s turn would.
+        assert.ok(Date.now() - started < 3000, `${prompt}: turn was not interrupted`);
+      }),
+    );
+    const { sessions } = await call("list");
+    assert.deepEqual(sessions.map((s) => s.status), ["idle", "idle", "idle"]);
+  } finally {
+    assert.equal(await client.close(), 0);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("claude_p_daemon_send: a daemon that never ends a timed-out turn is stopped after a bounded wait", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-p-mcp-deaf-"));
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: createMockClaudeP(tmpDir) } });
+  const call = async (name, args = {}) =>
+    (await client.request("tools/call", { name: `claude_p_daemon_${name}`, arguments: args })).result;
+  const deaf = (sessionName) => call("send", { sessionName, prompt: "__DEAF__", timeoutSec: 0.2 });
+
+  try {
+    await Promise.all(["deaf", "stopped"].map((sessionName) => call("start", { sessionName, cwd: tmpDir })));
+    await Promise.all(["deaf", "stopped"].map(deaf));
+
+    // An explicit stop releases a prompt that is waiting for the old turn.
+    const waiting = call("send", { sessionName: "stopped", prompt: "x" });
+    const stopped = await call("stop", { sessionName: "stopped" });
+    assert.equal(stopped.structuredContent.stopped, true);
+    assert.equal((await waiting).isError, true);
+
+    const started = Date.now();
+    const next = await call("send", { sessionName: "deaf", prompt: "after" });
+    const waitedMs = Date.now() - started;
+    assert.equal(next.isError, true);
+    assert.match(next.content[0].text, /not active \(status: exited\)/);
+    assert.ok(waitedMs < 13_000, `session stayed busy for ${waitedMs} ms`);
+    const [listed] = (await call("list")).structuredContent.sessions;
+    assert.equal(listed.status, "exited");
+    assert.match(listed.lastError, /did not end after interrupt/);
+
+    // The same name can be started again and works.
+    assert.equal((await call("start", { sessionName: "deaf", cwd: tmpDir })).isError, false);
+    const again = await call("send", { sessionName: "deaf", prompt: "fresh" });
+    assert.equal(again.structuredContent.result, "daemon-reply:fresh");
+  } finally {
+    assert.equal(await client.close(), 0);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+/**
+ * Daemon that answers strictly in order, like src/daemon/runtime.zig: a prompt
+ * waits in a queue while a turn runs, and an interrupt ends the turn after a
+ * short window. Each turn emits its transcript event just before its result.
+ */
+function createScriptedDaemon(dir) {
+  const scriptPath = path.join(dir, "scripted-daemon.mjs");
+  fs.writeFileSync(scriptPath, `#!/usr/bin/env node
+import readline from "node:readline";
+
+const emit = (frame) => process.stdout.write(JSON.stringify(frame) + "\\n");
+const script = {
+  slow: { resultMs: 5000 },
+  fifo: { fifoErrorMs: 0, resultMs: 200 },
+  "fifo-late": { fifoErrorMs: 500, resultMs: 900, ignoresInterrupt: true },
+};
+const queue = [];
+let turn = null;
+
+function finish(result) {
+  clearTimeout(turn.timer);
+  emit({ type: "assistant", content: turn.prompt });
+  emit({ type: "result", session_id: "s-1", is_error: false, ...result });
+  turn = null;
+  next();
+}
+function next() {
+  if (turn || queue.length === 0) return;
+  const prompt = queue.shift();
+  const plan = script[prompt] ?? { resultMs: 0 };
+  turn = { prompt, plan, interrupted: false };
+  turn.timer = setTimeout(() => finish({ subtype: "success", result: "reply:" + prompt }), plan.resultMs);
+  if (plan.fifoErrorMs !== undefined) {
+    setTimeout(() => emit({ type: "error", error: "fifo_line_too_large" }), plan.fifoErrorMs);
+  }
+}
+
+emit({ type: "system", subtype: "init", session_id: "s-1" });
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const frame = JSON.parse(line);
+  if (frame.type === "interrupt") {
+    if (!turn || turn.interrupted || turn.plan.ignoresInterrupt) return;
+    turn.interrupted = true;
+    clearTimeout(turn.timer);
+    turn.timer = setTimeout(() => finish({ subtype: "interrupted", error: "interrupted", result: "" }), 200);
+  } else if (frame.message.content === "rejected") {
+    emit({ type: "error", error: "unsupported_content_block" });
+  } else {
+    queue.push(frame.message.content);
+    next();
+  }
+});
+rl.on("close", () => process.exit(0));
+`, { mode: 0o755 });
+  return scriptPath;
+}
+
+/** Run `body` with one scripted daemon session and a helper that calls its tools. */
+async function withScriptedDaemon(body) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-p-mcp-turns-"));
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: createScriptedDaemon(tmpDir) } });
+  const call = async (name, args = {}) =>
+    (await client.request("tools/call", {
+      name: `claude_p_daemon_${name}`,
+      arguments: { sessionName: "s", ...args },
+    })).result.structuredContent;
+  try {
+    assert.equal((await call("start", { cwd: tmpDir })).ok, true);
+    await body(call);
+  } finally {
+    assert.equal(await client.close(), 0);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/** Send adjacent prompts and require each to get only its own result and events. */
+async function assertOwnReplies(call, prompts = ["next-1", "next-2"]) {
+  for (const prompt of prompts) {
+    const reply = await call("send", { prompt, timeoutSec: 3, includeEvents: true });
+    assert.equal(reply.ok, true, `${prompt}: ${reply.error}`);
+    assert.equal(reply.subtype, "success", prompt);
+    assert.equal(reply.result, `reply:${prompt}`);
+    assert.deepEqual(reply.events.map((event) => event.content), [prompt]);
+  }
+}
+
+test("claude_p_daemon_send: a prompt sent right after a timeout gets its own reply", async () => {
+  await withScriptedDaemon(async (call) => {
+    assert.match((await call("send", { prompt: "slow", timeoutSec: 0.3 })).error, /^Timed out/);
+    await assertOwnReplies(call);
+  });
+});
+
+test("claude_p_daemon_send: a prompt sent right after a timeout and an interrupt gets its own reply", async () => {
+  await withScriptedDaemon(async (call) => {
+    assert.match((await call("send", { prompt: "slow", timeoutSec: 0.3 })).error, /^Timed out/);
+    assert.equal((await call("interrupt")).sent, true);
+    await assertOwnReplies(call);
+  });
+});
+
+test("claude_p_daemon_send: fifo_line_too_large before the first event does not end the turn", async () => {
+  await withScriptedDaemon((call) => assertOwnReplies(call, ["fifo", "next-1", "next-2"]));
+});
+
+test("claude_p_daemon_send: fifo_line_too_large does not release a prompt waiting on a timed-out turn", async () => {
+  await withScriptedDaemon(async (call) => {
+    assert.match((await call("send", { prompt: "fifo-late", timeoutSec: 0.3 })).error, /^Timed out/);
+    await assertOwnReplies(call);
+  });
+});
+
+test("claude_p_daemon_send: a rejected user frame still ends its turn at once", async () => {
+  await withScriptedDaemon(async (call) => {
+    const rejected = await call("send", { prompt: "rejected", timeoutSec: 3 });
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.error, "unsupported_content_block");
+    assert.equal(rejected.status, "idle");
+    await assertOwnReplies(call);
+  });
 });
