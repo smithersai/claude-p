@@ -72,7 +72,7 @@ Refused in both bare and `<flag>=<value>` forms (plus bundled short `-p` like `-
 
 ## Multi-Turn NDJSON Daemon (`claude-p daemon [OPTIONS]`)
 
-Keeps one interactive `claude` PTY alive across multiple turns. Always emits `stream-json` NDJSON on stdout; rejects positional `PROMPT`, `--input-file`, and `--output-format`.
+Keeps one interactive `claude` PTY alive across multiple turns. Always emits `stream-json` NDJSON on stdout; rejects positional `PROMPT`, `--input-file`, and `--output-format text`/`json`.
 
 ### Stdin Frames (Client → Daemon, max 16 MiB/line, queue cap 64 prompts / 64 MiB)
 

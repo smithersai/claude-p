@@ -188,6 +188,35 @@ test "daemon responds to ping within 500 ms and cancels a 64 KiB paste before En
     try testing.expect(std.mem.indexOf(u8, lines.next() orelse return error.MissingExit, "\"error\":\"child_exited\"") != null);
 }
 
+test "daemon reports a textless final message as success and a pending tool call as unavailable" {
+    const call = fixture_ready ++
+        \\printf '%s\n' '{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use"}],"usage":{"output_tokens":7}}}' >> "$file"
+        \\
+    ;
+    const end =
+        \\printf '%s\n' '{"type":"assistant","message":{"id":"m2","content":[],"usage":{"output_tokens":2}}}' >> "$file"
+        \\
+    ;
+    const stop =
+        \\printf '{}' | "$relay" Stop
+        \\exec sleep 20
+        \\
+    ;
+    const expected = [_][]const u8{ "\"subtype\":\"success\"", "\"error\":\"result_unavailable\"" };
+    const scripts = [_][]const u8{ call ++ end ++ stop, call ++ stop };
+    for (scripts, expected, [_][]const u8{ "9", "0" }) |script, status, tokens| {
+        var out: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer out.deinit();
+        try testing.expectEqual(0, try fixtureRun(script, fixture_input, &out.writer));
+        const at = std.mem.indexOf(u8, out.written(), "{\"type\":\"result\"") orelse return error.MissingResult;
+        const frame = out.written()[at..];
+        try testing.expect(std.mem.indexOf(u8, frame, status) != null);
+        try testing.expect(std.mem.indexOf(u8, frame, "\"session_id\":\"first\"") != null);
+        const usage = std.mem.indexOf(u8, frame, "\"output_tokens\":") orelse return error.MissingUsage;
+        try testing.expect(std.mem.startsWith(u8, frame[usage + "\"output_tokens\":".len ..], tokens));
+    }
+}
+
 test "daemon startup EOF and invalid frames complete without waiting for SessionStart" {
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     defer out.deinit();

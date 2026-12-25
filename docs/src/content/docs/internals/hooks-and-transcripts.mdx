@@ -74,7 +74,8 @@ Claude Code can fire the `Stop` hook a few milliseconds before the final `assist
 2. If `Stop` reports a different `transcript_path` than `SessionStart` did, the driver resets the offset to `0` and reopens the tailer.
 3. After `Stop` is confirmed (at once on `stop_hook_summary` with `preventedContinuation: false`, else after `150 ms`, or `2000 ms` with `--extra-hook Stop=...`), one pump-and-parse loop runs up to `20 × 20 ms` (daemon: `30 × 25 ms`). Each attempt streams new lines in `stream-json` mode, then parses from the offset. It exits early when the parsed text matches Stop's `last_assistant_message`; after the last attempt a mismatch is replaced with Stop's text.
 4. On `StopFailure` it parses the transcript once, keeps `usage` and `num_turns`, forces `is_error: true`, and uses the hook's error text. The daemon adds `"error":"stop_failure"`. With no parsable transcript it synthesizes the error summary from the hook payload.
-5. If retries still find no assistant message on disk, it synthesizes a `Summary` from Stop's `last_assistant_message` and `session_id`; otherwise it returns `RunError.TranscriptUnavailable`.
+5. If the last assistant message has no text and Stop reports none (for example, the turn ended right after its tool calls), the run succeeds with an empty `result` and keeps `usage`, `num_turns`, and `session_id`.
+6. If retries still find no assistant message on disk, or only one that ends in a `tool_use` block, it synthesizes a `Summary` from Stop's `last_assistant_message` and `session_id`; otherwise it returns `RunError.TranscriptUnavailable`.
 
 ## Transcript parsing rules (`src/transcript.zig`)
 

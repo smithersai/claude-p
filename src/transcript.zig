@@ -33,6 +33,7 @@ const unsignedField = file.unsignedField;
 const stringField = file.stringField;
 const objectField = file.objectField;
 const appendText = file.appendText;
+const hasToolUse = file.hasToolUse;
 const textMatches = file.textMatches;
 
 /// Parse a transcript from raw JSONL bytes.
@@ -73,6 +74,7 @@ const RecordAcc = struct {
     total_cost_usd: f64 = 0.0,
     duration_api_ms: u64 = 0,
     saw_assistant: bool = false,
+    ends_in_tool_use: bool = false,
 
     fn init(
         allocator: std.mem.Allocator,
@@ -112,7 +114,9 @@ const RecordAcc = struct {
         const id = stringField(msg, "id");
         if (id == null or self.last_msg_id == null or !std.mem.eql(u8, id.?, self.last_msg_id.?)) {
             self.final_text.clearRetainingCapacity();
+            self.ends_in_tool_use = false;
         }
+        if (hasToolUse(msg)) self.ends_in_tool_use = true;
         const msg_usage = objectField(msg, "usage");
         if (id) |key| {
             const entry = try self.usage_by_id.getOrPut(self.allocator, key);
@@ -143,6 +147,7 @@ const RecordAcc = struct {
 
     fn applyResult(self: *RecordAcc, obj: std.json.ObjectMap) ParseError!?[]const u8 {
         self.last_msg_id = null;
+        self.ends_in_tool_use = false;
         const next_subtype = stringField(obj, "subtype");
         const flag = obj.get("is_error") orelse .null;
         if (flag == .bool) {
@@ -259,6 +264,7 @@ const RecordAcc = struct {
             .duration_api_ms = self.duration_api_ms,
             .usage = self.usage,
             .jsonl_replay = replay,
+            .ends_in_tool_use = self.ends_in_tool_use,
         };
         self.subtype = null;
         self.permission_denials = null;
@@ -354,6 +360,20 @@ test "parse: multiple turns sum usage and last assistant wins" {
     try testing.expectEqualStrings("final", s.final_text);
     try testing.expectEqual(@as(u64, 12), s.usage.input_tokens);
     try testing.expectEqual(@as(u64, 6), s.usage.output_tokens);
+}
+
+test "parse: ends_in_tool_use tracks only the last assistant message" {
+    const call = "{\"type\":\"assistant\",\"message\":{\"id\":\"m1\",\"content\":[{\"type\":\"tool_use\"}]}}\n";
+    const same = "{\"type\":\"assistant\",\"message\":{\"id\":\"m1\",\"content\":[{\"type\":\"thinking\"}]}}\n";
+    const next = "{\"type\":\"assistant\",\"message\":{\"id\":\"m2\",\"content\":[]}}\n";
+    const result = "{\"type\":\"result\",\"result\":\"\"}\n";
+    const cases = [_][]const u8{ call, call ++ same, call ++ next, next ++ call, call ++ result };
+    for (cases, [_]bool{ true, true, false, true, false }) |jsonl, expected| {
+        var s = try parse(testing.allocator, jsonl);
+        defer s.deinit(testing.allocator);
+        try testing.expectEqual(expected, s.ends_in_tool_use);
+        try testing.expectEqualStrings("", s.final_text);
+    }
 }
 
 test "parse: result event wins for final text and flags" {

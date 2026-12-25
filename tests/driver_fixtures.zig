@@ -867,6 +867,29 @@ test "run: blank Stop text without an assistant transcript is unavailable" {
     }));
 }
 
+test "run: a final assistant message without text succeeds with an empty result" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const exe = try writeFixture(tmp.dir, "mock", fixture_shell ++
+        \\printf '%s\n' '{"type":"assistant","sessionId":"s","message":{"id":"m1","content":[{"type":"tool_use"}],"usage":{"output_tokens":7}}}' >> "$file"
+        \\printf '%s\n' '{"type":"assistant","sessionId":"s","message":{"id":"m2","content":[],"usage":{"output_tokens":2}}}' >> "$file"
+        \\printf '{"session_id":"s"}' | hook Stop
+    );
+    defer testing.allocator.free(exe);
+    var result = try run(testing.allocator, .{
+        .prompt = "hello",
+        .claude_path = exe,
+        .cwd = std.fs.path.dirname(exe),
+        .timeout_ms = 10_000,
+    });
+    defer result.deinit(testing.allocator);
+    try testing.expect(!result.summary.is_error);
+    try testing.expectEqualStrings("", result.summary.final_text);
+    try testing.expectEqualStrings("s", result.summary.session_id);
+    try testing.expectEqual(2, result.summary.num_turns);
+    try testing.expectEqual(9, result.summary.usage.output_tokens);
+}
+
 test "run: oversized transcript falls back to authoritative Stop" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

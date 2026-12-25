@@ -303,7 +303,7 @@ pub fn emitTurnResult(
         if (try emitFallbackStopLast(allocator, writer, stop_payload, last, session_id, duration)) return;
     }
     if (summary) |*s| {
-        if (s.final_text.len > 0 or s.is_error) {
+        if (s.final_text.len > 0 or s.is_error or !s.ends_in_tool_use) {
             if (s.session_id.len == 0) s.session_id = try allocator.dupe(u8, session_id);
             try emit_mod.emitJson(allocator, writer, .{
                 .summary = s,

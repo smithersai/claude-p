@@ -11,8 +11,8 @@
       "document": ".smithers/wiki/pages/index.md",
       "sha256": "32deb96e11239108c2aa113300e4a47061c71c067f251972fc242685d7d8df07",
       "inputs": {
-        "README.md": "41c1ead1b0f920059385fa5c00cc7c0ce9a65281996ab20f382e3e7e5e0825e3",
-        "SPEC.md": "7e7e6667ccbfde0538dcc0cec4a29fc25379b4e5ab742ebfee16b2cd9c9dae14",
+        "README.md": "30490b6a848e21219fb6ab43052ec903076a5b1a647388dea67f1c038e97ee7b",
+        "SPEC.md": "c49f81d89aba477c0656fcd553ce0016d5a7c4f0014861acd8fa300133d7f9c1",
         "CLAUDE.md": "a6cc00acc2ffd38a0b01ad35692d82edbe9b91b12e915487794c304a50f34e30",
         "build.zig": "e2bb9215ffe3ca48a8edc245eab0ff5248c1ebfb5dc42a4838ad6c3637e50010",
         "src/root.zig": "6bab10da522d09f25bc9abe9f3942316b0e48f84b0b50dd5db7527d10c99b886"
@@ -59,7 +59,7 @@
       "document": ".smithers/wiki/pages/transcript-and-streaming.md",
       "sha256": "cf922251d783d2310805cb0b1addd90f2b7bf778a0ce86457ca7ebd4b9c04d39",
       "inputs": {
-        "src/transcript.zig": "1f0e54e824d8da4ebfac6ce729e5331d4775c60da2fc6b79b182ebb5e61c3c62",
+        "src/transcript.zig": "62c5467faf8feff637f741ed792bde5be7816443057d61a31b626eb821b61c22",
         "src/stream.zig": "9688045f340acd232241b510204b6d32261ae59279191eb29ccd9400778cf864",
         "src/emit.zig": "aa50c3a2608cab832145e2e5c2937bd0eb20a091b23fe01c8e4b4d751f041d0a"
       }
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "d43703e9feb4a6221dd755c4ca59c3a233237350cb784a47847447418cf90d41"
+  "digest": "e01929478cee7ec9c15646fb73fe27a4bdd47bdb165f749de00b5d234a1c4ca8"
 }
