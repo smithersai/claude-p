@@ -52,5 +52,4 @@ jobs:
           version: 0.17.1
       - name: Allocation-failure injection and multi-threaded havoc (smoke)
         run: zig build fuzz-havoc -- --smoke
-      - name: Benchmark parity & allocation-budget gate (smoke)
-        run: python3 scripts/check-bench.py --smoke
+      # The benchmark smoke gate runs in ci.yml's `test` job on Ubuntu and macOS.
