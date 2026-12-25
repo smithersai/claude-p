@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check a claude-p command</title>
+<style>
+  :root { color-scheme: light dark; --sl-color-text: light-dark(#1b1b1f, #ececf1); --diag-green: light-dark(#046443, #34d399); --diag-rose: light-dark(#b11643, #fb7185); --sl-color-accent: light-dark(#0b57d0, #8ab4f8); }
+  body { max-width: 48rem; margin: 0 auto; padding: 1rem; font: 1rem/1.6 system-ui, sans-serif; color: var(--sl-color-text); background: light-dark(#fff, #17171b); }
+  section { margin-block: 2rem; }
+</style>
+<script type="module" src="./check.mjs"></script>
+<h1>Check a claude-p command</h1>
+<section><claude-p-check mode="command"></claude-p-check></section>
+<section><h2>Check daemon input</h2><claude-p-check mode="frames"></claude-p-check></section>
+<section><h2>Read a transcript</h2><claude-p-check mode="transcript"></claude-p-check></section>
+</html>
