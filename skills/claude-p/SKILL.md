@@ -106,7 +106,7 @@ Zero-dependency Node `>= 18` JSON-RPC 2.0 MCP stdio server (supports both newlin
 
 ### Tools
 
-- `claude_p_run` — One-shot prompt via `claude-p --output-format json` (`prompt`, `stdin`, `cwd`, `model`, `timeoutSec`, `resume`, `continueSession`, `dangerouslySkipPermissions`, `extraArgs`). Strips dangerous permission-bypass flags from `extraArgs` unless `dangerouslySkipPermissions: true` and redacts secrets from stderr.
+- `claude_p_run` — One-shot prompt via `claude-p --output-format json` (`prompt`, `stdin`, `cwd`, `model`, `timeoutSec`, `resume`, `continueSession`, `dangerouslySkipPermissions`, `extraArgs`). Strips dangerous permission-bypass flags from `extraArgs` unless `dangerouslySkipPermissions: true` and redacts secrets from stderr. An MCP cancel (`notifications/cancelled`) stops the run and sends no response; `SIGINT`, `SIGTERM`, or `SIGHUP` to the server also stops it. Closing stdin lets it finish.
 - `claude_p_daemon_start` — Start a named `claude-p daemon` session (`sessionName`, `cwd`, `model`, `timeoutSec`, `idleTimeoutSec`, `transcriptIdleTimeoutSec`, `resume`, `continueSession`, `dangerouslySkipPermissions`) and wait for `system/init`.
 - `claude_p_daemon_send` — Send a user turn to an active daemon (`sessionName`, `prompt`, `timeoutSec`, `includeEvents`) and return the per-turn `result` envelope.
 - `claude_p_daemon_interrupt` — Send `{"type":"interrupt"}` to a busy daemon session.

@@ -37,3 +37,7 @@ sequenceDiagram
 - [[index]]
 - [[startup-dialogs-and-paste]]
 - [[transcript-and-streaming]]
+
+## Cancelling a one-shot MCP request
+
+For `claude_p_run`, send `notifications/cancelled` with the original JSON-RPC ID in `params.requestId`. The server signals only the matching process and suppresses its response. A process that ignores SIGTERM gets SIGKILL after 1.5 seconds. Closing stdin lets pending calls finish. SIGINT, SIGTERM and SIGHUP stop active one-shot processes and shut down daemons. Use `claude_p_daemon_interrupt` to interrupt a turn in a persistent session.
