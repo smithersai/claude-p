@@ -1,10 +1,12 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import mermaid from './src/mermaid.mjs';
 
 export default defineConfig({
   site: 'https://smithersai.github.io',
   base: '/claude-p',
   integrations: [
+    mermaid(),
     starlight({
       title: 'claude-p',
       components: { SiteTitle: './src/components/SiteTitle.astro' },
@@ -22,51 +24,6 @@ export default defineConfig({
         baseUrl: 'https://github.com/smithersai/claude-p/edit/main/docs/',
       },
       customCss: ['./src/styles/custom.css'],
-      head: [
-        {
-          tag: 'script',
-          attrs: { type: 'module' },
-          content: `
-const extractMermaidSource = (pre) => {
-  const lines = [...pre.querySelectorAll('.ec-line .code')];
-  if (lines.length > 0) return lines.map((el) => el.textContent ?? '').join('\\n');
-  return pre.innerText || pre.textContent || '';
-};
-const renderMermaid = async () => {
-  const blocks = [...document.querySelectorAll('pre[data-language="mermaid"]')];
-  if (blocks.length === 0) return;
-  try {
-    const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs');
-    const isLight = document.documentElement.dataset.theme === 'light';
-    mermaid.initialize({ startOnLoad: false, theme: isLight ? 'default' : 'dark', securityLevel: 'strict' });
-    for (let i = 0; i < blocks.length; i++) {
-      const pre = blocks[i];
-      const source = extractMermaidSource(pre).trim();
-      const frame = pre.closest('.expressive-code') ?? pre;
-      const id = 'cp-mermaid-' + i + '-' + Date.now();
-      try {
-        const { svg } = await mermaid.render(id, source);
-        const wrap = document.createElement('figure');
-        wrap.className = 'cp-diagram cp-mermaid';
-        wrap.innerHTML = svg;
-        frame.replaceWith(wrap);
-      } catch (innerErr) {
-        document.getElementById('d' + id)?.remove();
-        console.warn('mermaid diagram error:', innerErr);
-      }
-    }
-  } catch (err) {
-    console.warn('mermaid render skipped:', err);
-  }
-};
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', renderMermaid);
-} else {
-  renderMermaid();
-}
-          `.trim(),
-        },
-      ],
       sidebar: [
         {
           label: 'Start Here',

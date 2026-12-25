@@ -241,6 +241,20 @@
   height: auto;
 }
 
+.cp-mermaid > div {
+  margin: 0;
+}
+
+/* Labels were measured at build time; a wider reader font must not be cut off. */
+.cp-mermaid foreignObject {
+  overflow: visible;
+}
+
+:root[data-theme='light'] .cp-mermaid-dark,
+:root:not([data-theme='light']) .cp-mermaid-light {
+  display: none;
+}
+
 /* Splash page notice banner */
 .cp-disclaimer {
   margin: 0 auto 2rem;
