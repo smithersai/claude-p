@@ -1,0 +1,18 @@
+{
+  "name": "claude-p-smithers-interop",
+  "private": true,
+  "description": "Offline interop test: claude-p stream-json read by Smithers' CLI-agent and transcript layers.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test interop.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dependencies": {
+    "@smthrs/agents": "0.35.0",
+    "@smthrs/build-cli": "1.0.0-rc.29",
+    "@smthrs/harness": "1.0.0-rc.29",
+    "effect": "4.1.1"
+  }
+}
