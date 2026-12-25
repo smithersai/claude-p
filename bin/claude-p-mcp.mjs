@@ -1848,6 +1848,21 @@ export {
   validatePromptText,
 };
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+function isMainModule() {
+  if (typeof import.meta.main === "boolean") return import.meta.main;
+  // Older Node versions resolve npm's .bin symlink for import.meta.url but
+  // leave argv[1] unchanged. Also handle --preserve-symlinks-main.
+  const entry = process.argv[1];
+  if (!entry) return false;
+  if (import.meta.url === pathToFileURL(entry).href) return true;
+  try {
+    return import.meta.url === pathToFileURL(fs.realpathSync(entry)).href;
+  } catch {
+    // A program importing these helpers may have no on-disk entry point.
+    return false;
+  }
+}
+
+if (isMainModule()) {
   main();
 }
