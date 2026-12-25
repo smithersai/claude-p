@@ -75,6 +75,24 @@ if (args[0] === "daemon") {
         }, 5000);
         return;
       }
+      const finishLate = (ms) => setTimeout(() => {
+        busyTimer = null;
+        process.stdout.write(JSON.stringify({
+          type: "result", subtype: "success", session_id: "sess-daemon-1", is_error: false, result: "late", num_turns: turn,
+        }) + "\\n");
+      }, ms);
+      if (content === "__DEAF__") return; // Never answers and ignores interrupts.
+      if (content === "__LATE__") {
+        finishLate(900); // Ignores interrupts, then succeeds after the caller timed out.
+        return;
+      }
+      if (content === "__QUEUED__") {
+        // Not busy yet, so an early interrupt is ignored like in src/daemon/runtime.zig.
+        setTimeout(() => {
+          busyTimer = finishLate(5000);
+        }, 700);
+        return;
+      }
       process.stdout.write(JSON.stringify({ type: "assistant", turn, content }) + "\\n");
       process.stdout.write(JSON.stringify({
         type: "result",
@@ -580,4 +598,199 @@ test("closing stdin still lets an in-flight claude_p_run answer", async () => {
     client.proc.kill("SIGKILL");
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("claude_p_daemon_send: a timed-out turn is interrupted and its result never answers a later prompt", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-p-mcp-timeout-"));
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: createMockClaudeP(tmpDir) } });
+  const call = async (name, args = {}) =>
+    (await client.request("tools/call", { name: `claude_p_daemon_${name}`, arguments: args })).result.structuredContent;
+
+  try {
+    // __HANG__ stops on interrupt, __LATE__ still succeeds late, __QUEUED__ misses the first interrupt.
+    await Promise.all(
+      ["__HANG__", "__LATE__", "__QUEUED__"].map(async (prompt) => {
+        const sessionName = `w${prompt}`;
+        await call("start", { sessionName, cwd: tmpDir });
+        const timedOut = await call("send", { sessionName, prompt, timeoutSec: 0.3, includeEvents: true });
+        assert.equal(timedOut.ok, false);
+        assert.match(timedOut.error, /^Timed out after 0\.3s waiting for daemon turn result/);
+        assert.equal(timedOut.status, "busy");
+
+        const started = Date.now();
+        for (let i = 0; i < 5; i += 1) {
+          const next = await call("send", { sessionName, prompt: `after-${i}`, timeoutSec: 5 });
+          assert.equal(next.ok, true, `${prompt}: ${next.error}`);
+          assert.equal(next.result, `daemon-reply:after-${i}`, prompt);
+        }
+        // All three end well before the mock's 5 s turn would.
+        assert.ok(Date.now() - started < 3000, `${prompt}: turn was not interrupted`);
+      }),
+    );
+    const { sessions } = await call("list");
+    assert.deepEqual(sessions.map((s) => s.status), ["idle", "idle", "idle"]);
+  } finally {
+    assert.equal(await client.close(), 0);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("claude_p_daemon_send: a daemon that never ends a timed-out turn is stopped after a bounded wait", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-p-mcp-deaf-"));
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: createMockClaudeP(tmpDir) } });
+  const call = async (name, args = {}) =>
+    (await client.request("tools/call", { name: `claude_p_daemon_${name}`, arguments: args })).result;
+  const deaf = (sessionName) => call("send", { sessionName, prompt: "__DEAF__", timeoutSec: 0.2 });
+
+  try {
+    await Promise.all(["deaf", "stopped"].map((sessionName) => call("start", { sessionName, cwd: tmpDir })));
+    await Promise.all(["deaf", "stopped"].map(deaf));
+
+    // An explicit stop releases a prompt that is waiting for the old turn.
+    const waiting = call("send", { sessionName: "stopped", prompt: "x" });
+    const stopped = await call("stop", { sessionName: "stopped" });
+    assert.equal(stopped.structuredContent.stopped, true);
+    assert.equal((await waiting).isError, true);
+
+    const started = Date.now();
+    const next = await call("send", { sessionName: "deaf", prompt: "after" });
+    const waitedMs = Date.now() - started;
+    assert.equal(next.isError, true);
+    assert.match(next.content[0].text, /not active \(status: exited\)/);
+    assert.ok(waitedMs < 13_000, `session stayed busy for ${waitedMs} ms`);
+    const [listed] = (await call("list")).structuredContent.sessions;
+    assert.equal(listed.status, "exited");
+    assert.match(listed.lastError, /did not end after interrupt/);
+
+    // The same name can be started again and works.
+    assert.equal((await call("start", { sessionName: "deaf", cwd: tmpDir })).isError, false);
+    const again = await call("send", { sessionName: "deaf", prompt: "fresh" });
+    assert.equal(again.structuredContent.result, "daemon-reply:fresh");
+  } finally {
+    assert.equal(await client.close(), 0);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+/**
+ * Daemon that answers strictly in order, like src/daemon/runtime.zig: a prompt
+ * waits in a queue while a turn runs, and an interrupt ends the turn after a
+ * short window. Each turn emits its transcript event just before its result.
+ */
+function createScriptedDaemon(dir) {
+  const scriptPath = path.join(dir, "scripted-daemon.mjs");
+  fs.writeFileSync(scriptPath, `#!/usr/bin/env node
+import readline from "node:readline";
+
+const emit = (frame) => process.stdout.write(JSON.stringify(frame) + "\\n");
+const script = {
+  slow: { resultMs: 5000 },
+  fifo: { fifoErrorMs: 0, resultMs: 200 },
+  "fifo-late": { fifoErrorMs: 500, resultMs: 900, ignoresInterrupt: true },
+};
+const queue = [];
+let turn = null;
+
+function finish(result) {
+  clearTimeout(turn.timer);
+  emit({ type: "assistant", content: turn.prompt });
+  emit({ type: "result", session_id: "s-1", is_error: false, ...result });
+  turn = null;
+  next();
+}
+function next() {
+  if (turn || queue.length === 0) return;
+  const prompt = queue.shift();
+  const plan = script[prompt] ?? { resultMs: 0 };
+  turn = { prompt, plan, interrupted: false };
+  turn.timer = setTimeout(() => finish({ subtype: "success", result: "reply:" + prompt }), plan.resultMs);
+  if (plan.fifoErrorMs !== undefined) {
+    setTimeout(() => emit({ type: "error", error: "fifo_line_too_large" }), plan.fifoErrorMs);
+  }
+}
+
+emit({ type: "system", subtype: "init", session_id: "s-1" });
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const frame = JSON.parse(line);
+  if (frame.type === "interrupt") {
+    if (!turn || turn.interrupted || turn.plan.ignoresInterrupt) return;
+    turn.interrupted = true;
+    clearTimeout(turn.timer);
+    turn.timer = setTimeout(() => finish({ subtype: "interrupted", error: "interrupted", result: "" }), 200);
+  } else if (frame.message.content === "rejected") {
+    emit({ type: "error", error: "unsupported_content_block" });
+  } else {
+    queue.push(frame.message.content);
+    next();
+  }
+});
+rl.on("close", () => process.exit(0));
+`, { mode: 0o755 });
+  return scriptPath;
+}
+
+/** Run `body` with one scripted daemon session and a helper that calls its tools. */
+async function withScriptedDaemon(body) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-p-mcp-turns-"));
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: createScriptedDaemon(tmpDir) } });
+  const call = async (name, args = {}) =>
+    (await client.request("tools/call", {
+      name: `claude_p_daemon_${name}`,
+      arguments: { sessionName: "s", ...args },
+    })).result.structuredContent;
+  try {
+    assert.equal((await call("start", { cwd: tmpDir })).ok, true);
+    await body(call);
+  } finally {
+    assert.equal(await client.close(), 0);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/** Send adjacent prompts and require each to get only its own result and events. */
+async function assertOwnReplies(call, prompts = ["next-1", "next-2"]) {
+  for (const prompt of prompts) {
+    const reply = await call("send", { prompt, timeoutSec: 3, includeEvents: true });
+    assert.equal(reply.ok, true, `${prompt}: ${reply.error}`);
+    assert.equal(reply.subtype, "success", prompt);
+    assert.equal(reply.result, `reply:${prompt}`);
+    assert.deepEqual(reply.events.map((event) => event.content), [prompt]);
+  }
+}
+
+test("claude_p_daemon_send: a prompt sent right after a timeout gets its own reply", async () => {
+  await withScriptedDaemon(async (call) => {
+    assert.match((await call("send", { prompt: "slow", timeoutSec: 0.3 })).error, /^Timed out/);
+    await assertOwnReplies(call);
+  });
+});
+
+test("claude_p_daemon_send: a prompt sent right after a timeout and an interrupt gets its own reply", async () => {
+  await withScriptedDaemon(async (call) => {
+    assert.match((await call("send", { prompt: "slow", timeoutSec: 0.3 })).error, /^Timed out/);
+    assert.equal((await call("interrupt")).sent, true);
+    await assertOwnReplies(call);
+  });
+});
+
+test("claude_p_daemon_send: fifo_line_too_large before the first event does not end the turn", async () => {
+  await withScriptedDaemon((call) => assertOwnReplies(call, ["fifo", "next-1", "next-2"]));
+});
+
+test("claude_p_daemon_send: fifo_line_too_large does not release a prompt waiting on a timed-out turn", async () => {
+  await withScriptedDaemon(async (call) => {
+    assert.match((await call("send", { prompt: "fifo-late", timeoutSec: 0.3 })).error, /^Timed out/);
+    await assertOwnReplies(call);
+  });
+});
+
+test("claude_p_daemon_send: a rejected user frame still ends its turn at once", async () => {
+  await withScriptedDaemon(async (call) => {
+    const rejected = await call("send", { prompt: "rejected", timeoutSec: 3 });
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.error, "unsupported_content_block");
+    assert.equal(rejected.status, "idle");
+    await assertOwnReplies(call);
+  });
 });
