@@ -293,10 +293,8 @@ zig fetch --save=claude_p git+https://github.com/smithersai/claude-p
 const std = @import("std");
 const claude_p = @import("claude_p");
 
-pub fn main() !void {
-    var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
-    defer _ = gpa.deinit();
-    const alloc = gpa.allocator();
+pub fn main(init: std.process.Init) !void {
+    const alloc = init.gpa;
 
     var result = try claude_p.run(alloc, .{
         .prompt = "What is the capital of France?",
