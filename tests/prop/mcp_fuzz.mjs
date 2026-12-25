@@ -6,6 +6,7 @@
 //   3. `redactSecrets` zero-leak guarantee across synthetic API tokens and secret env vars
 //   4. `attachLineReader`, `createBoundedCollector`, and `parseLastJsonObject` boundedness & resilience
 //   5. Live stdio JSON-RPC 2.0 fuzzing over split-chunk NDJSON and Content-Length / Content-Type framing
+import "./mcp_framing_prop.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";

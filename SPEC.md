@@ -376,6 +376,13 @@ and `64 MiB` of text.
 | `unexpected_startup_dialog`, `prompt_truncated`, `child_exited` | `type:"result"` | Session failure | No, exit `2` |
 | `session_start_timeout`, `idle_timeout`, `transcript_stalled` | `type:"result"` | Watchdog | No, exit `124` |
 
+The MCP adapter distinguishes a rejected input line from a dropped hook event.
+An input rejection such as `queue_full` fails the pending send before its first event.
+A `fifo_line_too_large` frame records an error and leaves the pending send or
+timeout cleanup in place. If a turn times out, the adapter discards its late result
+before dispatching another prompt. If cleanup exceeds its deadline, the adapter
+stops the daemon.
+
 ### 6.2 Watchdogs, telemetry, and current implementation notes
 
 - **Startup timeout (`--timeout`, default `300 s`, `0` disables):** writes a

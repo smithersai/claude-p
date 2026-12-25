@@ -99,6 +99,8 @@ The repo ships identical copies at [`SKILL.md`](./SKILL.md), [`skills/claude-p/S
 
 `claude-p-mcp` exposes 7 tools (`claude_p_run`, `claude_p_daemon_start`, `claude_p_daemon_send`, `claude_p_daemon_interrupt`, `claude_p_daemon_list`, `claude_p_daemon_stop`, `claude_p_help`), 2 resources (`claude-p://skill`, `claude-p://spec`), and 2 prompts (`claude_p_one_shot_review`, `claude_p_daemon_workflow`). Set `CLAUDE_P_BIN` to override the target binary path.
 
+If `claude_p_daemon_send` times out, the adapter waits for the old turn to finish before sending the next prompt. It discards the late reply. A dropped hook event (`fifo_line_too_large`) leaves the turn pending, so the next caller cannot receive its result.
+
 - **Claude Code:**
   ```bash
   claude mcp add claude-p -- npx -y -p claude-p claude-p-mcp
