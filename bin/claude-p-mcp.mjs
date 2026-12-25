@@ -33,6 +33,16 @@ const INTERRUPT_REPEAT_MS = 250;
 const DRAIN_BASE_MS = 10_000;
 // The daemon reads stdin in 4 KiB steps, so a large prompt delays the interrupt.
 const DRAIN_PROMPT_BYTES_PER_MS = 200;
+// `type:"error"` reasons that reject a stdin line, so the prompt on it gets no result.
+// Any other reason, such as `fifo_line_too_large`, leaves the running turn alone.
+const REJECTED_INPUT_ERRORS = new Set([
+  "invalid_json",
+  "unsupported_frame_type",
+  "invalid_user_message",
+  "unsupported_content_block",
+  "stdin_line_too_large",
+  "queue_full",
+]);
 
 const SESSION_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -700,7 +710,7 @@ function handleDaemonFrame(session, line) {
   if (frame.type === "error") {
     const reason = typeof frame.error === "string" ? frame.error : "protocol_error";
     session.lastError = reason;
-    if (session.pendingTurn && session.pendingTurn.eventCount === 0) {
+    if (REJECTED_INPUT_ERRORS.has(reason) && session.pendingTurn && session.pendingTurn.eventCount === 0) {
       const turn = session.pendingTurn;
       session.pendingTurn = null;
       session.status = "idle";

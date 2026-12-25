@@ -47,6 +47,8 @@ sequenceDiagram
 
 When `claude_p_daemon_send` times out, the caller gets a timeout error immediately. The session remains busy. The adapter repeats the interrupt every 250 ms until the pending turn ends and discards its result. A subsequent send waits for that cleanup before starting its own timer. If the daemon never finishes the old turn, the adapter stops it after 10 seconds plus 1 ms per 200 bytes of the original frame. Start a fresh session in that case.
 
+A `fifo_line_too_large` error does not end a turn or this cleanup, because the daemon is still running that turn. An error that rejects the prompt itself, such as `queue_full`, ends the turn at once because no `result` follows.
+
 ---
 
 <sub>Source of truth: `.smithers/wiki/pages/daemon-protocol.md` · Tracked inputs: `src/daemon.zig`, `src/main.zig`, `src/emit.zig`</sub>
