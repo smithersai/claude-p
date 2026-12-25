@@ -81,7 +81,7 @@ If `claude-p` is installed globally (`npm install -g claude-p`), invoke `"comman
 
 | Tool | Purpose |
 | --- | --- |
-| `claude_p_run` | Run a one-shot prompt via `claude-p --output-format json` (`prompt`, `stdin`, `cwd`, `model`, `timeoutSec`, `resume`, `continueSession`, `dangerouslySkipPermissions`, `extraArgs`). |
+| `claude_p_run` | Run a one-shot prompt via `claude-p --output-format json` (`prompt`, `stdin`, `cwd`, `model`, `timeoutSec`, `resume`, `continueSession`, `dangerouslySkipPermissions`, `extraArgs`). An MCP cancel (`notifications/cancelled`) stops the run and sends no response; `SIGINT`, `SIGTERM`, or `SIGHUP` to the server also stops it. Closing stdin lets it finish. |
 | `claude_p_daemon_start` | Start a named `claude-p daemon` NDJSON session and wait for `system/init`. |
 | `claude_p_daemon_send` | Send a follow-up turn to an active daemon session and return the turn `result` envelope (optionally with bounded transcript `events`). |
 | `claude_p_daemon_interrupt` | Send `{"type":"interrupt"}` to a busy daemon session so it returns to idle. |
