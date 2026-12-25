@@ -65,7 +65,7 @@ Each flag below is rejected in its bare form and in every `<flag>=<value>` form 
 
 | Flag | Reason |
 | --- | --- |
-| `-p`, `--print` | `claude-p` emulates print mode by driving interactive mode. |
+| `-p`, `--print`, and any single-dash token containing `p`, such as `-pc` | `claude-p` emulates print mode by driving interactive mode. For `claude -pc`, use `claude-p -c`. |
 | `--settings` | Reserved for `claude-p`'s inline hook registration. Use `--extra-hook` or `--setting-json` instead. |
 | `--bare`, `--safe-mode` | Claude Code skips `--settings` hooks under these flags, so the relay hooks would never fire. |
 | `--no-session-persistence` | Stops `claude` writing the transcript JSONL that `claude-p` reads the result from. |
@@ -82,7 +82,7 @@ Unrecognized `--long` and `-short` flags are forwarded verbatim to `claude`. `cl
 - A `--flag=value` token carries its own value and never consumes the next token.
 - Other unknown `--long` flags consume the following non-flag token as their value **unless** the flag is in `known_boolean_long_flags`:
   `--allow-dangerously-skip-permissions`, `--ax-screen-reader`, `--background`, `--bg`, `--brief`, `--chrome`, `--no-chrome`, `--dangerously-skip-permissions`, `--desktop`, `--disable-slash-commands`, `--exclude-dynamic-system-prompt-sections`, `--fork-session`, `--ide`, `--include-hook-events`, `--mcp-debug`, `--restricted`, `--strict-mcp-config`, `--tmux`.
-- Unknown short flags (`-x`) are forwarded as single tokens without consuming the next argument.
+- Other unknown short flags (`-x`) are forwarded as single tokens without consuming the next argument.
 
 ## JSON `result` schema
 
