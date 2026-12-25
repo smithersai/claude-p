@@ -95,7 +95,7 @@
       "title": "Property Suites, Coverage-Guided Fuzzing, and Lighthouse Backpressure",
       "kind": "quality",
       "document": ".smithers/wiki/pages/fuzzing-and-verification.md",
-      "sha256": "3a16b7138a97957d562fb6859b6e4aab6b601e2084555b00f5b881cb64344887",
+      "sha256": "8f93bbedea94d6f166a67180d1751d6253040f38e0e4bea79aa8e5375d281304",
       "inputs": {
         "tests/prop_fuzz.zig": "d73e7df8fcfa225c05b58ddae5b5345528aa6ad2908e3b62b157921c9fa85785",
         "tests/integration.zig": "0cf9132e8e7c96c5414b24263d5c197818cb36b91b551c36b5d84582c124c805",
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "d43703e9feb4a6221dd755c4ca59c3a233237350cb784a47847447418cf90d41"
+  "digest": "97a352d6a44bdf06f8a23fce94dee426964b34e35241a44920c88dab1b5285a6"
 }
