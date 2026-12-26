@@ -22,3 +22,8 @@ test('a missing browser gives an actionable setup error', async (t) => {
   t.after(() => renderer.close());
   await assert.rejects(renderer.render('diagram', 'flowchart LR\n A --> B'), /CHROME_PATH/);
 });
+
+test('closing a renderer before rendering succeeds', async () => {
+  const renderer = createRenderer('');
+  await renderer.close();
+});
