@@ -306,9 +306,10 @@ const Gen = struct {
                 av.push(if (self.rand.boolean()) try self.token() else try self.nonDash());
             },
             0 => {
-                av.push(single_value_flags[self.below(single_value_flags.len)]);
-                // Value flags consume anything, including rejected flags.
-                av.push(if (self.rand.boolean()) try self.token() else try self.nonDash());
+                const flag = single_value_flags[self.below(single_value_flags.len)];
+                const value = if (self.rand.boolean()) try self.token() else try self.nonDash();
+                av.push(flag);
+                av.push(if (value.len == 0 and std.mem.eql(u8, flag, "--input-file")) "file" else value);
             },
             1 => av.push(if (cfg.verbose_help)
                 ([_][]const u8{ "--verbose", "--help", "-h", "--version", "-v" })[self.below(5)]
@@ -610,7 +611,7 @@ fn checkErr(argv: Tokens, err: ParseError) !void {
             try testing.expect(found);
         },
         ParseError.MissingValue => {
-            var found = false;
+            var found = hasToken(argv, "--input-file=");
             for (argv) |t| {
                 for (value_flags ++ variadic_flags ++ tool_flags ++ name_flags) |f| found = found or std.mem.eql(u8, t, f);
             }

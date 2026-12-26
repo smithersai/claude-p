@@ -39,6 +39,8 @@ pub const Summary = struct {
     duration_api_ms: u64 = 0,
     usage: Usage = .{},
     jsonl_replay: []u8,
+    /// True when the last assistant message calls a tool, so the turn's final message is missing.
+    ends_in_tool_use: bool = false,
 
     pub fn deinit(self: *Summary, allocator: std.mem.Allocator) void {
         if (self.permission_denials) |value| allocator.free(value);
@@ -84,15 +86,27 @@ pub fn objectField(obj: std.json.ObjectMap, name: []const u8) ?std.json.ObjectMa
     return if (value == .object) value.object else null;
 }
 
-/// Append all `{"type":"text","text":"..."}` blocks from a message object to `buf`.
+/// Append string content or all `{"type":"text","text":"..."}` blocks from a message object to `buf`.
 pub fn appendText(allocator: std.mem.Allocator, buf: *std.ArrayList(u8), msg: std.json.ObjectMap) !void {
     const content = msg.get("content") orelse return;
+    if (content == .string) return buf.appendSlice(allocator, content.string);
     if (content != .array) return;
     for (content.array.items) |block| {
         if (block != .object) continue;
         if (!std.mem.eql(u8, stringField(block.object, "type") orelse "", "text")) continue;
         if (stringField(block.object, "text")) |t| try buf.appendSlice(allocator, t);
     }
+}
+
+/// Return true if a message object's `content` array holds a `tool_use` block.
+pub fn hasToolUse(msg: std.json.ObjectMap) bool {
+    const content = msg.get("content") orelse return false;
+    if (content != .array) return false;
+    for (content.array.items) |block| {
+        if (block != .object) continue;
+        if (std.mem.eql(u8, stringField(block.object, "type") orelse "", "tool_use")) return true;
+    }
+    return false;
 }
 
 /// Compare two text strings after trimming surrounding ASCII whitespace.
@@ -133,6 +147,11 @@ pub fn openTranscriptRegularFile(path: []const u8) !std.Io.File {
 pub fn readSliceFromOffset(allocator: std.mem.Allocator, path: []const u8, start_offset: u64) !?[]u8 {
     const file = try openTranscriptRegularFile(path);
     defer file.close(platform.io());
+    return readOpenedSlice(allocator, file, start_offset);
+}
+
+/// Read the verified descriptor without reopening a potentially rotated pathname.
+pub fn readOpenedSlice(allocator: std.mem.Allocator, file: std.Io.File, start_offset: u64) !?[]u8 {
     const size = (try file.stat(platform.io())).size;
     if (size <= start_offset) return null;
     std.debug.assert(size > start_offset);

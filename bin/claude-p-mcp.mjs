@@ -5,6 +5,7 @@
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -17,16 +18,39 @@ const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
 
 const MAX_RPC_BUFFER_BYTES = 20 * 1024 * 1024;
 const MAX_PROMPT_BYTES = 16 * 1024 * 1024;
+// Linux fails exec with E2BIG for any argv string of 128 KiB or more, and macOS
+// caps argv plus the environment at 1 MiB. Larger prompts go over stdin.
+const MAX_ARGV_PROMPT_BYTES = 64 * 1024;
 const MAX_STDOUT_BYTES = 4 * 1024 * 1024;
 const MAX_STDERR_BYTES = 256 * 1024;
 const MAX_DAEMON_STDERR_BYTES = 64 * 1024;
-const MAX_DAEMON_LINE_BYTES = 4 * 1024 * 1024;
+const MAX_DAEMON_LINE_BYTES = 16 * 1024 * 1024;
+const SESSION_END_ERRORS = new Set([
+  "claude_not_found", "spawn_failed", "unexpected_startup_dialog", "prompt_truncated",
+  "child_exited", "session_start_timeout", "idle_timeout", "transcript_stalled",
+]);
 const MAX_TURN_EVENTS = 200;
 const MAX_TURN_EVENTS_BYTES = 512 * 1024;
 const MAX_TOOL_STDERR_CHARS = 16384;
 const MAX_EXTRA_ARGS = 64;
 const MAX_EXTRA_ARG_BYTES = 8192;
 const MAX_DAEMONS = 16;
+const INTERRUPT_FRAME = '{"type":"interrupt"}\n';
+const INTERRUPT_REPEAT_MS = 250;
+// Covers the daemon's resume settle (6 s) plus its interrupt window (1.5 s).
+const DRAIN_BASE_MS = 10_000;
+// The daemon reads stdin in 4 KiB steps, so a large prompt delays the interrupt.
+const DRAIN_PROMPT_BYTES_PER_MS = 200;
+// `type:"error"` reasons that reject a stdin line, so the prompt on it gets no result.
+// Any other reason, such as `fifo_line_too_large`, leaves the running turn alone.
+const REJECTED_INPUT_ERRORS = new Set([
+  "invalid_json",
+  "unsupported_frame_type",
+  "invalid_user_message",
+  "unsupported_content_block",
+  "stdin_line_too_large",
+  "queue_full",
+]);
 
 const SESSION_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -55,6 +79,9 @@ const RESERVED_WRAPPER_FLAGS = new Set([
   "--extra-hook",
   "--setting-json",
 ]);
+
+// Flags whose next token is always free text, so it may start with "-".
+const PROMPT_VALUE_FLAGS = new Set(["--system-prompt", "--append-system-prompt"]);
 
 const DANGEROUS_BARE_FLAGS = new Set([
   "--dangerously-skip-permissions",
@@ -85,7 +112,9 @@ function resolveClaudePBinary() {
   }
   const siblingShim = path.join(__dirname, "claude-p.js");
   if (fs.existsSync(siblingShim)) {
-    return { command: process.execPath, prefixArgs: [siblingShim] };
+    // Escalation must reach the native process. A shim cannot forward SIGKILL.
+    const { binaryPath } = createRequire(import.meta.url)(siblingShim);
+    return { command: binaryPath(), prefixArgs: [] };
   }
   return { command: "claude-p", prefixArgs: [] };
 }
@@ -187,6 +216,22 @@ function validatePromptText(value, label, { required = false } = {}) {
   return value;
 }
 
+// Decide how one-shot text reaches claude-p. Large prompts are joined with `stdin`
+// the way claude-p joins piped stdin and a positional PROMPT.
+function planPromptDelivery(prompt, stdinText) {
+  const stdin = stdinText ?? "";
+  if (!prompt) return { promptArgs: [], stdin };
+  if (Buffer.byteLength(prompt, "utf8") <= MAX_ARGV_PROMPT_BYTES) return { promptArgs: ["--", prompt], stdin };
+  // The CLI trims trailing CR/LF only when reading the prompt from stdin.
+  if (prompt.endsWith("\r") || prompt.endsWith("\n")) {
+    throw new Error("Large prompt with trailing CR or LF cannot be sent exactly over stdin");
+  }
+  let end = stdin.length;
+  while (end > 0 && (stdin[end - 1] === "\n" || stdin[end - 1] === "\r")) end -= 1;
+  const combined = end > 0 ? `${stdin.slice(0, end)}\n\n${prompt}` : prompt;
+  return { promptArgs: [], stdin: validatePromptText(combined, "stdin and prompt combined") };
+}
+
 function isRejectedFlag(arg) {
   const name = arg.split("=", 1)[0];
   if (REJECTED_CLAUDE_P_FLAGS.has(name)) return true;
@@ -208,6 +253,7 @@ function sanitizeExtraArgs(extraArgs, { dangerouslySkipPermissions = false } = {
   }
   const clean = [];
   const strippedFlags = [];
+  let promptValueNext = false;
 
   for (let i = 0; i < extraArgs.length; i += 1) {
     const raw = extraArgs[i];
@@ -222,8 +268,11 @@ function sanitizeExtraArgs(extraArgs, { dangerouslySkipPermissions = false } = {
       throw new Error("extraArgs cannot contain end-of-options marker '--'");
     }
     const name = raw.split("=", 1)[0];
+    const isPromptValue = promptValueNext;
+    promptValueNext = !isPromptValue && PROMPT_VALUE_FLAGS.has(raw);
 
-    if (isRejectedFlag(raw)) {
+    // claude-p rejects these flags itself, so skipping a prompt value here is safe.
+    if (!isPromptValue && isRejectedFlag(raw)) {
       throw new Error(`extraArgs contains flag rejected by claude-p: ${name}`);
     }
     if (RESERVED_WRAPPER_FLAGS.has(name)) {
@@ -478,7 +527,11 @@ function summarizeEnvelope(envelope) {
   };
 }
 
-async function handleClaudePRun(rawArgs) {
+// Live `claude_p_run` children, stopped when the server receives a signal.
+const oneShotChildren = new Set();
+
+async function handleClaudePRun(rawArgs, { signal: cancelSignal } = {}) {
+  if (shuttingDown) throw new Error("claude-p-mcp is shutting down");
   const args = rawArgs ?? {};
   if (!isPlainObject(args)) throw new Error("arguments must be an object");
 
@@ -507,13 +560,11 @@ async function handleClaudePRun(rawArgs) {
   if (resume) cliArgs.push("--resume", resume);
   if (continueSession) cliArgs.push("--continue");
   if (dangerouslySkipPermissions) cliArgs.push("--dangerously-skip-permissions");
-  cliArgs.push(...extraArgs);
-  if (prompt && prompt.length > 0) {
-    cliArgs.push("--", prompt);
-  }
+  const delivery = planPromptDelivery(prompt, stdinText);
+  cliArgs.push(...extraArgs, ...delivery.promptArgs);
 
   const bin = resolveClaudePBinary();
-  const hasStdin = typeof stdinText === "string" && stdinText.length > 0;
+  const hasStdin = delivery.stdin.length > 0;
 
   return new Promise((resolve) => {
     const stdoutBuf = createBoundedCollector(MAX_STDOUT_BYTES);
@@ -527,6 +578,9 @@ async function handleClaudePRun(rawArgs) {
       env: buildSanitizedChildEnv(),
       stdio: [hasStdin ? "pipe" : "ignore", "pipe", "pipe"],
     });
+    boundInheritedPipes(child);
+    oneShotChildren.add(child);
+    child.once("exit", () => oneShotChildren.delete(child));
 
     const timeoutMs = Math.ceil(timeoutSec * 1000);
     const hardGraceMs = Math.min(2000, Math.max(250, Math.round(timeoutMs * 0.25)));
@@ -556,15 +610,25 @@ async function handleClaudePRun(rawArgs) {
       resolve(makeToolResult(payload, isError));
     }
 
+    // The caller drops the response of a cancelled request, so only wait for the child.
+    cancelSignal?.addEventListener(
+      "abort",
+      () => {
+        void stopOneShotChild(child).then(() => finish({ ok: false, error: "cancelled" }, true));
+      },
+      { once: true },
+    );
+
     child.stdout.on("data", (chunk) => stdoutBuf.push(chunk));
     child.stderr.on("data", (chunk) => stderrBuf.push(chunk));
 
     if (hasStdin && child.stdin) {
       child.stdin.on("error", () => {});
-      child.stdin.end(stdinText, "utf8");
+      child.stdin.end(delivery.stdin, "utf8");
     }
 
     child.on("error", (err) => {
+      if (child.pid === undefined) oneShotChildren.delete(child);
       finish(
         {
           ok: false,
@@ -590,7 +654,8 @@ async function handleClaudePRun(rawArgs) {
         ok: !isError,
         exitCode,
         signal: signal ?? null,
-        timedOut,
+        // claude-p enforces --timeout itself and exits 124 before the watchdog above fires.
+        timedOut: exitCode === 124,
         ...summary,
         envelope: envelope ?? null,
         rawStdout: envelope ? undefined : redactSecrets(stdoutRaw.slice(0, MAX_TOOL_STDERR_CHARS)),
@@ -618,52 +683,55 @@ function appendDaemonStderr(session, chunk) {
   }
 }
 
-function attachLineReader(stream, maxLineBytes, onLine) {
-  let buffered = Buffer.alloc(0);
-  let dropping = false;
+function attachLineReader(stream, maxLineBytes, onLine, onOversize = () => {}) {
+  let chunks = [];
+  let bytes = 0;
+  let prefix = null;
 
-  function flushLine(lineBuf) {
-    const str = lineBuf.toString("utf8").trim();
-    if (str.length > 0) onLine(str);
+  function append(part) {
+    if (!part.length || prefix !== null) return;
+    if (bytes + part.length > maxLineBytes) {
+      // The native emitter puts "type" first. Keep a bounded prefix even
+      // when the first chunk alone exceeds the limit.
+      prefix = Buffer.concat([...chunks, part], Math.min(512, bytes + part.length)).toString("utf8");
+      chunks = [];
+      bytes = 0;
+      onOversize(prefix);
+    } else {
+      chunks.push(part);
+      bytes += part.length;
+    }
+  }
+
+  function flush() {
+    if (bytes) {
+      const line = Buffer.concat(chunks, bytes).toString("utf8").trim();
+      if (line) onLine(line);
+    }
+    chunks = [];
+    bytes = 0;
+    prefix = null;
   }
 
   stream.on("data", (chunk) => {
-    let data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    while (data.length > 0) {
-      const nl = data.indexOf(0x0a);
-      if (dropping) {
-        if (nl === -1) return;
-        dropping = false;
-        data = data.subarray(nl + 1);
-        continue;
-      }
-      if (nl === -1) {
-        if (buffered.length + data.length > maxLineBytes) {
-          buffered = Buffer.alloc(0);
-          dropping = true;
-          return;
-        }
-        buffered = buffered.length === 0 ? data : Buffer.concat([buffered, data]);
-        return;
-      }
-      const seg = data.subarray(0, nl);
-      if (buffered.length + seg.length <= maxLineBytes) {
-        const full = buffered.length === 0 ? seg : Buffer.concat([buffered, seg]);
-        buffered = Buffer.alloc(0);
-        flushLine(full);
-      } else {
-        buffered = Buffer.alloc(0);
-      }
-      data = data.subarray(nl + 1);
+    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    let start = 0;
+    for (let nl; (nl = data.indexOf(0x0a, start)) !== -1; start = nl + 1) {
+      append(data.subarray(start, nl));
+      flush();
     }
+    append(data.subarray(start));
   });
+  stream.on("end", flush);
+}
 
-  stream.on("end", () => {
-    if (!dropping && buffered.length > 0) {
-      flushLine(buffered);
-      buffered = Buffer.alloc(0);
-    }
-  });
+function oversizedDaemonFrame(session, prefix) {
+  if (/^\s*\{\s*"type"\s*:\s*"result"/.test(prefix)) {
+    handleDaemonFrame(session, '{"type":"result","is_error":true,"error":"daemon_result_too_large"}');
+  } else if (session.pendingTurn) {
+    session.pendingTurn.eventCount++;
+    session.pendingTurn.eventsTruncated = true;
+  }
 }
 
 function handleDaemonFrame(session, line) {
@@ -694,7 +762,7 @@ function handleDaemonFrame(session, line) {
   if (frame.type === "error") {
     const reason = typeof frame.error === "string" ? frame.error : "protocol_error";
     session.lastError = reason;
-    if (session.pendingTurn && session.pendingTurn.eventCount === 0) {
+    if (REJECTED_INPUT_ERRORS.has(reason) && session.pendingTurn && session.pendingTurn.eventCount === 0) {
       const turn = session.pendingTurn;
       session.pendingTurn = null;
       session.status = "idle";
@@ -704,6 +772,7 @@ function handleDaemonFrame(session, line) {
   }
 
   if (frame.type === "result") {
+    if (SESSION_END_ERRORS.has(frame.error)) session.status = "stopping";
     if (typeof frame.session_id === "string" && frame.session_id.length > 0) {
       session.sessionId = frame.session_id;
     }
@@ -745,7 +814,19 @@ function handleDaemonFrame(session, line) {
   }
 }
 
-function stopChildProcess(child, { force = false, graceMs = 3000 } = {}) {
+// Descendants may inherit the pipes. Allow buffered output to drain on
+// normal exit, but never wait indefinitely for an unrelated writer to close.
+function boundInheritedPipes(child) {
+  child.once("exit", () => {
+    const timer = setTimeout(() => {
+      for (const stream of child.stdio) stream?.destroy();
+    }, 500);
+    timer.unref();
+    child.once("close", () => clearTimeout(timer));
+  });
+}
+
+function stopChildProcess(child, { force = false, graceMs = 3000, settleOn = "close" } = {}) {
   return new Promise((resolve) => {
     if (!child || child.exitCode !== null || child.signalCode !== null) {
       resolve({ exitCode: child?.exitCode ?? null, signal: child?.signalCode ?? null });
@@ -761,7 +842,7 @@ function stopChildProcess(child, { force = false, graceMs = 3000 } = {}) {
       resolve({ exitCode: code, signal });
     };
 
-    child.once("close", cleanup);
+    child.once(settleOn, cleanup);
 
     try {
       if (child.stdin && !child.stdin.destroyed) {
@@ -793,6 +874,52 @@ function stopChildProcess(child, { force = false, graceMs = 3000 } = {}) {
       termTimer = setTimeout(sendTerm, graceMs);
       termTimer.unref();
     }
+  });
+}
+
+// SIGTERM lets claude-p stop `claude` and remove its temp dir; SIGKILL follows after 1.5 s.
+// Settles on "exit": a descendant holding the output pipes must not block the server.
+function stopOneShotChild(child) {
+  return stopChildProcess(child, { force: true, settleOn: "exit" });
+}
+
+/**
+ * Interrupt a turn whose caller timed out and discard its late result.
+ * The session stays busy until that result arrives, so it can never answer a
+ * later prompt. The daemon ignores an interrupt it reads before the turn is
+ * busy, so the frame is repeated. If no result arrives in time, stop the daemon.
+ */
+function drainTimedOutTurn(session, turn, frameBytes) {
+  clearInterval(turn.interruptTimer);
+  turn.includeEvents = false;
+  turn.events = [];
+  session.draining = new Promise((resolve) => {
+    const sendInterrupt = () => {
+      if (session.proc.stdin.writable) session.proc.stdin.write(INTERRUPT_FRAME, "utf8");
+    };
+    const repeatTimer = setInterval(sendInterrupt, INTERRUPT_REPEAT_MS);
+    const boundMs = DRAIN_BASE_MS + Math.ceil(frameBytes / DRAIN_PROMPT_BYTES_PER_MS);
+    const boundTimer = setTimeout(async () => {
+      clearInterval(repeatTimer);
+      session.pendingTurn = null;
+      session.status = "stopping";
+      session.lastError = "timed-out turn did not end after interrupt; daemon stopped";
+      await stopChildProcess(session.proc, { force: true });
+      session.draining = null;
+      resolve();
+    }, boundMs);
+    repeatTimer.unref();
+    boundTimer.unref();
+
+    const finish = () => {
+      clearInterval(repeatTimer);
+      clearTimeout(boundTimer);
+      session.draining = null;
+      resolve();
+    };
+    turn.resolve = finish;
+    turn.reject = finish;
+    sendInterrupt();
   });
 }
 
@@ -867,12 +994,16 @@ async function handleDaemonStart(rawArgs) {
     stderrTail: "",
     initWaiter: null,
     pendingTurn: null,
+    draining: null,
   };
   daemons.set(sessionName, session);
 
+  boundInheritedPipes(child);
   child.stdin.on("error", () => {});
   child.stderr.on("data", (chunk) => appendDaemonStderr(session, chunk));
-  attachLineReader(child.stdout, MAX_DAEMON_LINE_BYTES, (line) => handleDaemonFrame(session, line));
+  attachLineReader(child.stdout, MAX_DAEMON_LINE_BYTES,
+    (line) => handleDaemonFrame(session, line),
+    (prefix) => oversizedDaemonFrame(session, prefix));
 
   child.on("error", (err) => {
     session.status = "exited";
@@ -968,6 +1099,8 @@ async function handleDaemonSend(rawArgs) {
   if (!session) {
     throw new Error(`No daemon session named "${sessionName}". Call claude_p_daemon_start first.`);
   }
+  // A timed-out turn may still be ending. Wait for it (bounded) before accepting a prompt.
+  if (session.draining) await session.draining;
   if (session.status === "exited" || session.status === "stopping") {
     throw new Error(`Daemon session "${sessionName}" is not active (status: ${session.status})`);
   }
@@ -989,28 +1122,31 @@ async function handleDaemonSend(rawArgs) {
     outcome = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (session.pendingTurn) {
-          session.pendingTurn = null;
-          if (session.status === "busy") session.status = "idle";
-          reject(new Error(`Timed out after ${timeoutSec}s waiting for daemon turn result`));
+          drainTimedOutTurn(session, session.pendingTurn, Buffer.byteLength(frame, "utf8"));
+          reject(new Error(`Timed out after ${timeoutSec}s waiting for daemon turn result; interrupting the turn`));
         }
       }, Math.ceil(timeoutSec * 1000));
       timer.unref();
 
-      session.pendingTurn = {
+      const turn = {
+        frameBytes: Buffer.byteLength(frame),
         includeEvents,
         events: [],
         eventsBytes: 0,
         eventCount: 0,
         eventsTruncated: false,
         resolve: (val) => {
+          clearInterval(turn.interruptTimer);
           clearTimeout(timer);
           resolve(val);
         },
         reject: (err) => {
           clearTimeout(timer);
+          clearInterval(turn.interruptTimer);
           reject(err);
         },
       };
+      session.pendingTurn = turn;
 
       try {
         session.proc.stdin.write(`${frame}\n`, "utf8");
@@ -1083,12 +1219,25 @@ async function handleDaemonInterrupt(rawArgs) {
     throw new Error(`Daemon session "${sessionName}" is not active (status: ${session.status})`);
   }
 
-  session.proc.stdin.write('{"type":"interrupt"}\n', "utf8");
+  const turn = session.pendingTurn;
+  if (turn && !session.draining && !turn.interruptTimer) {
+    const until = Date.now() + DRAIN_BASE_MS + Math.ceil(turn.frameBytes / DRAIN_PROMPT_BYTES_PER_MS);
+    turn.interruptTimer = setInterval(() => {
+      if (session.pendingTurn !== turn || session.status !== "busy" || Date.now() >= until) {
+        clearInterval(turn.interruptTimer);
+        turn.interruptTimer = null;
+        return;
+      }
+      if (session.proc.stdin.writable) session.proc.stdin.write(INTERRUPT_FRAME, "utf8");
+    }, INTERRUPT_REPEAT_MS);
+    turn.interruptTimer.unref();
+  }
+  if (turn) session.proc.stdin.write(INTERRUPT_FRAME, "utf8");
   return makeToolResult(
     {
       ok: true,
       sessionName,
-      sent: true,
+      sent: Boolean(turn),
       status: session.status,
       sessionId: session.sessionId,
     },
@@ -1199,7 +1348,10 @@ const TOOLS = [
       type: "object",
       additionalProperties: false,
       properties: {
-        prompt: { type: "string", description: "Prompt text to send to Claude Code (required unless stdin is set)." },
+        prompt: {
+          type: "string",
+          description: "Required unless stdin is set. Prompts over 64 KiB share the 16 MiB stdin limit and cannot end in CR or LF.",
+        },
         cwd: { type: "string", description: "Existing working directory path for the Claude Code session." },
         model: { type: "string", description: "Model alias or name forwarded to claude --model." },
         stdin: { type: "string", description: "Optional stdin payload piped ahead of prompt (up to 16 MiB)." },
@@ -1410,11 +1562,12 @@ let transportFraming = "ndjson"; // "ndjson" (standard MCP stdio) or "content-le
 
 function writeMessage(msg) {
   const json = JSON.stringify(msg);
-  if (transportFraming === "content-length") {
-    const bytes = Buffer.byteLength(json, "utf8");
-    process.stdout.write(`Content-Length: ${bytes}\r\n\r\n${json}`);
-  } else {
-    process.stdout.write(`${json}\n`);
+  const framed = transportFraming === "content-length"
+    ? `Content-Length: ${Buffer.byteLength(json)}\r\n\r\n${json}`
+    : `${json}\n`;
+  if (!process.stdout.write(framed) && !process.stdin.isPaused()) {
+    process.stdin.pause();
+    process.stdout.once("drain", () => process.stdin.resume());
   }
 }
 
@@ -1428,6 +1581,9 @@ function sendError(id, code, message, data) {
   writeMessage({ jsonrpc: "2.0", id, error });
 }
 
+// In-flight `claude_p_run` requests by JSON-RPC id, for `notifications/cancelled`.
+const cancellableRuns = new Map();
+
 async function dispatchRequest(req) {
   if (!isPlainObject(req) || req.jsonrpc !== "2.0" || typeof req.method !== "string") {
     const id = isPlainObject(req) && (typeof req.id === "string" || typeof req.id === "number") ? req.id : null;
@@ -1440,6 +1596,9 @@ async function dispatchRequest(req) {
 
   // Notifications carry no id and must never receive a response.
   if (!hasId) {
+    if (method === "notifications/cancelled" && isPlainObject(params)) {
+      cancellableRuns.get(params.requestId)?.abort();
+    }
     return;
   }
 
@@ -1491,13 +1650,19 @@ async function dispatchRequest(req) {
           sendError(id, -32602, "Invalid params: tool arguments must be an object");
           return;
         }
+        const cancel = new AbortController();
+        if (params.name === "claude_p_run") cancellableRuns.set(id, cancel);
+        let result;
         try {
-          const result = await handler(params.arguments ?? {});
-          sendResult(id, result);
+          result = await handler(params.arguments ?? {}, { signal: cancel.signal });
         } catch (toolErr) {
           const message = redactSecrets(toolErr instanceof Error ? toolErr.message : String(toolErr));
-          sendResult(id, makeToolResult({ ok: false, error: message }, true));
+          result = makeToolResult({ ok: false, error: message }, true);
+        } finally {
+          if (cancellableRuns.get(id) === cancel) cancellableRuns.delete(id);
         }
+        // MCP: a cancelled request gets no response.
+        if (!cancel.signal.aborted) sendResult(id, result);
         return;
       }
 
@@ -1612,7 +1777,9 @@ async function maybeExitAfterDrain() {
   if (!stdinEnded || inFlightCount > 0 || shuttingDown) return;
   shuttingDown = true;
   await shutdownAllDaemons({ force: false });
-  process.exit(0);
+  // An empty write's callback runs after every preceding response.
+  await new Promise((resolve) => process.stdout.write("", resolve));
+  process.exitCode = 0;
 }
 
 function enqueueRawMessage(rawText) {
@@ -1692,7 +1859,7 @@ function installProcessHandlers() {
       if (shuttingDown) return;
       shuttingDown = true;
       const sigNum = os.constants.signals[sig] ?? 15;
-      shutdownAllDaemons({ force: true })
+      Promise.all([shutdownAllDaemons({ force: true }), ...[...oneShotChildren].map(stopOneShotChild)])
         .catch(() => {})
         .finally(() => {
           process.exit(128 + sigNum);
@@ -1757,6 +1924,21 @@ export {
   validatePromptText,
 };
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+function isMainModule() {
+  if (typeof import.meta.main === "boolean") return import.meta.main;
+  // Older Node versions resolve npm's .bin symlink for import.meta.url but
+  // leave argv[1] unchanged. Also handle --preserve-symlinks-main.
+  const entry = process.argv[1];
+  if (!entry) return false;
+  if (import.meta.url === pathToFileURL(entry).href) return true;
+  try {
+    return import.meta.url === pathToFileURL(fs.realpathSync(entry)).href;
+  } catch {
+    // A program importing these helpers may have no on-disk entry point.
+    return false;
+  }
+}
+
+if (isMainModule()) {
   main();
 }

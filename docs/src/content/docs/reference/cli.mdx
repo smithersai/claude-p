@@ -23,7 +23,9 @@ When the first argument is not `daemon`, `claude-p` takes the prompt from one so
 | `--input-file <path>` | File contents (up to 16 MiB; trailing `\r\n` trimmed). |
 | No `PROMPT`, stdin piped | Stdin (up to 16 MiB; trailing `\r\n` trimmed). |
 
-`PROMPT` together with `--input-file`, a second positional token, no prompt with stdin on a TTY, or an empty prompt each write an error to stderr and exit `2`. Daemon mode rejects `PROMPT`, `--input-file`, and `--output-format text` or `json` (its output is always stream-json).
+Both file and stdin reads count toward the one-shot `--timeout` budget. A timeout before EOF exits `124` and discards incomplete input.
+
+An empty `--input-file` path, `PROMPT` together with `--input-file`, a second positional token, no prompt with stdin on a TTY, or an empty prompt each write an error to stderr and exit `2`. Daemon mode rejects `PROMPT`, `--input-file`, and `--output-format text` or `json` (its output is always stream-json).
 
 Every option that takes one value also accepts `--option=<value>`.
 

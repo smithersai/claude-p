@@ -28,7 +28,7 @@ emulating an interactive terminal:
    and synthesizes the five required responses.
 3. **Structured completion.** Scraping the rendered TUI breaks across UI
    releases. Inline `--settings` hooks (`SessionStart`, `UserPromptSubmit`,
-   `Stop`, `StopFailure`) relayed through a per-run FIFO provide exact lifecycle events and
+   `Stop`, `StopFailure`, `PermissionRequest`) relayed through a per-run FIFO provide exact lifecycle events and
    the session transcript path without touching `~/.claude/`.
 
 ---
@@ -248,8 +248,10 @@ Rules enforced by `chooseDialogAction` / `decideDialog`:
      (`[Pasted text #` or `<pasted_content`), having fewer non-whitespace bytes
      than sent returns `RunError.PromptTruncated`.
    - If unacknowledged after `4000 ms` (`prompt_accept_timeout_ms`), send
-     Ctrl-U (`\x15`), wait for quiescence, and reinject. After `4` total
-     injections (`max_prompt_injections`), return `RunError.PromptNotAccepted`.
+     Ctrl-U (`\x15`) and wait for quiescence. Check for late acceptance before
+     retrying the paste and again before Enter. Clear a redundant paste with
+     Ctrl-U. After `4` total injections (`max_prompt_injections`), return
+     `RunError.PromptNotAccepted`.
    - On `PermissionRequest` while awaiting `Stop`, return
      `RunError.PermissionPromptBlocked` (exit `2`).
    - **Transcript watchdog (`transcript_idle_timeout_ms`, CLI
@@ -262,40 +264,39 @@ Rules enforced by `chooseDialogAction` / `decideDialog`:
 
 ### 5.4 Transcript race, resume isolation, and teardown
 
-On `StopFailure` while awaiting `Stop`: parse the turn's transcript slice
-once first, so `usage`, `num_turns`, and `session_id` survive, then force
-`is_error = true`, replace `result` with the hook's error text when it has
-one, and clear a transcript `"success"` subtype so the emitted `subtype` is
-`"error_during_execution"`. Only when no transcript slice parses does it fall
-back to `synthesizeStopFailureSummary` (`is_error = true`, the hook's error
-text or a default message, `session_id`, zero usage). The daemon does the
-same and adds `"error":"stop_failure"` to the turn's `result` frame.
+On `StopFailure`, parse the current turn first to preserve `usage`,
+`num_turns` and `session_id`. Set `is_error = true` and use the first
+nonblank error description from the hook when available. Clear a
+`"success"` subtype so the emitted subtype is `"error_during_execution"`.
+If no transcript slice parses, `synthesizeStopFailureSummary` supplies the
+hook's error text or a default message, a session ID and zero usage. The
+daemon also adds `"error":"stop_failure"` to the turn's `result` frame.
 
-On `Stop` (provisional): the driver confirms immediately if Claude writes a
-`system`/`stop_hook_summary` record with `preventedContinuation: false`,
-supersedes immediately on `preventedContinuation: true` or continuation
-records, and otherwise waits a fallback confirmation window (`150 ms` by
-default, `2000 ms` when `--extra-hook Stop=...` is registered;
-`driver.stopConfirmationNs`) before ending the turn, so a blocking `Stop` hook can make Claude continue. A
-later `Stop` replaces the payload (Claude Code sends `stop_hook_active: true`
-on the continued turn) and restarts the window; new assistant activity in the
-transcript after the provisional `Stop` discards it. The daemon applies the
-same window and the same `stop_hook_summary` confirmation.
+Both modes treat `Stop` as provisional. A per-turn cursor scans complete
+transcript records, including summaries written before the FIFO delivered
+the hook. A `stop_hook_summary` with `preventedContinuation: false` confirms
+the stop. A value of `true` cancels it. A later `Stop` replaces the payload
+and restarts the confirmation window (`150 ms` by default, `2000 ms` with
+`--extra-hook Stop=...`). If no summary arrives, unresolved continuation
+activity after the hook cancels the stop when the window expires.
 
-Once `Stop` is confirmed, one bounded pump-and-parse loop runs up to
-`20 × 20 ms` (and never past the run deadline). Each attempt pumps new
-transcript lines to the `stream-json` writer, then parses
-`[pre_prompt_transcript_offset..EOF]` via
-`transcript.parseFileFromOffsetWithOptions`. It exits early as soon as the
-parsed final text matches Stop's `last_assistant_message` (or is an error),
-and after the last attempt replaces mismatched text with Stop's
-`last_assistant_message` (`preferStopText`). A `StopFailure` turn parses
-once and does not retry.
-1. If the transcript still yields no assistant message, synthesize a `Summary`
-   from Stop's `last_assistant_message` and `session_id`; otherwise return
-   `RunError.TranscriptUnavailable`.
-2. Call `session.terminate()` (zmux sends `SIGTERM`, waits ~200 ms, escalates
-   to `SIGKILL`).
+Once confirmed, the one-shot driver pumps new lines to the stream writer
+and reads the turn slice from the same open file with `readOpenedSlice`
+and `parseWithOptions`. It tries up to 20 times, spacing retries by up to
+`20 ms` within the remaining deadline. A path change, file replacement or
+truncation invalidates the previous offsets. For an unfamiliar resumed file,
+the driver waits for a matching user record appended after its first
+observation. Without a verified boundary it relies on the hook alone.
+
+- Matching final text or a matching error can end the wait early. After
+  retries, a nonblank `last_assistant_message` overrides stale text.
+- If a finished assistant message and the hook both lack text, return an
+  empty `final_text` with the turn's usage, turn count and session ID.
+- If no assistant message was found, or the last one still calls a tool,
+  use nonblank Stop text or return `RunError.TranscriptUnavailable`.
+  Missing transcript session IDs fall back to `Stop` and then `SessionStart`.
+
+The driver then calls `session.terminate()` to shut down the PTY child.
 
 ### 5.5 Cancellation
 
@@ -330,7 +331,7 @@ and `64 MiB` of text.
 | --- | --- |
 | `{"type":"user","message":{"role":"user","content":"…"}}` | Queued into `prompt_queue`. Also accepts an array of `{"type":"text","text":"…"}` blocks or top-level `{"type":"user","content":"…"}`. No non-empty text → `invalid_user_message`; a non-text content block → `unsupported_content_block`. A full queue → `queue_full`. |
 | `{"type":"ping"}` | Answered with `pong` by the main loop in any state. |
-| `{"type":"interrupt"}` | While `.busy` and not already interrupting: write ESC (`\x1b`) and open a `1500 ms` window (`interrupt_window_ms`). A `Stop` inside the window ends the turn with a normal `result`. Otherwise emit `{"type":"result","subtype":"interrupted","error":"interrupted","is_error":false,…}`, set `after_interrupt`, and return to `.idle` with the session open. The next prompt is preceded by Ctrl-U, and a late `Stop` is ignored until the new turn shows life (`stopBelongsToTurn`). Ignored when not `.busy`. |
+| `{"type":"interrupt"}` | While `.busy` and not already interrupting: write ESC (`\x1b`) and open a `1500 ms` window (`interrupt_window_ms`). A `Stop` inside the window ends the turn with a normal `result`. Otherwise emit `{"type":"result","subtype":"interrupted","error":"interrupted","is_error":false,…}`, set `after_interrupt`, and return to `.idle` with the session open. The next prompt is preceded by Ctrl-U, and a late `Stop` is ignored until `UserPromptSubmit` or a new matching user record acknowledges the prompt. Ignored when not `.busy`. |
 | Blank or whitespace-only | Ignored; no frame. |
 | Valid JSON with unknown or missing `type`, or a non-object | `unsupported_frame_type` protocol error. |
 | Not valid JSON | `invalid_json` protocol error. |
@@ -350,7 +351,11 @@ and `64 MiB` of text.
   snapshots `start` as the transcript size right before the prompt is typed;
   after an interrupt it records that size as `minimum_prompt_offset` instead,
   and `start` becomes the offset of the new prompt's user record at or past it
-  (`driver.findPromptTurnOffset`). A `StopFailure` turn
+  (`promptOffsetFrom`). Transcript growth alone cannot acknowledge a daemon
+  prompt. After a path change, replacement or truncation, recovery requires
+  a matching user record appended beyond the new baseline. A finished
+  textless message succeeds with an empty `result`. An unfinished tool call
+  with no Stop text yields `result_unavailable`. A `StopFailure` turn
   keeps the parsed usage, sets `is_error: true`, and carries
   `"error":"stop_failure"`.
   `readFileRange` returns an exactly sized buffer when the file is shorter
@@ -372,6 +377,17 @@ and `64 MiB` of text.
 | `claude_not_found`, `spawn_failed` | `type:"result"`, `subtype:"error"`, plus `stage` | Startup failure before `system/init` | No, exit `2` |
 | `unexpected_startup_dialog`, `prompt_truncated`, `child_exited` | `type:"result"` | Session failure | No, exit `2` |
 | `session_start_timeout`, `idle_timeout`, `transcript_stalled` | `type:"result"` | Watchdog | No, exit `124` |
+
+The MCP adapter distinguishes a rejected input line from a dropped hook event.
+An input rejection such as `queue_full` fails the pending send before its first event.
+A `fifo_line_too_large` frame records an error and leaves the pending send or
+timeout cleanup in place. If a turn times out, the adapter discards its late result
+before dispatching another prompt. If cleanup exceeds its deadline, the adapter
+stops the daemon. An explicit interrupt repeats while the same turn remains
+busy, within the same time budget. The adapter counts oversized transcript
+events as truncated and reports a result line over 16 MiB as
+`daemon_result_too_large`. A session-ending error marks the session as
+stopping before the child closes.
 
 ### 6.2 Watchdogs, telemetry, and current implementation notes
 
@@ -490,7 +506,15 @@ variadic), `--mcp-config` (repeatable, variadic), `--setting-sources`,
   `<stdin>\n\n<PROMPT>` (trailing `\r\n` trimmed from stdin; empty stdin
   leaves `PROMPT` alone). If stdin produces no data or EOF within `3 s`
   (`stdin_grace_ms`), `claude-p` warns and sends `PROMPT` alone. `PROMPT` with
-  `--input-file`, or no prompt with stdin on a TTY, exits `2`.
+  `--input-file`, an empty file path, or no prompt with stdin on a TTY,
+  exits `2`. Both input files and stdin have a 16 MiB read limit and share
+  the run deadline. Incomplete input at timeout exits `124`.
+- **MCP one-shot delivery:** `claude_p_run` passes a prompt of up to 64 KiB
+  as a positional argument after `--`. Larger prompts travel over stdin,
+  with the same prefix composition and a 16 MiB combined limit. The adapter
+  rejects a large prompt ending in CR or LF because stdin-only mode trims
+  those bytes. Either a native exit of `124` or the adapter watchdog sets
+  `timedOut: true`.
 - **Rejected (`ParseError.UnsupportedFlag`, `isRejectedFlag`):** `-p`,
   `--print`, `--settings`, `--bare`, `--safe-mode`,
   `--no-session-persistence`, `--input-format`, `--json-schema`,
@@ -523,9 +547,10 @@ variadic), `--mcp-config` (repeatable, variadic), `--setting-sources`,
 ## 9. Public Zig library API (`src/root.zig`)
 
 ```zig
-pub const version: std.SemanticVersion = .{ .major = 0, .minor = 1, .patch = 3 };
+pub const version: std.SemanticVersion = .{ .major = 0, .minor = 2, .patch = 0 };
 
 pub const OutputFormat = args.OutputFormat; // enum { text, json, stream_json }
+pub const RunError = driver.RunError;
 pub const Options = driver.Options;
 pub const Result = driver.Result;
 pub const Usage = transcript.Usage;
@@ -534,7 +559,7 @@ pub fn run(allocator: std.mem.Allocator, opts: Options) RunError!Result;
 ```
 
 Submodules re-exported: `args`, `transcript`, `emit`, `hook`, `terminal`,
-`driver`, `stream`, `daemon`.
+`driver`, `stream`, `daemon`, `stdin`.
 
 ---
 
@@ -603,7 +628,10 @@ Submodules re-exported: `args`, `transcript`, `emit`, `hook`, `terminal`,
   runs there. The staging check accepts a single legacy record or one-element
   array, or npm 12's report keyed by `claude-p`. The same package must list
   `package.json`, `checksums.json`, `scripts/install.js`, and `bin/claude-p.js`.
-  The repository-root `checksums.json` is never written.
+  The repository-root `checksums.json` is never written. For `--from-assets`,
+  `release-assets/build.json` must match the version, checkout revision and
+  digest of `SHA256SUMS`. An npm-only publish also checks the remote tag and
+  all published release assets against the local files.
 - **Version lockstep:** `package.json`, `build.zig.zon`, and `src/root.zig`
   must agree (verified in CI by `node scripts/publish.mjs --check-versions`).
 - **Unit tests:** `zig build test --summary all` runs every module test in
@@ -641,6 +669,9 @@ Submodules re-exported: `args`, `transcript`, `emit`, `hook`, `terminal`,
   source change.
 - **Integration tests:** `CLAUDE_P_E2E=1 zig build test-integration --summary all`
   runs `tests/integration.zig` against the real `claude` binary. No mocks.
+- **MCP tests:** `node --test test/mcp.test.mjs tests/prop/mcp_fuzz.mjs`
+  covers prompt delivery, daemon lifecycle, timeouts and both stdio framing
+  modes. The property suite imports `tests/prop/mcp_framing_prop.mjs`.
 - **JS supply-chain tests:** `node --test .smithers/tests/install-checksum.test.mjs tests/prop/js_supplychain_prop.mjs`
   fuzzes `parseSha256Sums`/`verifyChecksum`, the launcher, and the
   `publish.mjs` version checks (`parseVersionsFromText`,

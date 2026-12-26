@@ -50,6 +50,7 @@ In one-shot mode (`src/driver.zig`):
 1. `settleBeforePrompt()` detects `--resume`, `-r`, `--continue`, or `-c` and waits for `400 ms` of PTY silence (capped at `6000 ms`) while Ink repaints the restored history.
 2. Right before typing the new prompt, the driver snapshots `pre_prompt_transcript_offset = stat(transcript_path).size`.
 3. Live `stream-json` tailing starts at `pre_prompt_transcript_offset`.
-4. After `Stop`, `transcript.parseFileFromOffset()` reads only `[pre_prompt_transcript_offset..EOF)`. If no new assistant message appears in that slice, it returns `NoAssistantMessage` instead of returning an older turn.
+4. After `Stop`, the driver reads `[pre_prompt_transcript_offset..EOF)` from the same open file that the tailer uses. A completed assistant message can return empty text with the current turn's token counts.
+5. A changed path, file replacement or truncation invalidates the old cursor. The driver takes the new file's observed size as a baseline and waits for a matching user record appended after it. If that boundary remains unknown, it uses Stop text when available.
 
 In daemon mode (`src/daemon.zig`), when `opts.resume_session != null` or `opts.cont == true`, the transcript `Tailer` seeks to the file's existing EOF on first open so historical turns are not re-emitted to stdout.

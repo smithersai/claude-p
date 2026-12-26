@@ -11,9 +11,9 @@
       "document": ".smithers/wiki/pages/index.md",
       "sha256": "32deb96e11239108c2aa113300e4a47061c71c067f251972fc242685d7d8df07",
       "inputs": {
-        "README.md": "41c1ead1b0f920059385fa5c00cc7c0ce9a65281996ab20f382e3e7e5e0825e3",
-        "SPEC.md": "7e7e6667ccbfde0538dcc0cec4a29fc25379b4e5ab742ebfee16b2cd9c9dae14",
-        "CLAUDE.md": "a6cc00acc2ffd38a0b01ad35692d82edbe9b91b12e915487794c304a50f34e30",
+        "README.md": "2d4ea12078ca6542102c857432394c8addbfa0a53ed52767278b14fee32e5128",
+        "SPEC.md": "4f00963851e7b8d23381a6a74f3cc147c98e90c432b794b70b6aef6c190f07ef",
+        "CLAUDE.md": "303d1e1ff0a6ceea981e3ad63449545424fa6ac0f7d7a16a8a396de525203bd9",
         "build.zig": "e2bb9215ffe3ca48a8edc245eab0ff5248c1ebfb5dc42a4838ad6c3637e50010",
         "src/root.zig": "6bab10da522d09f25bc9abe9f3942316b0e48f84b0b50dd5db7527d10c99b886"
       }
@@ -27,7 +27,7 @@
       "inputs": {
         "src/terminal.zig": "3b81baf0924eb4b8d339c157f7cd8281f5c46bd4121a12a022a43fb6eff80068",
         "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca",
-        "build.zig.zon": "04d6e7f9ecb6e346ed40260808fa9099d88083c8505ade2161562b70de40f5c0"
+        "build.zig.zon": "99b464b16f90ab404fdc496499c29ad8493d755f9e8033986bc8c6343406ada8"
       }
     },
     {
@@ -38,7 +38,7 @@
       "sha256": "85121a19e013cac83f6f84e397d8c55f7d4395465121b7058a88e731e89227bc",
       "inputs": {
         "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca",
-        "src/args.zig": "c5422cf777fdabdbc36382bdae3d0e10b6919eea99ca351f63df0cf2eeea4f57"
+        "src/args.zig": "2a82c2410397e30fb6b027445e6e113bb24d542f0e1dcf9858782bb8aa3b8a8e"
       }
     },
     {
@@ -48,7 +48,7 @@
       "document": ".smithers/wiki/pages/hook-relay-and-fifo.md",
       "sha256": "9cf70b557e23849ca405e339c95edc65596e10d883f119976e581881f4a7fd28",
       "inputs": {
-        "src/hook.zig": "692c28753830c20bb57f92d1164e08878ab927cd1ab61a3d1f3357eb0dc0e008",
+        "src/hook.zig": "22385ccb046a18b8406d8f57b74de53e7c309c380b88c00614dfd2f5d4159126",
         "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca"
       }
     },
@@ -57,9 +57,9 @@
       "title": "Transcript Parsing, Resume Offset Isolation, and Stop Races",
       "kind": "subsystem",
       "document": ".smithers/wiki/pages/transcript-and-streaming.md",
-      "sha256": "cf922251d783d2310805cb0b1addd90f2b7bf778a0ce86457ca7ebd4b9c04d39",
+      "sha256": "865783df54d8d007addc8fdd767d11079abcc77c09a86b8d6915a47924ba2c55",
       "inputs": {
-        "src/transcript.zig": "1f0e54e824d8da4ebfac6ce729e5331d4775c60da2fc6b79b182ebb5e61c3c62",
+        "src/transcript.zig": "62c5467faf8feff637f741ed792bde5be7816443057d61a31b626eb821b61c22",
         "src/stream.zig": "9688045f340acd232241b510204b6d32261ae59279191eb29ccd9400778cf864",
         "src/emit.zig": "aa50c3a2608cab832145e2e5c2937bd0eb20a091b23fe01c8e4b4d751f041d0a"
       }
@@ -69,10 +69,10 @@
       "title": "Multi-Turn NDJSON Daemon Protocol",
       "kind": "subsystem",
       "document": ".smithers/wiki/pages/daemon-protocol.md",
-      "sha256": "9105654cdc90d062c914a0621157dd8025925a3969662a24aa1926769e45b89d",
+      "sha256": "3ab7c64e14d1d6a5c7f5aca10f8140fbc5b88b55963421b7540ef73db8dcdfcc",
       "inputs": {
         "src/daemon.zig": "c300a95f15c4bb3b964469a65e10ea6e16ff28817c1c06b392d4d1c5c44e1bdc",
-        "src/main.zig": "001685067e49bf3141b50bed2ecfd6ad31989439f0e33b81f47f55db0e8482f9",
+        "src/main.zig": "f192d7e29e42b8d57183028bc6c6982470a0fa3c789bd01a401d49fcc1fc4061",
         "src/emit.zig": "aa50c3a2608cab832145e2e5c2937bd0eb20a091b23fe01c8e4b4d751f041d0a"
       }
     },
@@ -81,13 +81,13 @@
       "title": "Supply-Chain Trust Root and Automated Releases",
       "kind": "operations",
       "document": ".smithers/wiki/pages/supply-chain-and-releases.md",
-      "sha256": "9b0c5f16296e5243afb4a93e2060d72e7f6d9f74f86e293f8d1d3ab85a67261d",
+      "sha256": "363552e69e64e4db104a32bc2a798d196a7d464132b56e0006213c13fe4982e5",
       "inputs": {
         "package.json": "1fac660b4b65eae69b6109bb9e286443e0370d706c8379f906091969efa5b4d3",
-        "bin/claude-p.js": "3a7427f1fa020ddd013c387b164d9075ef5b11beda6e18ef518da3456e5dd813",
-        "scripts/install.js": "4d110b8e9f8351cf179128bfc5bd3925480f4e36acda94907ebaeaf66bca3815",
-        "scripts/publish.mjs": "8fd1c951710c86023bba8222895675419124253bcc5d21b6e8acd902b35245fa",
-        ".github/workflows/release.yml": "1806e5423214c197b1a617c946fdbe8de941c6bb2dd575cbf1981a6f0f7f12fc"
+        "bin/claude-p.js": "f24daa44b32ce16e1b9e3bf06a81413f316f4bbef1c01570d287766c7f47fd27",
+        "scripts/install.js": "eb1b623df38da6a9c920284c737b81fe038d82478385ba3c9a09308f205ceb48",
+        "scripts/publish.mjs": "bdb671015af76521505f764e63cddc36ec08366bde20b234da94117a470db699",
+        ".github/workflows/release.yml": "4089ff14e2cbfface828b06af407dd676b0a16701053a85a732ca80f2df7a942"
       }
     },
     {
@@ -111,7 +111,7 @@
       "sha256": "3cce61aea53553e1a42b232207b1429c98d1af995a9c14675e784146632bd18f",
       "inputs": {
         ".smithers/WORKSPACE.ts": "8871f00efe67180a608bac58307301daeb41ef8d433f6ae05b99884b0677ad61",
-        ".smithers/PACKAGE.ts": "72da51a8f7908a85a126810e6937ad1fbdbe8282fa50a0b040f4a70c2ef34523",
+        ".smithers/PACKAGE.ts": "9a2673a06cf1619a887806fb02a460dfa3c504a28797acc93c699f86f86107dc",
         ".smithers/FACTORY.ts": "c35e7ed9676ef99ae3c6615c9633ded53756bcf45d4db1c2489a54e2dbf1e3b8",
         ".smithers/trust-policy.json": "3c1b69e81eca95bccaed51be6f0fd69fa713ff39907772ba8fcfa52c8f3180e9"
       }
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "97a352d6a44bdf06f8a23fce94dee426964b34e35241a44920c88dab1b5285a6"
+  "digest": "93348a6f308b89bfa59217fefcd0fd359f2797de34d1dca5e46db2fcd8f2825a"
 }

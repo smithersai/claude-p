@@ -212,6 +212,8 @@ fn parseKnownFlag(
             if (idx.* >= argv.len) return fail(diag, a, ParseError.MissingValue);
             break :blk argv[idx.*];
         };
+        if (value_flag_table[m.index].flag == .input_file and v.len == 0)
+            return fail(diag, "--input-file", ParseError.MissingValue);
         applyValue(allocator, opts, value_flag_table[m.index].flag, v) catch |err| {
             if (err != ParseError.OutOfMemory) diag.offending = v;
             return err;
@@ -524,4 +526,9 @@ test "parse: --permission-mode is explicit" {
     var opts = try parse(testing.allocator, &.{ "--permission-mode", "acceptEdits", "hi" });
     defer opts.deinit(testing.allocator);
     try testing.expectEqualStrings("acceptEdits", opts.permission_mode.?);
+}
+
+test "empty input paths are missing values" {
+    try testing.expectError(ParseError.MissingValue, parse(testing.allocator, &.{"--input-file="}));
+    try testing.expectError(ParseError.MissingValue, parse(testing.allocator, &.{ "--input-file", "" }));
 }

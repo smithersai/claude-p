@@ -81,13 +81,17 @@ If `claude-p` is installed globally (`npm install -g claude-p`), invoke `"comman
 
 | Tool | Purpose |
 | --- | --- |
-| `claude_p_run` | Run a one-shot prompt via `claude-p --output-format json` (`prompt`, `stdin`, `cwd`, `model`, `timeoutSec`, `resume`, `continueSession`, `dangerouslySkipPermissions`, `extraArgs`). |
+| `claude_p_run` | Run a one-shot prompt via `claude-p --output-format json` (`prompt`, `stdin`, `cwd`, `model`, `timeoutSec`, `resume`, `continueSession`, `dangerouslySkipPermissions`, `extraArgs`). An MCP cancel (`notifications/cancelled`) stops the run and sends no response; `SIGINT`, `SIGTERM`, or `SIGHUP` to the server also stops it. Closing stdin lets it finish. |
 | `claude_p_daemon_start` | Start a named `claude-p daemon` NDJSON session and wait for `system/init`. |
-| `claude_p_daemon_send` | Send a follow-up turn to an active daemon session and return the turn `result` envelope (optionally with bounded transcript `events`). |
+| `claude_p_daemon_send` | Send a follow-up turn to an active daemon session and return the turn `result` envelope (optionally with bounded transcript `events`). On timeout it interrupts the turn and discards its late result; the next send waits for that turn to end, and the daemon is stopped if it does not end within 10 s (longer for multi-megabyte prompts). |
 | `claude_p_daemon_interrupt` | Send `{"type":"interrupt"}` to a busy daemon session so it returns to idle. |
 | `claude_p_daemon_list` | List active and exited daemon sessions managed by the MCP process. |
 | `claude_p_daemon_stop` | Close stdin cleanly (or `force: true` for immediate `SIGTERM`) and tear down a session. |
 | `claude_p_help` | Return verified CLI flags, NDJSON daemon protocol, exit codes, and MCP reference (`topic`: `all` \| `cli` \| `daemon` \| `exit-codes` \| `mcp`). |
+
+`claude_p_run` passes prompts up to 64 KiB as a positional argument. Larger prompts share a 16 MiB stdin limit with any supplied context. The adapter strips trailing CR and LF from the context and inserts a blank line before the prompt if any context remains. It rejects a large prompt ending in CR or LF because the CLI would trim those bytes. A native exit of `124` and an adapter timeout both set `timedOut: true`.
+
+The daemon adapter retries an interrupt while the same turn remains busy. A result line larger than 16 MiB returns `daemon_result_too_large`. Oversized transcript events set `eventsTruncated` and count toward `eventCount`. After a session-ending error, start a new session before submitting more work.
 
 ### Resources & Prompts
 

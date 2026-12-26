@@ -72,7 +72,7 @@ Refused in both bare and `<flag>=<value>` forms (plus bundled short `-p` like `-
 
 ## Multi-Turn NDJSON Daemon (`claude-p daemon [OPTIONS]`)
 
-Keeps one interactive `claude` PTY alive across multiple turns. Always emits `stream-json` NDJSON on stdout; rejects positional `PROMPT`, `--input-file`, and `--output-format`.
+Keeps one interactive `claude` PTY alive across multiple turns. Always emits `stream-json` NDJSON on stdout; rejects positional `PROMPT`, `--input-file`, and `--output-format text`/`json`.
 
 ### Stdin Frames (Client → Daemon, max 16 MiB/line, queue cap 64 prompts / 64 MiB)
 
@@ -106,13 +106,15 @@ Zero-dependency Node `>= 18` JSON-RPC 2.0 MCP stdio server (supports both newlin
 
 ### Tools
 
-- `claude_p_run` — One-shot prompt via `claude-p --output-format json` (`prompt`, `stdin`, `cwd`, `model`, `timeoutSec`, `resume`, `continueSession`, `dangerouslySkipPermissions`, `extraArgs`). Strips dangerous permission-bypass flags from `extraArgs` unless `dangerouslySkipPermissions: true` and redacts secrets from stderr.
+- `claude_p_run` — One-shot prompt via `claude-p --output-format json` (`prompt`, `stdin`, `cwd`, `model`, `timeoutSec`, `resume`, `continueSession`, `dangerouslySkipPermissions`, `extraArgs`). Strips dangerous permission-bypass flags from `extraArgs` unless `dangerouslySkipPermissions: true` and redacts secrets from stderr. An MCP cancel (`notifications/cancelled`) stops the run and sends no response; `SIGINT`, `SIGTERM`, or `SIGHUP` to the server also stops it. Closing stdin lets it finish.
 - `claude_p_daemon_start` — Start a named `claude-p daemon` session (`sessionName`, `cwd`, `model`, `timeoutSec`, `idleTimeoutSec`, `transcriptIdleTimeoutSec`, `resume`, `continueSession`, `dangerouslySkipPermissions`) and wait for `system/init`.
-- `claude_p_daemon_send` — Send a user turn to an active daemon (`sessionName`, `prompt`, `timeoutSec`, `includeEvents`) and return the per-turn `result` envelope.
+- `claude_p_daemon_send` — Send a user turn to an active daemon (`sessionName`, `prompt`, `timeoutSec`, `includeEvents`) and return the per-turn `result` envelope. On timeout it interrupts the turn and discards its late result; the next send waits for that turn to end. If it does not end within 10 s (longer for multi-megabyte prompts), the daemon is stopped and must be started again.
 - `claude_p_daemon_interrupt` — Send `{"type":"interrupt"}` to a busy daemon session.
 - `claude_p_daemon_list` — List all managed daemon sessions with status, `sessionId`, PID, and `turnsCompleted`.
 - `claude_p_daemon_stop` — Close stdin cleanly (or `force: true` for immediate `SIGTERM`) and tear down a daemon session.
 - `claude_p_help` — Return verified CLI, daemon protocol, exit-code, or MCP documentation (`topic`: `all` | `cli` | `daemon` | `exit-codes` | `mcp`).
+
+`claude_p_run` passes prompts up to 64 KiB as a positional argument. Larger prompts share a 16 MiB stdin limit with any supplied context. The adapter strips trailing CR and LF from the context and inserts a blank line before the prompt if any context remains. It rejects a large prompt ending in CR or LF because the CLI would trim those bytes. A native exit of `124` and an adapter timeout both set `timedOut: true`.
 
 ### Resources & Prompts
 

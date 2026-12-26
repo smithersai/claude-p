@@ -114,11 +114,10 @@ pub const DaemonLoop = struct {
                     }
                 }
                 try self.transcript.observePath(self.allocator, ev.payload);
-                self.prompt_acked = true;
-                if (self.pending_paste) |paste| if (paste.is_reinject) {
-                    try paste.cancel(self.session);
-                    self.pending_paste = null;
-                };
+                if (self.pending_stop) |stop| {
+                    if (stop.quarantined) turn.clearStop(self.allocator, &self.pending_stop);
+                }
+                try self.acknowledge();
             },
             .permission_request => try self.handlePermissionRequest(ev.payload),
             .stop, .stop_failure => try self.handleStopHook(ev),
@@ -127,9 +126,29 @@ pub const DaemonLoop = struct {
         return null;
     }
 
+    fn acknowledge(self: *DaemonLoop) !void {
+        self.prompt_acked = true;
+        try self.cancelRetry();
+    }
+
+    fn cancelRetry(self: *DaemonLoop) !void {
+        if (self.pending_paste) |paste| if (paste.is_reinject) {
+            try paste.cancel(self.session);
+            self.pending_paste = null;
+        };
+    }
+
+    fn refreshAcceptance(self: *DaemonLoop) !void {
+        const prompt = self.active_prompt.?;
+        self.transcript.refresh(self.allocator, prompt, self.injections > 0 or self.prompt_acked);
+        if (!self.prompt_acked and self.injections > 0 and self.transcript.accepted(self.allocator, prompt))
+            try self.acknowledge();
+    }
+
     fn handlePermissionRequest(self: *DaemonLoop, payload: []const u8) !void {
         std.debug.assert(@intFromPtr(self.session) != 0);
-        const allow = self.state == .busy and self.injections > 0 and
+        const started = if (self.pending_paste) |paste| paste.chunker.pos > 0 else false;
+        const allow = self.state == .busy and (self.injections > 0 or started) and
             !driver_mod.hasExtraHook(self.opts.extra_hooks, "PermissionRequest");
         if (!allow) return;
         if (self.pending_paste) |paste| try paste.cancel(self.session);
@@ -156,12 +175,21 @@ pub const DaemonLoop = struct {
     }
 
     fn handleStopHook(self: *DaemonLoop, ev: hook_mod.HookLine) !void {
-        if (!protocol.stopBelongsToTurn(self.state, self.prompt_acked)) return;
+        if (self.state != .busy or (!self.prompt_acked and self.injections == 0)) return;
         std.debug.assert(self.active_prompt != null);
-        try self.transcript.observePath(self.allocator, ev.payload);
-        self.transcript.refresh(self.allocator, self.active_prompt.?, true);
+        try self.cancelRetry();
+        try self.refreshAcceptance();
+        // After an interrupt a late hook can belong to the abandoned turn.
+        // Do not adopt its path, consume its summaries or return its text.
+        const quarantine = self.after_interrupt and !self.prompt_acked;
+        if (!quarantine) {
+            try self.transcript.observePath(self.allocator, ev.payload);
+            try self.refreshAcceptance();
+            const replacing = if (self.pending_stop) |stop| !stop.quarantined else false;
+            self.transcript.scan.begin(self.transcript.size, replacing);
+        }
         turn.clearStop(self.allocator, &self.pending_stop);
-        if (ev.event == .stop_failure) {
+        if (self.prompt_acked and ev.event == .stop_failure) {
             try turn.emitTurnResult(
                 self.allocator,
                 self.stdout,
@@ -180,8 +208,8 @@ pub const DaemonLoop = struct {
         self.pending_stop = .{
             .payload = try self.allocator.dupe(u8, ev.payload),
             .deadline = @as(i128, monotonicNs()) + driver_mod.stopConfirmationNs(self.opts.extra_hooks),
-            .inode = self.transcript.inode,
-            .scan_pos = self.transcript.size,
+            .failed = ev.event == .stop_failure,
+            .quarantined = quarantine,
         };
     }
 
@@ -213,8 +241,7 @@ pub const DaemonLoop = struct {
     fn updateBusyTranscript(self: *DaemonLoop, before_size: u64) !void {
         if (self.state != .busy) return;
         std.debug.assert(self.active_prompt != null);
-        const can_recover = self.prompt_acked and !self.transcript.initial_resume;
-        self.transcript.refresh(self.allocator, self.active_prompt.?, can_recover);
+        try self.refreshAcceptance();
         if (self.transcript.size > before_size) self.last_transcript_advance_ns = monotonicNs();
         if (self.transcript.tailer) |*t| {
             const before = t.pos;
@@ -222,17 +249,31 @@ pub const DaemonLoop = struct {
             if (t.pos > before) self.last_transcript_advance_ns = monotonicNs();
         }
         if (self.pending_stop) |*stop| {
-            const status = try stop.status(self.allocator, &self.transcript, self.active_prompt.?);
-            if (status == .continued) {
+            if (!protocol.stopBelongsToTurn(self.state, self.prompt_acked) or stop.quarantined) {
+                const budget: i128 = driver_mod.prompt_accept_timeout_ms * std.time.ns_per_ms;
+                if (monotonicNs() < @max(stop.deadline, self.typed_ns + budget)) return;
+                // A dropped submit plus an unowned Stop must not hang or retry
+                // a prompt that may already have run.
+                const age = self.currentAge(monotonicNs());
+                try protocol.writeError(self.allocator, self.stdout, "prompt_not_accepted", self.sid(), age);
                 turn.clearStop(self.allocator, &self.pending_stop);
-            } else if (status == .confirmed or monotonicNs() >= stop.deadline) {
+                self.interrupt_deadline_ns = null;
+                self.after_interrupt = true;
+                self.state = .idle;
+                return;
+            }
+            const status = try stop.status(self.allocator, &self.transcript, self.active_prompt.?);
+            const expired = monotonicNs() >= stop.deadline;
+            if (status == .continued or (status == .none and expired and self.transcript.scan.activity)) {
+                turn.clearStop(self.allocator, &self.pending_stop);
+            } else if (status == .confirmed or expired) {
                 try turn.emitTurnResult(
                     self.allocator,
                     self.stdout,
                     &self.transcript,
                     self.active_prompt.?,
                     stop.payload,
-                    false,
+                    stop.failed,
                     self.turn_start_ns,
                     self.sid(),
                 );
@@ -376,11 +417,9 @@ pub const DaemonLoop = struct {
             }
             return;
         }
-        if (self.pending_paste != null) return;
-        const advanced = if (self.transcript.tailer) |t| t.pos > self.transcript.start.? else false;
-        const accepted = self.prompt_acked or (!self.after_interrupt and advanced);
+        if (self.pending_paste != null or self.pending_stop != null) return;
         const since_typed: i64 = @intCast(protocol.elapsedMs(self.typed_ns, now_ns));
-        switch (driver_mod.promptWatchdogAction(accepted, self.injections, since_typed)) {
+        switch (driver_mod.promptWatchdogAction(self.prompt_acked, self.injections, since_typed)) {
             .wait => {},
             .reinject => {
                 self.session.writeInput("\x15") catch |err| {
@@ -476,7 +515,8 @@ pub const DaemonLoop = struct {
                 driver_mod.clearInterrupt();
                 return 130;
             }
-            driver_mod.flushPendingToPty(self.shared, self.session);
+            const paste_open = if (self.pending_paste) |p| p.stage == .chunks and p.chunker.pos > 0 else false;
+            if (!paste_open) driver_mod.flushPendingToPty(self.shared, self.session);
             if (self.state == .waiting_for_ready) {
                 driver_mod.maybeHandleStartupDialogs(self.drv_opts, self.trace_start, self.shared, self.session);
                 if (self.shared.dialog.refused != .none) {
@@ -602,7 +642,7 @@ test "DaemonLoop.handleHookEvent: UserPromptSubmit rejects truncated prompt" {
     try testing.expect(std.mem.indexOf(u8, aw.written(), "prompt_truncated") != null);
 }
 
-test "DaemonLoop.handleHookEvent: Stop ignored until prompt_acked" {
+test "DaemonLoop.handleHookEvent: Stop ignored before first Enter" {
     var aw: std.Io.Writer.Allocating = .init(testing.allocator);
     defer aw.deinit();
     var sh: driver_mod.SharedState = .{ .session = undefined, .debug = false };
@@ -704,14 +744,73 @@ test "DaemonLoop: updateBusyTranscript emits confirmed pending stop" {
         .pending_stop = .{
             .payload = try testing.allocator.dupe(u8, "{\"last_assistant_message\":\"done\"}"),
             .deadline = 0,
-            .inode = null,
-            .scan_pos = 0,
         },
+        .prompt_acked = true,
     };
     defer loop.deinit();
     try loop.updateBusyTranscript(0);
     try testing.expectEqual(State.idle, loop.state);
     try testing.expect(std.mem.indexOf(u8, aw.written(), "\"result\":\"done\"") != null);
+}
+
+test "DaemonLoop: StopFailure waits for a fresh user record when the submit hook is missing" {
+    const a = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const user = "{\"type\":\"user\",\"message\":{\"content\":\"again\"}}\n";
+    const answer = "{\"type\":\"assistant\",\"message\":{\"content\":\"draft\",\"usage\":{\"output_tokens\":4}}}\n";
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t", .data = user });
+    var aw: std.Io.Writer.Allocating = .init(a);
+    defer aw.deinit();
+    var sh: driver_mod.SharedState = .{ .session = undefined, .debug = false };
+    var loop: DaemonLoop = .{
+        .allocator = a,
+        .stdout = &aw.writer,
+        .shared = &sh,
+        .state = .busy,
+        .active_prompt = try a.dupe(u8, "again"),
+        .injections = 1,
+        .typed_ns = monotonicNs(),
+    };
+    defer loop.deinit();
+    loop.transcript.path = try platform.realPathAlloc(tmp.dir, "t", a);
+    loop.transcript.begin(a, false);
+    _ = try loop.handleHookEvent(.{
+        .event = .stop_failure,
+        .payload = "{\"last_assistant_message\":\"  \",\"error\":{\"message\":\"busy\"}}",
+    });
+    try loop.updateBusyTranscript(user.len);
+    try testing.expect(!loop.prompt_acked and loop.pending_stop != null);
+    try testing.expectEqual(0, aw.written().len);
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t", .data = user ++ user ++ answer });
+    try loop.updateBusyTranscript(user.len);
+    try testing.expectEqual(State.idle, loop.state);
+    try testing.expectEqual(1, std.mem.count(u8, aw.written(), "\"type\":\"user\""));
+    try testing.expect(std.mem.indexOf(u8, aw.written(), "\"result\":\"busy\"") != null);
+    try testing.expectEqual(2, std.mem.count(u8, aw.written(), "\"output_tokens\":4"));
+}
+
+test "DaemonLoop: an unowned Stop expires explicitly without reinjection" {
+    var aw: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer aw.deinit();
+    var sh: driver_mod.SharedState = .{ .session = undefined, .debug = false };
+    var loop: DaemonLoop = .{
+        .allocator = testing.allocator,
+        .stdout = &aw.writer,
+        .shared = &sh,
+        .state = .busy,
+        .after_interrupt = true,
+        .injections = 1,
+        .active_prompt = try testing.allocator.dupe(u8, "again"),
+    };
+    defer loop.deinit();
+    _ = try loop.handleHookEvent(.{ .event = .stop, .payload = "{\"last_assistant_message\":\"old\"}" });
+    loop.pending_stop.?.deadline = 0;
+    try loop.updateBusyTranscript(0);
+    try testing.expectEqual(State.idle, loop.state);
+    try testing.expectEqual(1, loop.injections);
+    try testing.expect(std.mem.indexOf(u8, aw.written(), "prompt_not_accepted") != null);
+    try testing.expect(std.mem.indexOf(u8, aw.written(), "old") == null);
 }
 
 test "DaemonLoop: updateBusyTranscript is a no-op while idle" {

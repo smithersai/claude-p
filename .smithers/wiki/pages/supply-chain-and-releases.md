@@ -6,10 +6,10 @@ flowchart LR
   AutoRel --> Tag["Create Annotated Tag v<version>"]
   Tag --> Rel[".github/workflows/release.yml"]
   Rel --> Cross["4-Target Zig 0.17.1 Cross-Compile"]
-  Cross --> Sums["Generate SHA256SUMS + checksums.json"]
+  Cross --> Sums["Generate SHA256SUMS, checksums.json and build.json"]
   Sums --> Smoke["macOS arm64 Native Binary Smoke Test"]
   Smoke --> GH["GitHub Release (verify digests, never overwrite)"]
-  Smoke --> NPM["npm publish --provenance (staged private dir)"]
+  GH --> NPM["npm publish --provenance (staged private dir)"]
 ```
 
 ## Version Lockstep
@@ -30,7 +30,7 @@ During `postinstall`, `scripts/install.js` enforces strict integrity checks:
 
 ## Merge-Triggered Release Automation
 
-Merging a version bump into `main` from Smithers Cloud automatically triggers `.github/workflows/auto-release.yml`, which verifies version lockstep, tests, and audit gates before creating tag `v<version>`. That tag invokes `.github/workflows/release.yml` (cross-compiling `aarch64-macos`, `x86_64-macos`, `x86_64-linux-musl`, and `aarch64-linux-musl`, verifying the macOS binary, publishing the GitHub Release, and running `npm publish --provenance`). Maintainers can also drive the durable `.smithers/flows/release/flow.ts` flow with `HumanTask` approval.
+Merging a version bump into `main` from Smithers Cloud automatically triggers `.github/workflows/auto-release.yml`, which verifies version lockstep, tests, and audit gates before creating tag `v<version>`. That tag invokes `.github/workflows/release.yml` (cross-compiling `aarch64-macos`, `x86_64-macos`, `x86_64-linux-musl`, and `aarch64-linux-musl`, verifying the macOS binary, publishing the GitHub Release, and running `npm publish --provenance`). The `--from-assets` steps check the version, revision and digest of `SHA256SUMS` against `build.json` from the build job. The Smithers release flow checks the requested version before `HumanTask` approval and passes it to both publishing steps.
 
 ## Related Wiki Pages
 

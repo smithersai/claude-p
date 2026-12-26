@@ -1823,3 +1823,58 @@ test("publish.mjs: parseVersionsFromText, checkVersionAgreement, and parsePublis
     assert.equal(flags["dry-run"], true, ctx);
   }
 });
+
+test("source install prioritizes required SHA256SUMS when both downloads return 404", async () => {
+  for (const sumsFirst of [true, false]) {
+    await withTempRoot(async (root) => {
+      const fetch = async (url) => {
+        if (url.endsWith("SHA256SUMS") !== sumsFirst) await new Promise((resolve) => setImmediate(resolve));
+        throw Object.assign(new inst.NetworkError("HTTP 404"), { statusCode: 404 });
+      };
+      const run = () => inst.install({ root, version: pkgVersion, fetch, env: {} });
+      await rejectsChecksum(run(), "both missing");
+      assert.equal(await inst.main({ run, env: {}, supported: true }), 1);
+    });
+  }
+});
+
+test("assets must match producer version, revision, sums, and any existing manifest", async () => {
+  await withTempRoot(async (dir) => {
+    const id = { version: "0.2.0", revision: SHA_A };
+    let sums = "";
+    for (const platform of ["linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64"]) {
+      const name = "claude-p-" + platform + ".gz";
+      const bytes = zlibGzip(Buffer.from(platform));
+      fs.writeFileSync(path.join(dir, name), bytes);
+      sums += refSha256(bytes) + "  " + name + "\n";
+    }
+    fs.writeFileSync(path.join(dir, "SHA256SUMS"), sums);
+    assert.throws(() => pub.writeChecksums(dir, id, true), /build.json/);
+    pub.writeChecksums(dir, id, false);
+    const file = path.join(dir, "checksums.json");
+    const before = fs.readFileSync(file, "utf8");
+    assert.throws(() => pub.writeChecksums(dir, { ...id, version: "0.2.1" }, true), /version/);
+    assert.throws(() => pub.writeChecksums(dir, { ...id, revision: SHA_B }, true), /revision/);
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+    assert.doesNotThrow(() => pub.writeChecksums(dir, id, true));
+    fs.writeFileSync(file, before.replace("0.2.0", "0.1.3"));
+    assert.throws(() => pub.writeChecksums(dir, id, true), /0.1.3/);
+    fs.writeFileSync(path.join(dir, "SHA256SUMS"), sums + "\n");
+    assert.throws(() => pub.writeChecksums(dir, id, true), /SHA256SUMS/);
+  });
+});
+
+test("standalone npm requires a remote tag and all published assets at staged digests", () => {
+  const local = { "checksums.json": "manifest", "claude-p-linux-x64.gz": "linux", SHA256SUMS: "sums" };
+  const verify = (remote, tag = SHA_A) =>
+    pub.verifyNpmRelease("v0.2.0", tag, local, () => remote);
+  assert.throws(() => verify(local, null), /remote tag/);
+  assert.throws(() => verify({}), /missing/);
+  for (const name of Object.keys(local)) {
+    assert.throws(() => verify({ ...local, [name]: "different" }), /immutable/);
+    const missing = { ...local };
+    delete missing[name];
+    assert.throws(() => verify(missing), /missing/);
+  }
+  assert.doesNotThrow(() => verify(local));
+});

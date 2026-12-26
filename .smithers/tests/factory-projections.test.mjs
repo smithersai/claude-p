@@ -322,3 +322,71 @@ test("a deleted factory.json policy key or entry is reported stale", () => {
     }
   }
 });
+
+import { spawnSync } from "node:child_process";
+
+// Exercise the real check paths in an isolated fixture with no jj or Uphill.
+function generatorFixture(t, files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-p-generator-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const write = (name, data) => {
+    const file = path.join(dir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, data);
+  };
+  for (const file of files) write(file, fs.readFileSync(path.resolve(SMITHERS_DIR, "..", file)));
+  function run(...args) {
+    return spawnSync(process.execPath, args, {
+      cwd: dir, encoding: "utf8", env: { PATH: "", GITHUB_SHA: "fixture" },
+    });
+  }
+  return { write, run };
+}
+
+test("strict audit rejects absent and fractional scores before display rounding", (t) => {
+  const generator = ".smithers/audit/generate-lighthouse.mjs";
+  const { run, write } = generatorFixture(t, [generator, ".smithers/trust-policy.json", "package.json"]);
+  const check = (categories, changes = []) => {
+    write(".uphill/report.json", JSON.stringify({ categories, changes }));
+    return run(generator, "--strict", "--no-run", "--skip-docs");
+  };
+  const correctness = { name: "correctness", score: 90 };
+  const factory = { name: "factory", score: 100 };
+  assert.equal(check([correctness, factory]).status, 0);
+  for (const categories of [
+    [], [correctness], [factory], [correctness, { name: "factory" }],
+    [{ ...correctness, score: null }, factory], [{ ...correctness, score: 89.9 }, factory],
+    [correctness, { ...factory, score: 99.9 }],
+  ]) assert.match(check(categories).stderr, /audit \(--strict\): FAILED/);
+  assert.match(check([correctness, factory], [{ regressed: true }]).stderr, /regression/);
+});
+
+test("wiki check compares the generated page including its body", (t) => {
+  const script = ".smithers/flows/wiki/sync-wiki.mjs";
+  const { run, write } = generatorFixture(t, [script]);
+  write(".smithers/coding-project.json", JSON.stringify({
+    repository: "fixture", pages: [{ id: "page", title: "Page", document: "page.md", purpose: "Example" }],
+  }));
+  write("page.md", "# Page\n\nOriginal\n");
+  assert.equal(run(script, "--write").status, 0);
+  assert.equal(run(script, "--check").status, 0);
+  write("docs/src/content/docs/wiki/page.mdx", "stale\n");
+  assert.match(run(script, "--check").stderr, /stale/);
+});
+
+test("offline history check rejects stale metadata and rendered history", (t) => {
+  const generator = ".smithers/flows/mythical-history/generate.mjs";
+  const archive = ".smithers/history/history.json";
+  const chronicle = ".smithers/history/CHRONICLE.md";
+  const docs = "docs/src/content/docs/history/index.mdx";
+  const { run, write } = generatorFixture(t, [generator, archive, chronicle, docs, "package.json"]);
+  const check = () => run(generator, "--check");
+  const clean = check();
+  assert.equal(clean.status, 0, clean.stderr);
+  const data = fs.readFileSync(path.join(SMITHERS_DIR, "..", archive));
+  write(archive, JSON.stringify({ ...JSON.parse(data), currentVersion: "0.0.0" }));
+  assert.notEqual(check().status, 0);
+  write(archive, data);
+  write(chronicle, "stale\n");
+  assert.notEqual(check().status, 0);
+});

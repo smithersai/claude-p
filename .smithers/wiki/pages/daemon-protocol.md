@@ -25,6 +25,8 @@ sequenceDiagram
 - **Outbound protocol rejections:** Non-turn errors (`invalid_json`, `unsupported_frame_type`, `invalid_user_message`, `unsupported_content_block`, `stdin_line_too_large`, `fifo_line_too_large`, `queue_full`) emit `{"type":"error","error":"<reason>"}`.
 - **Outbound turn and session results:** `type:"result"` is reserved strictly for turn-ending and session-ending frames (including `claude_not_found`, `spawn_failed`, `permission_prompt_blocked`, `stop_failure`, and watchdog timeouts).
 
+After an interrupt, the daemon waits for `UserPromptSubmit` or a matching new user record before accepting a Stop for the next prompt. The transcript slice begins at that user record. A completed turn may return an empty string. If a tool is still pending and Stop supplies no answer, the daemon emits `result_unavailable`.
+
 ## Responsiveness and Dual Watchdogs
 
 1. **Incremental paste:** `PendingPaste` in `src/daemon/paste.zig` (re-exported by `src/daemon/turn.zig`) writes one `PasteChunker` chunk per loop tick instead of blocking, so `ping` replies within milliseconds and `interrupt` can abort mid-paste.
@@ -37,3 +39,13 @@ sequenceDiagram
 - [[index]]
 - [[startup-dialogs-and-paste]]
 - [[transcript-and-streaming]]
+
+## Cancelling a one-shot MCP request
+
+For `claude_p_run`, send `notifications/cancelled` with the original JSON-RPC ID in `params.requestId`. The server signals only the matching process and suppresses its response. A process that ignores SIGTERM gets SIGKILL after 1.5 seconds. Closing stdin lets pending calls finish. SIGINT, SIGTERM and SIGHUP stop active one-shot processes and shut down daemons. Use `claude_p_daemon_interrupt` to interrupt a turn in a persistent session.
+
+## Timeout handling in the MCP adapter
+
+When `claude_p_daemon_send` times out, the caller gets a timeout error immediately. The session remains busy. The adapter repeats the interrupt every 250 ms until the pending turn ends and discards its result. A subsequent send waits for that cleanup before starting its own timer. If the daemon never finishes the old turn, the adapter stops it after 10 seconds plus 1 ms per 200 bytes of the original frame. Start a fresh session in that case.
+
+A `fifo_line_too_large` error does not end a turn or this cleanup, because the daemon is still running that turn. An error that rejects the prompt itself, such as `queue_full`, ends the turn at once because no `result` follows.

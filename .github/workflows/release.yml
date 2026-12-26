@@ -154,6 +154,9 @@ jobs:
         run: node scripts/publish.mjs --from-assets --skip-git --only=github
 
       - name: npm publish --provenance with bundled checksums.json
+        env:
+          # Used only for the independent gh release readback before staging.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           test -n "$ACTIONS_ID_TOKEN_REQUEST_URL"
           env -u NODE_AUTH_TOKEN -u NPM_TOKEN NPM_CONFIG_USERCONFIG=/dev/null \

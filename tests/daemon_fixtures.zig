@@ -188,6 +188,41 @@ test "daemon responds to ping within 500 ms and cancels a 64 KiB paste before En
     try testing.expect(std.mem.indexOf(u8, lines.next() orelse return error.MissingExit, "\"error\":\"child_exited\"") != null);
 }
 
+test "daemon reports a textless final message as success and a pending tool call as unavailable" {
+    const call = fixture_ready ++
+        \\printf '%s\n' '{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use"}],"usage":{"output_tokens":7}}}' >> "$file"
+        \\
+    ;
+    const end =
+        \\printf '%s\n' '{"type":"assistant","message":{"id":"m2","content":[],"usage":{"output_tokens":2}}}' >> "$file"
+        \\
+    ;
+    const stop =
+        \\printf '{}' | "$relay" Stop
+        \\exec sleep 20
+        \\
+    ;
+    const same_message =
+        \\printf '%s\n' '{"type":"assistant","message":{"id":"m1","content":"draft"}}' >> "$file"
+        \\
+    ;
+    const unavailable = "\"error\":\"result_unavailable\"";
+    const expected = [_][]const u8{ "\"subtype\":\"success\"", unavailable, unavailable };
+    const scripts = [_][]const u8{ call ++ end ++ stop, call ++ stop, call ++ same_message ++ stop };
+    for (scripts, expected, [_][]const u8{ "9", "0", "0" }) |script, status, tokens| {
+        var out: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer out.deinit();
+        try testing.expectEqual(0, try fixtureRun(script, fixture_input, &out.writer));
+        const at = std.mem.indexOf(u8, out.written(), "{\"type\":\"result\"") orelse return error.MissingResult;
+        const frame = out.written()[at..];
+        try testing.expect(std.mem.indexOf(u8, frame, status) != null);
+        try testing.expect(std.mem.indexOf(u8, frame, "\"result\":\"\"") != null);
+        try testing.expect(std.mem.indexOf(u8, frame, "\"session_id\":\"first\"") != null);
+        const usage = std.mem.indexOf(u8, frame, "\"output_tokens\":") orelse return error.MissingUsage;
+        try testing.expect(std.mem.startsWith(u8, frame[usage + "\"output_tokens\":".len ..], tokens));
+    }
+}
+
 test "daemon startup EOF and invalid frames complete without waiting for SessionStart" {
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     defer out.deinit();
@@ -282,6 +317,7 @@ test "daemon assistant continuation supersedes provisional Stop past the confirm
     try testing.expectEqual(1, std.mem.count(u8, out.written(), "\"type\":\"result\""));
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"result\":\"final\"") != null);
     try testing.expect(std.mem.indexOf(u8, out.written(), "provisional") == null);
+    try testing.expectEqual(2, std.mem.count(u8, out.written(), "\"output_tokens\":9"));
 }
 
 test "daemon confirms Stop after the current user and final assistant records flush late" {
@@ -433,16 +469,29 @@ test "daemon recovers a matched turn on rotation or truncation and skips unmatch
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"result\":\"fallback\"") != null);
     try testing.expect(transcript.initial_resume);
 
-    // Same path, new inode with a verified turn boundary.
-    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "replacement", .data = repeat(history, 4) ++ user ++ answer });
+    // A repeated historical prompt on a replacement inode is insufficient.
+    // Neither the previous scan position nor its provisional activity can carry over.
+    transcript.scan.pos = history.len;
+    transcript.scan.activity = true;
+    const prior = repeat(history, 4) ++ user ++ answer;
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "replacement", .data = prior });
     try tmp.dir.rename("replacement", tmp.dir, "log", platform.io());
     transcript.refresh(a, "active", true);
-    try testing.expectEqual(@as(?u64, history.len * 4), transcript.start);
+    try testing.expect(transcript.start == null);
+    try testing.expectEqual(@as(u64, 0), transcript.scan.pos);
+    try testing.expect(!transcript.scan.activity);
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "log", .data = prior ++ user ++ answer });
+    transcript.refresh(a, "active", true);
+    try testing.expectEqual(@as(?u64, prior.len), transcript.start);
+    try testing.expectEqual(@as(u64, prior.len), transcript.scan.pos);
     try testing.expect(!transcript.initial_resume);
     _ = try pumpTranscript(&transcript.tailer.?, &out.writer);
     const inode = transcript.inode;
 
     // Same inode, shorter file. A fresh cursor must begin at the new user entry.
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "log", .data = history });
+    transcript.refresh(a, "active", true);
+    try testing.expect(transcript.start == null);
     try tmp.dir.writeFile(platform.io(), .{ .sub_path = "log", .data = history ++ user ++ answer });
     transcript.refresh(a, "active", true);
     try testing.expectEqual(inode, transcript.inode);
@@ -462,3 +511,110 @@ test "daemon recovers a matched turn on rotation or truncation and skips unmatch
 const repeat = @import("repeat").bytes;
 
 const platform = @import("platform");
+
+test "daemon consumes persisted blocking summary before the first Stop and waits for final" {
+    const script = fixture_ready ++
+        \\printf '%s\n' '{"type":"system","subtype":"stop_hook_summary","preventedContinuation":true}' >> "$file"
+        \\printf '{"last_assistant_message":"draft"}' | "$relay" Stop
+        \\sleep 2.15
+        \\printf '%s\n' '{"type":"assistant","message":{"content":"final","usage":{"output_tokens":9}}}' >> "$file"
+        \\printf '{"stop_hook_active":true}' | "$relay" Stop
+        \\printf '%s\n' '{"type":"system","subtype":"stop_hook_summary","preventedContinuation":false}' >> "$file"
+        \\exec sleep 5
+    ;
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    try testing.expectEqual(0, try fixtureRunWithOptions(script, fixture_input, &out.writer, .{
+        .extra_hooks = &.{.{ .event = "Stop", .command = "true" }},
+    }));
+    try testing.expectEqual(1, std.mem.count(u8, out.written(), "\"type\":\"result\""));
+    try testing.expect(std.mem.indexOf(u8, out.written(), "\"result\":\"final\"") != null);
+    try testing.expectEqual(2, std.mem.count(u8, out.written(), "\"output_tokens\":9"));
+}
+
+test "daemon delayed expanded command and earlier tool activity yield to confirming summary" {
+    const script = fixture_ready ++
+        \\printf '{"last_assistant_message":"done"}' | "$relay" Stop
+        \\sleep 0.03
+        \\printf '%s\n' '{"type":"user","message":{"content":"expanded"}}' '{"type":"tool_use"}' >> "$file"
+        \\sleep 0.03
+        \\printf '%s\n' '{"type":"assistant","message":{"content":"done","usage":{"output_tokens":7}}}' >> "$file"
+        \\printf '%s\n' '{"type":"system","subtype":"stop_hook_summary","preventedContinuation":false}' >> "$file"
+        \\exec sleep 3
+    ;
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    try testing.expectEqual(0, try fixtureRun(script, "{\"type\":\"user\",\"content\":\"/cmd\"}\n", &out.writer));
+    try testing.expectEqual(2, std.mem.count(u8, out.written(), "\"output_tokens\":7"));
+}
+
+test "daemon accepts a matching post-baseline user record without a submit relay" {
+    const script = fixture_relay ++
+        \\file="$PWD/transcript"
+        \\printf '%s\n' '{"type":"user","message":{"content":"test"}}' > "$file"
+        \\printf '{"transcript_path":"%s"}' "$file" | "$relay" SessionStart
+        \\dd bs=1 count=17 of=/dev/null 2>/dev/null
+        \\printf '%s\n' '{"type":"user","message":{"content":"test"}}' '{"type":"assistant","message":{"content":"ok"}}' >> "$file"
+        \\printf '{}' | "$relay" Stop
+        \\exec sleep 3
+    ;
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    try testing.expectEqual(0, try fixtureRun(script, fixture_input, &out.writer));
+    try testing.expectEqual(1, std.mem.count(u8, out.written(), "\"type\":\"user\""));
+    try testing.expect(std.mem.indexOf(u8, out.written(), "\"result\":\"ok\"") != null);
+}
+
+test "daemon keeps DEC replies outside paste and cancels the first paste on permission" {
+    const prefix = fixture_relay ++
+        \\printf '{}' | "$relay" SessionStart
+        \\dd bs=1 count=518 of=/dev/null 2>/dev/null
+        \\
+    ;
+    const query = prefix ++
+        \\printf '\033[6n'
+        \\python3 -c 'import sys; assert sys.stdin.buffer.read(3597)==b"a"*3584+b"\033[201~\033[1;1R\r"'
+        \\printf '{}' | "$relay" UserPromptSubmit
+        \\printf '{"last_assistant_message":"ok"}' | "$relay" Stop
+        \\exec sleep 3
+    ;
+    const denied = prefix ++
+        \\printf '{}' | "$relay" PermissionRequest
+        \\python3 -c 'import sys; s=sys.stdin.buffer; c=s.read(1)
+        \\while c==b"a": c=s.read(1)
+        \\assert c+s.read(7)==b"\033[201~\025\033"
+        \\assert s.read(18)==b"\025\033[200~next\033[201~\r"'
+        \\printf '{}' | "$relay" UserPromptSubmit
+        \\printf '{"last_assistant_message":"ok"}' | "$relay" Stop
+        \\exec sleep 3
+    ;
+    const input = "{\"type\":\"user\",\"content\":\"" ++ repeat("a", 4096) ++ "\"}\n";
+    inline for (.{ query, denied }, 0..) |script, index| {
+        var out: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer out.deinit();
+        const frames = if (index == 0) input else input ++ "{\"type\":\"user\",\"content\":\"next\"}\n";
+        try testing.expectEqual(0, try fixtureRun(script, frames, &out.writer));
+        try testing.expectEqual(index, std.mem.count(u8, out.written(), "permission_prompt_blocked"));
+        try testing.expectEqual(1, std.mem.count(u8, out.written(), "\"result\":\"ok\""));
+    }
+}
+
+test "daemon ignores abandoned records and accepts the next prompt without a submit relay" {
+    const script = fixture_ready ++
+        \\printf '%s\n' '{"type":"user","message":{"content":"next"}}' >> "$file"
+        \\printf '{}' | "$relay" PermissionRequest
+        \\dd bs=1 count=19 of=/dev/null 2>/dev/null
+        \\printf '%s\n' '{"type":"assistant","message":{"content":"abandoned"}}' >> "$file"
+        \\printf '{"last_assistant_message":"abandoned"}' | "$relay" Stop
+        \\sleep 0.25
+        \\printf '%s\n' '{"type":"user","message":{"content":"next"}}' '{"type":"assistant","message":{"content":"accepted"}}' >> "$file"
+        \\printf '{}' | "$relay" Stop
+        \\exec sleep 5
+    ;
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    try testing.expectEqual(0, try fixtureRun(script, fixture_input ++ "{\"type\":\"user\",\"content\":\"next\"}\n", &out.writer));
+    try testing.expectEqual(2, std.mem.count(u8, out.written(), "\"type\":\"result\""));
+    try testing.expect(std.mem.indexOf(u8, out.written(), "abandoned") == null);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "\"result\":\"accepted\"") != null);
+}
