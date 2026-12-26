@@ -17,6 +17,9 @@ const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
 
 const MAX_RPC_BUFFER_BYTES = 20 * 1024 * 1024;
 const MAX_PROMPT_BYTES = 16 * 1024 * 1024;
+// Linux fails exec with E2BIG for any argv string of 128 KiB or more, and macOS
+// caps argv plus the environment at 1 MiB. Larger prompts go over stdin.
+const MAX_ARGV_PROMPT_BYTES = 64 * 1024;
 const MAX_STDOUT_BYTES = 4 * 1024 * 1024;
 const MAX_STDERR_BYTES = 256 * 1024;
 const MAX_DAEMON_STDERR_BYTES = 64 * 1024;
@@ -71,6 +74,9 @@ const RESERVED_WRAPPER_FLAGS = new Set([
   "--extra-hook",
   "--setting-json",
 ]);
+
+// Flags whose next token is always free text, so it may start with "-".
+const PROMPT_VALUE_FLAGS = new Set(["--system-prompt", "--append-system-prompt"]);
 
 const DANGEROUS_BARE_FLAGS = new Set([
   "--dangerously-skip-permissions",
@@ -203,6 +209,18 @@ function validatePromptText(value, label, { required = false } = {}) {
   return value;
 }
 
+// Decide how one-shot text reaches claude-p. Large prompts are joined with `stdin`
+// the way claude-p joins piped stdin and a positional PROMPT.
+function planPromptDelivery(prompt, stdinText) {
+  const stdin = stdinText ?? "";
+  if (!prompt) return { promptArgs: [], stdin };
+  if (Buffer.byteLength(prompt, "utf8") <= MAX_ARGV_PROMPT_BYTES) return { promptArgs: ["--", prompt], stdin };
+  let end = stdin.length;
+  while (end > 0 && (stdin[end - 1] === "\n" || stdin[end - 1] === "\r")) end -= 1;
+  const combined = end > 0 ? `${stdin.slice(0, end)}\n\n${prompt}` : prompt;
+  return { promptArgs: [], stdin: validatePromptText(combined, "stdin and prompt combined") };
+}
+
 function isRejectedFlag(arg) {
   const name = arg.split("=", 1)[0];
   if (REJECTED_CLAUDE_P_FLAGS.has(name)) return true;
@@ -224,6 +242,7 @@ function sanitizeExtraArgs(extraArgs, { dangerouslySkipPermissions = false } = {
   }
   const clean = [];
   const strippedFlags = [];
+  let promptValueNext = false;
 
   for (let i = 0; i < extraArgs.length; i += 1) {
     const raw = extraArgs[i];
@@ -238,8 +257,11 @@ function sanitizeExtraArgs(extraArgs, { dangerouslySkipPermissions = false } = {
       throw new Error("extraArgs cannot contain end-of-options marker '--'");
     }
     const name = raw.split("=", 1)[0];
+    const isPromptValue = promptValueNext;
+    promptValueNext = !isPromptValue && PROMPT_VALUE_FLAGS.has(raw);
 
-    if (isRejectedFlag(raw)) {
+    // claude-p rejects these flags itself, so skipping a prompt value here is safe.
+    if (!isPromptValue && isRejectedFlag(raw)) {
       throw new Error(`extraArgs contains flag rejected by claude-p: ${name}`);
     }
     if (RESERVED_WRAPPER_FLAGS.has(name)) {
@@ -527,13 +549,11 @@ async function handleClaudePRun(rawArgs, { signal: cancelSignal } = {}) {
   if (resume) cliArgs.push("--resume", resume);
   if (continueSession) cliArgs.push("--continue");
   if (dangerouslySkipPermissions) cliArgs.push("--dangerously-skip-permissions");
-  cliArgs.push(...extraArgs);
-  if (prompt && prompt.length > 0) {
-    cliArgs.push("--", prompt);
-  }
+  const delivery = planPromptDelivery(prompt, stdinText);
+  cliArgs.push(...extraArgs, ...delivery.promptArgs);
 
   const bin = resolveClaudePBinary();
-  const hasStdin = typeof stdinText === "string" && stdinText.length > 0;
+  const hasStdin = delivery.stdin.length > 0;
 
   return new Promise((resolve) => {
     const stdoutBuf = createBoundedCollector(MAX_STDOUT_BYTES);
@@ -592,7 +612,7 @@ async function handleClaudePRun(rawArgs, { signal: cancelSignal } = {}) {
 
     if (hasStdin && child.stdin) {
       child.stdin.on("error", () => {});
-      child.stdin.end(stdinText, "utf8");
+      child.stdin.end(delivery.stdin, "utf8");
     }
 
     child.on("error", (err) => {
@@ -622,7 +642,8 @@ async function handleClaudePRun(rawArgs, { signal: cancelSignal } = {}) {
         ok: !isError,
         exitCode,
         signal: signal ?? null,
-        timedOut,
+        // claude-p enforces --timeout itself and exits 124 before the watchdog above fires.
+        timedOut: exitCode === 124,
         ...summary,
         envelope: envelope ?? null,
         rawStdout: envelope ? undefined : redactSecrets(stdoutRaw.slice(0, MAX_TOOL_STDERR_CHARS)),

@@ -148,7 +148,7 @@ A rejected stdin or hook-FIFO line produces one `writeProtocolError` frame. It e
 | --- | --- | --- |
 | `prompt_not_accepted` | Turn failed: `claude` never acknowledged the prompt after 4 injections | Daemon returns to `idle`. |
 | `stop_failure` | Turn failed: `StopFailure` hook fired (API error). The frame keeps the transcript's `usage` and `num_turns`, has `is_error: true`, and `result` holds the hook's error text. | Daemon returns to `idle`. |
-| `result_unavailable` | Turn ended but no assistant text could be read | Daemon returns to `idle`. |
+| `result_unavailable` | Turn ended, but the transcript has no finished assistant message and `Stop` carried no text. A finished message without text is a `success` frame with an empty `result`. | Daemon returns to `idle`. |
 | `interrupted` | Turn canceled by an `interrupt` frame | Daemon returns to `idle`. |
 | `permission_prompt_blocked` | `PermissionRequest` hook fired while busy; the daemon sent Escape. `subtype: "error_during_execution"`, tool name in `message`. | Daemon returns to `idle`. |
 | `claude_not_found`, `spawn_failed` | Startup failure (`stage` field) | Daemon exits `2`. |

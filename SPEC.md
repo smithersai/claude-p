@@ -291,8 +291,11 @@ parsed final text matches Stop's `last_assistant_message` (or is an error),
 and after the last attempt replaces mismatched text with Stop's
 `last_assistant_message` (`preferStopText`). A `StopFailure` turn parses
 once and does not retry.
-1. If the transcript still yields no assistant message, synthesize a `Summary`
-   from Stop's `last_assistant_message` and `session_id`; otherwise return
+1. If the last assistant message has no text and Stop reports none (for
+   example, the turn ended right after its tool calls), return that `Summary`
+   with an empty `final_text`. If the transcript still yields no assistant
+   message, or ends in a `tool_use` message, synthesize a `Summary` from Stop's
+   `last_assistant_message` and `session_id`; otherwise return
    `RunError.TranscriptUnavailable`.
 2. Call `session.terminate()` (zmux sends `SIGTERM`, waits ~200 ms, escalates
    to `SIGKILL`).
@@ -530,7 +533,7 @@ variadic), `--mcp-config` (repeatable, variadic), `--setting-sources`,
 ## 9. Public Zig library API (`src/root.zig`)
 
 ```zig
-pub const version: std.SemanticVersion = .{ .major = 0, .minor = 1, .patch = 3 };
+pub const version: std.SemanticVersion = .{ .major = 0, .minor = 2, .patch = 0 };
 
 pub const OutputFormat = args.OutputFormat; // enum { text, json, stream_json }
 pub const Options = driver.Options;

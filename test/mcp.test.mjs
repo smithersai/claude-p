@@ -111,12 +111,10 @@ if (args[0] === "daemon") {
   });
 } else {
   let stdinData = "";
+  // Not readFileSync(0): process.stdin makes the pipe non-blocking, so it can fail with EAGAIN.
   if (!process.stdin.isTTY) {
-    try {
-      stdinData = fs.readFileSync(0, "utf8");
-    } catch {
-      stdinData = "";
-    }
+    process.stdin.setEncoding("utf8");
+    for await (const chunk of process.stdin) stdinData += chunk;
   }
   const ddIdx = args.indexOf("--");
   const prompt = ddIdx >= 0 ? args[ddIdx + 1] : "";
@@ -131,6 +129,10 @@ if (args[0] === "daemon") {
       result: "",
     }) + "\\n");
     process.exit(1);
+  }
+  if (prompt === "__TIMEOUT_124__") {
+    process.stderr.write("claude-p: StopTimeout: timed out waiting for claude to finish the turn\\n");
+    process.exit(124);
   }
   if (prompt === "__TICK__") {
     const log = (line) => fs.appendFileSync(process.env.MOCK_TICK_LOG, line + "\\n");
@@ -159,7 +161,6 @@ if (args[0] === "daemon") {
       total_cost_usd: 0.001,
       usage: { input_tokens: 10, output_tokens: 5 },
     }) + "\\n");
-    process.exit(0);
   }
 }
 `;
@@ -451,6 +452,62 @@ test("claude_p_run executes mock binary, pipes stdin, sanitizes flags, and redac
   } finally {
     const code = await client.close();
     assert.equal(code, 0);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("claude_p_run sends prompts too large for one argv string over stdin", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-p-mcp-large-"));
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: createMockClaudeP(tmpDir) } });
+  const run = async (args) => (await client.request("tools/call", { name: "claude_p_run", arguments: args })).result;
+  // Linux rejects any single argv string of 128 KiB or more with E2BIG.
+  const large = "é".repeat(100 * 1024);
+  try {
+    await client.request("initialize", { protocolVersion: "2025-03-26", capabilities: {} });
+
+    const alone = await run({ prompt: large, extraArgs: ["--verbose"] });
+    assert.equal(alone.isError, false, alone.structuredContent.error);
+    const aloneEcho = JSON.parse(alone.structuredContent.result);
+    assert.ok(aloneEcho.stdin === large, "large prompt must arrive intact on stdin");
+    assert.deepEqual(aloneEcho.args.slice(-1), ["--verbose"], "large prompt must not also be passed on argv");
+
+    // Same composition as `claude-p PROMPT < stdin`: trimmed stdin, blank line, prompt.
+    const both = await run({ prompt: large, stdin: "diff\n+x\r\n\n" });
+    assert.equal(both.isError, false, both.structuredContent.error);
+    assert.ok(JSON.parse(both.structuredContent.result).stdin === `diff\n+x\n\n${large}`);
+
+    const blank = await run({ prompt: large, stdin: "\r\n\n" });
+    assert.ok(JSON.parse(blank.structuredContent.result).stdin === large);
+
+    // Small prompts keep the positional form.
+    const small = JSON.parse((await run({ prompt: "-hi", stdin: "ctx" })).structuredContent.result);
+    assert.deepEqual(small.args.slice(-2), ["--", "-hi"]);
+    assert.equal(small.stdin, "ctx");
+
+    // Each part fits, but claude-p reads at most 16 MiB of stdin in total.
+    const half = "x".repeat(9 * 1024 * 1024);
+    const over = await run({ prompt: half, stdin: half });
+    assert.equal(over.isError, true);
+    assert.match(over.structuredContent.error, /stdin and prompt combined exceeds the 16 MiB limit/);
+  } finally {
+    assert.equal(await client.close(), 0);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("claude_p_run reports timedOut when claude-p itself exits 124", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-p-mcp-timeout-"));
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: createMockClaudeP(tmpDir) } });
+  try {
+    await client.request("initialize", { protocolVersion: "2025-03-26", capabilities: {} });
+    for (const [prompt, exitCode, timedOut] of [["__TIMEOUT_124__", 124, true], ["__FAIL_STDERR__", 1, false]]) {
+      const res = await client.request("tools/call", { name: "claude_p_run", arguments: { prompt } });
+      assert.equal(res.result.isError, true);
+      assert.equal(res.result.structuredContent.exitCode, exitCode);
+      assert.equal(res.result.structuredContent.timedOut, timedOut);
+    }
+  } finally {
+    assert.equal(await client.close(), 0);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

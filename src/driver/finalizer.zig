@@ -136,6 +136,8 @@ pub const FinalizerState = struct {
     pub fn resolveFinalSummary(self: *FinalizerState) RunError!transcript_mod.Summary {
         std.debug.assert(self.stop_failed or self.stop_payload_owned != null);
         const keep_replay = self.opts.retain_replay and self.opts.stream_writer == null;
+        var last: ?transcript_mod.Summary = null;
+        defer if (last) |*s| s.deinit(self.allocator);
         if (self.transcript_path) |path| if (self.pre_prompt_transcript_offset) |offset| {
             for (0..20) |attempt| {
                 if (watchdog.isInterrupted()) return error.Interrupted;
@@ -154,8 +156,10 @@ pub const FinalizerState = struct {
                 };
                 if (transcript_mod.parseFileFromOffsetWithOptions(self.allocator, path, offset, parse_opts)) |cand| {
                     var parsed = cand;
+                    errdefer parsed.deinit(self.allocator);
                     if (try self.acceptParsedSummary(&parsed, attempt)) return parsed;
-                    parsed.deinit(self.allocator);
+                    if (last) |*s| s.deinit(self.allocator);
+                    last = parsed;
                 } else |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
                     error.FileNotFound, error.NoAssistantMessage => {},
@@ -168,6 +172,11 @@ pub const FinalizerState = struct {
         if (self.stop_failed) {
             return try watchdog.synthesizeStopFailureSummary(self.allocator, self.stop_payload_owned.?);
         }
+        // The turn finished without text, and Stop reports none either: keep its usage and session.
+        if (last) |s| if (!s.ends_in_tool_use and watchdog.finalTextMatchesStop(s.final_text, self.stop_last)) {
+            last = null;
+            return s;
+        };
         return self.fallbackStopSummary();
     }
 };
@@ -424,6 +433,34 @@ test "FinalizerState: resolveFinalSummary parses regular transcript file cleanly
     var sum = try f.resolveFinalSummary();
     defer sum.deinit(testing.allocator);
     try testing.expectEqualStrings("hi!", sum.final_text);
+}
+
+test "FinalizerState: resolveFinalSummary keeps a textless final message but not a pending tool call" {
+    const call = "{\"type\":\"assistant\",\"message\":{\"id\":\"m1\",\"content\":[{\"type\":\"tool_use\"}]," ++
+        "\"usage\":{\"output_tokens\":7}}}\n";
+    const end = "{\"type\":\"assistant\",\"message\":{\"id\":\"m2\",\"content\":[],\"usage\":{\"output_tokens\":2}}}\n";
+    for ([_][]const u8{ call ++ end, call }, [_]bool{ true, false }) |jsonl, finished| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = jsonl });
+        var f: FinalizerState = .{
+            .allocator = testing.allocator,
+            .transcript_path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator),
+            .pre_prompt_transcript_offset = 0,
+            .deadline_ns = watchdog.monotonicNs() + 50 * std.time.ns_per_ms,
+            .stop_payload_owned = try testing.allocator.dupe(u8, "{}"),
+        };
+        defer f.deinit();
+        if (!finished) {
+            try testing.expectError(RunError.TranscriptUnavailable, f.resolveFinalSummary());
+            continue;
+        }
+        var sum = try f.resolveFinalSummary();
+        defer sum.deinit(testing.allocator);
+        try testing.expect(!sum.is_error);
+        try testing.expectEqualStrings("", sum.final_text);
+        try testing.expectEqual(@as(u64, 9), sum.usage.output_tokens);
+    }
 }
 
 test "FinalizerState: resolveFinalSummary falls back to Stop text if transcript missing" {
