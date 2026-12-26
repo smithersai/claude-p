@@ -174,7 +174,7 @@ function normalizeCategories(raw) {
   const cats = Array.isArray(raw.categories) ? raw.categories : [];
   return cats.map((cat) => {
     const id = cat.name ?? cat.id ?? String(cat.title ?? "category").toLowerCase().replace(/[^a-z0-9]+/g, "-");
-    const score = typeof cat.score === "number" ? Math.round(cat.score) : null;
+    const score = Number.isFinite(cat.score) ? Math.round(cat.score) : null;
     const rawItems = [];
     for (const metric of cat.metrics ?? []) {
       const mName = metric.name ?? metric.id ?? "metric";
@@ -691,15 +691,13 @@ console.log(
 
 if (strict) {
   const regressions = changes.filter((c) => c.direction === "worse" || c.regressed === true);
-  const correctnessCat = categories.find((c) => c.id === "correctness");
-  const factoryCat = categories.find((c) => c.id === "factory");
   const failures = [];
   if (regressions.length > 0) failures.push(`${regressions.length} Uphill regression(s) vs baseline`);
-  if (correctnessCat && correctnessCat.score !== null && correctnessCat.score < 90) {
-    failures.push(`correctness score ${correctnessCat.score} < 90`);
-  }
-  if (factoryCat && factoryCat.score !== null && factoryCat.score < 100) {
-    failures.push(`factory trust score ${factoryCat.score} < 100`);
+  for (const [id, minimum] of [["correctness", 90], ["factory", 100]]) {
+    const index = categories.findIndex((category) => category.id === id);
+    const score = uphill.categories?.[index]?.score;
+    if (!Number.isFinite(score)) failures.push(`${id} requires a finite numeric score`);
+    else if (score < minimum) failures.push(`${id} score ${score} < ${minimum}`);
   }
   if (failures.length > 0) {
     console.error(`audit (--strict): FAILED: ${failures.join(", ")}`);

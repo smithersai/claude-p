@@ -3,7 +3,6 @@ const std = @import("std");
 const zmux = @import("zmux");
 const emit_mod = @import("../emit.zig");
 const hook_mod = @import("../hook.zig");
-const stream_mod = @import("../stream.zig");
 const env = @import("env.zig");
 const watchdog = @import("watchdog.zig");
 const paste = @import("paste.zig");
@@ -53,7 +52,6 @@ pub const SessionRunner = struct {
     exited_seen_ns: ?i128 = null,
     fifo_buf: std.ArrayList(u8) = .empty,
     fin: finalizer.FinalizerState,
-    tailer_open_attempts: u32 = 0,
 
     /// Construct a `SessionRunner` with its embedded `FinalizerState` initialized.
     pub fn init(cfg: struct {
@@ -86,6 +84,7 @@ pub const SessionRunner = struct {
                 .opts = cfg.opts,
                 .deadline_ns = cfg.deadline_ns,
                 .streaming = cfg.streaming,
+                .resumed = cfg.resumed,
             },
         };
     }
@@ -108,20 +107,10 @@ pub const SessionRunner = struct {
             } else {
                 if (self.fin.transcript_path) |old| self.allocator.free(old);
                 self.fin.transcript_path = path;
-                self.fin.pre_prompt_transcript_offset = null;
-                if (self.fin.tailer) |*t| t.deinit();
-                self.fin.tailer = null;
+                self.fin.resetTranscript();
             }
         }
-        if (self.fin.pre_prompt_transcript_offset == null and (!self.resumed or ev.event != .user_prompt_submit)) {
-            if (self.fin.transcript_path) |path| {
-                const offset = watchdog.findPromptTurnOffset(self.allocator, path, self.opts.prompt);
-                self.fin.pre_prompt_transcript_offset = offset;
-                if (!self.resumed and self.fin.pre_prompt_transcript_offset == null) {
-                    self.fin.pre_prompt_transcript_offset = 0;
-                }
-            }
-        }
+        try self.fin.refresh(false);
     }
 
     /// Apply one nonce-verified hook event to the runner state machine.
@@ -165,10 +154,14 @@ pub const SessionRunner = struct {
         if (self.fin.transcript_path == null) {
             if (try watchdog.extractSafeTranscriptPath(self.allocator, payload)) |p| self.fin.transcript_path = p;
         }
+        if (try hook_mod.extractSessionId(self.allocator, payload)) |id| {
+            if (self.fin.session_id) |old| self.allocator.free(old);
+            self.fin.session_id = id;
+        }
         if (self.state != .waiting_for_ready) return;
         runtime.settleBeforePrompt(self.opts, self.trace_start, self.shared, self.session);
         if (watchdog.isInterrupted()) return RunError.Interrupted;
-        self.fin.pre_prompt_transcript_offset = watchdog.transcriptSize(self.fin.transcript_path);
+        try self.fin.refresh(true);
         try sendPrompt(self.session, self.opts, self.trace_start, self.deadline_ns);
         self.prompt_typed_ns = watchdog.monotonicNs();
         self.last_progress_ns = self.prompt_typed_ns;
@@ -265,13 +258,27 @@ pub const SessionRunner = struct {
         if (now - last_act >= @as(i128, idle_ms) * std.time.ns_per_ms) return error.TranscriptStalled;
     }
 
-    fn checkPromptWatchdog(self: *SessionRunner) RunError!void {
-        if (self.state != .awaiting_stop or self.exited_seen_ns != null) return;
-        const cur_size = watchdog.transcriptSize(self.fin.transcript_path) orelse 0;
+    fn observeAcceptance(self: *SessionRunner) RunError!void {
+        try self.fin.refresh(false);
+        const cur_size = self.fin.observed_size orelse 0;
         const grew = cur_size > (self.fin.pre_prompt_transcript_offset orelse 0);
         if (!self.prompt_accepted and (self.fin.pre_prompt_transcript_offset != null or !self.resumed) and grew) {
             self.prompt_accepted = true;
         }
+    }
+
+    fn retryNeeded(self: *SessionRunner) RunError!bool {
+        var buf: [4096]u8 = undefined;
+        try self.drainFifo(&buf);
+        try self.observeAcceptance();
+        if (self.prompt_accepted) return false;
+        try paste.checkDeadline(self.deadline_ns);
+        return !self.shared.exited.load(.seq_cst) and self.session.state() != .terminated;
+    }
+
+    fn checkPromptWatchdog(self: *SessionRunner) RunError!void {
+        if (self.state != .awaiting_stop or self.exited_seen_ns != null) return;
+        try self.observeAcceptance();
         const since_ms: i64 = @intCast(@divTrunc(watchdog.monotonicNs() - self.prompt_typed_ns, std.time.ns_per_ms));
         switch (watchdog.promptWatchdogAction(self.prompt_accepted, self.prompt_injections, since_ms)) {
             .wait => {},
@@ -288,8 +295,26 @@ pub const SessionRunner = struct {
                     watchdog.ink_quiescence_ms,
                     watchdog.ink_max_wait_ms,
                 );
-                if (watchdog.isInterrupted()) return RunError.Interrupted;
-                try sendPrompt(self.session, self.opts, self.trace_start, self.deadline_ns);
+                if (!try self.retryNeeded()) return;
+                paste.writePasteUntil(
+                    self.session,
+                    self.opts.prompt,
+                    paste.paste_chunk_gap_ms * std.time.ns_per_ms,
+                    self.deadline_ns,
+                ) catch |err| switch (err) {
+                    error.Interrupted => return error.Interrupted,
+                    error.StopTimeout => return error.StopTimeout,
+                    else => return error.WriteFailed,
+                };
+                try paste.pauseUntil(watchdog.ink_enter_debounce_ms * std.time.ns_per_ms, self.deadline_ns);
+                const needed = try self.retryNeeded();
+                if (!needed) {
+                    self.session.writeInput("\x15") catch |err| {
+                        runtime.traceFmt(self.opts, self.trace_start, "Clearing cancelled retry failed: {s}", .{@errorName(err)});
+                    };
+                    return;
+                }
+                self.session.writeInput("\r") catch return error.WriteFailed;
                 self.prompt_injections += 1;
                 self.prompt_typed_ns = watchdog.monotonicNs();
             },
@@ -310,18 +335,6 @@ pub const SessionRunner = struct {
         std.debug.assert(@intFromPtr(self.session) != 0);
         try self.checkIdleTimeout(now);
         try self.checkPromptWatchdog();
-        if (self.streaming and self.fin.tailer == null and self.state == .awaiting_stop and
-            (self.fin.pre_prompt_transcript_offset != null or !self.resumed))
-        {
-            if (self.fin.transcript_path) |p| {
-                self.tailer_open_attempts += 1;
-                if (stream_mod.Tailer.open(self.allocator, p)) |t_const| {
-                    var t = t_const;
-                    t.pos = self.fin.pre_prompt_transcript_offset orelse 0;
-                    self.fin.tailer = t;
-                } else |_| {}
-            }
-        }
         if (self.streaming and self.fin.tailer != null) {
             self.fin.total_lines_streamed += try runtime.pumpStream(&self.fin.tailer.?, self.opts.stream_writer.?);
         }
@@ -343,7 +356,8 @@ pub const SessionRunner = struct {
         }
         var summary = try self.fin.resolveFinalSummary();
         errdefer summary.deinit(self.allocator);
-        if (self.fin.tailer) |*t| {
+        if (self.streaming and self.fin.tailer != null) {
+            const t = &self.fin.tailer.?;
             _ = try runtime.pumpStream(t, self.opts.stream_writer.?);
             t.flushPartial(self.opts.stream_writer.?) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,

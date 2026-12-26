@@ -3,20 +3,20 @@ import { Node } from "@smthrs/plan"
 import { CiJob } from "@smthrs/sandbox"
 import { Schema } from "effect"
 
-const preflightJob = CiJob.make("release-preflight", {
+const preflightJob = (version: string) => CiJob.make("release-preflight", {
   steps: [
-    { name: "version-lockstep", run: "node scripts/publish.mjs --check-versions" },
+    { name: "version-lockstep", run: `node scripts/publish.mjs --check-versions --expect-version=${version}` },
     { name: "trust-and-factory-checks", run: "node --test .smithers/tests/factory-projections.test.mjs .smithers/tests/trust-boundaries.test.mjs .smithers/tests/install-checksum.test.mjs tests/prop/js_supplychain_prop.mjs" },
     { name: "zig-unit-and-prop-tests", run: "sh .smithers/run-zig.sh build test --summary all" },
     { name: "lighthouse-audit-gate", run: "node .smithers/audit/generate-lighthouse.mjs --strict" },
-    { name: "build-4-targets-and-checksums", run: "node scripts/publish.mjs --local-only --skip-git --skip-tests" }
+    { name: "build-4-targets-and-checksums", run: `node scripts/publish.mjs --local-only --skip-git --skip-tests --expect-version=${version}` }
   ]
 })
 
-const publishJob = CiJob.make("release-publish", {
+const publishJob = (version: string) => CiJob.make("release-publish", {
   steps: [
-    { name: "github-release", run: "node scripts/publish.mjs --from-assets --skip-git --only=github" },
-    { name: "npm-publish-provenance", run: "node scripts/publish.mjs --from-assets --skip-git --only=npm" }
+    { name: "github-release", run: `node scripts/publish.mjs --from-assets --skip-git --only=github --expect-version=${version}` },
+    { name: "npm-publish-provenance", run: `node scripts/publish.mjs --from-assets --skip-git --only=npm --expect-version=${version}` }
   ]
 })
 
@@ -46,11 +46,11 @@ export default Flow.make("release", {
   modelInvocable: false,
   payload: {
     target: CiJob.Target,
-    version: Schema.String
+    version: Schema.String.check(Schema.isPattern(/^[0-9]+\.[0-9]+\.[0-9]+$/))
   },
   success: Result,
   body: Node.capture({}, ({ target, version }) =>
-    Node.bindPlanned(preflightJob.call(target), (preflight) =>
+    Node.bindPlanned(preflightJob(version).call(target), (preflight) =>
       Node.branch(
         HumanTask.action.call({
           name: "approve-release",
@@ -61,7 +61,7 @@ export default Flow.make("release", {
         {
           if: Node.capture({}, (answer: unknown) => answer === true),
           then: Node.capture({}, () =>
-            publishJob.call(target).pipe(
+            publishJob(version).call(target).pipe(
               Node.map(Node.capture({}, () => ({ status: "published" as const, preflight })))
             )
           ),

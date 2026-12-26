@@ -99,6 +99,8 @@ The repo ships identical copies at [`SKILL.md`](./SKILL.md), [`skills/claude-p/S
 
 `claude-p-mcp` exposes 7 tools (`claude_p_run`, `claude_p_daemon_start`, `claude_p_daemon_send`, `claude_p_daemon_interrupt`, `claude_p_daemon_list`, `claude_p_daemon_stop`, `claude_p_help`), 2 resources (`claude-p://skill`, `claude-p://spec`), and 2 prompts (`claude_p_one_shot_review`, `claude_p_daemon_workflow`). Set `CLAUDE_P_BIN` to override the target binary path.
 
+`claude_p_run` passes prompts up to 64 KiB as a positional argument. Larger prompts share a 16 MiB stdin limit with any supplied context. The adapter strips trailing CR and LF from the context and inserts a blank line before the prompt if any context remains. It rejects a large prompt ending in CR or LF because the CLI would trim those bytes. A native exit of `124` and an adapter timeout both set `timedOut: true`.
+
 If `claude_p_daemon_send` times out, the adapter waits for the old turn to finish before sending the next prompt. It discards the late reply. A dropped hook event (`fifo_line_too_large`) leaves the turn pending, so the next caller cannot receive its result.
 
 - **Claude Code:**
@@ -122,6 +124,8 @@ If `claude_p_daemon_send` times out, the adapter waits for the old turn to finis
     }
   }
   ```
+
+The installed MCP server launches the native executable directly. One-shot prompts over 64 KiB travel through stdin. The combined input must fit 16 MiB, and the server rejects large prompts ending in CR or LF because the CLI would trim them. Native exit 124 and the MCP watchdog both set `timedOut`.
 
 See the [AI Agents, Skill & MCP Server guide](https://smithersai.github.io/claude-p/guides/ai-agents/) for full details and `npm run test:mcp` to run the MCP test suite.
 
@@ -161,7 +165,7 @@ flowchart LR
 3. **Hook relay.** Inline `--settings` registers `hook.sh` for `SessionStart`, `UserPromptSubmit`, `Stop`, `StopFailure`, and `PermissionRequest`. The script embeds the FIFO path and a per-run nonce and writes `<nonce>\t<event>\t<json>` lines; lines with another nonce are dropped. No `CLAUDE_P_FIFO` variable is exported to `claude`. A `PermissionRequest` means a permission prompt no one can answer, so one-shot mode fails at once with `PermissionPromptBlocked` (exit `2`).
 4. **Startup dialogs.** Before `SessionStart`, the driver answers the workspace-trust modal, verifying the `❯` cursor sits on the affirmative option before pressing Enter. It answers the bypass-permissions modal only when this run passed `--dangerously-skip-permissions` or `--permission-mode bypassPermissions`, and the development-channels modal only with `--dangerously-load-development-channels`. Any other such modal fails the run with `UnexpectedStartupDialog` (exit `2`) without a key press.
 5. **Paced bracketed paste.** After `SessionStart`, one-shot mode pastes the prompt inside `\x1b[200~`…`\x1b[201~` in UTF-8-safe chunks of at most 512 bytes spaced 8 ms apart (staying under macOS's 1024-byte `TTYHOG`), pauses 120 ms for Ink's Enter debounce, and sends `\r`.
-6. **Delivery check & completion.** One-shot mode verifies acceptance via `UserPromptSubmit` (including a truncation check for prompts over 64 non-whitespace bytes) or transcript growth. If neither arrives within 4 s, it sends `Ctrl-U` and retries up to 4 injections total. When `Stop` fires, the wrapper confirms on `stop_hook_summary` (`preventedContinuation: false`) or after a fallback confirmation window (150 ms, or 2000 ms when `--extra-hook Stop=` is set; a blocking Stop hook's continuation or later `Stop` supersedes the first), then parses the transcript (retrying while Claude flushes, falling back to `last_assistant_message`), prints the result, and terminates the child. Records repeated by `uuid` are skipped, and usage counts each `message.id` once. When `StopFailure` fires, or an assistant entry has `isApiErrorMessage: true`, the result has `is_error: true` and `subtype: "error_during_execution"` (exit `1`).
+6. **Delivery check & completion.** One-shot mode verifies acceptance via `UserPromptSubmit` (including a truncation check for prompts over 64 non-whitespace bytes) or transcript growth. If neither arrives within 4 s, it sends `Ctrl-U` and retries up to 4 injections total. A late acknowledgment cancels the retry before Enter. When `Stop` fires, the wrapper confirms on `stop_hook_summary` (`preventedContinuation: false`) or after a fallback confirmation window (150 ms, or 2000 ms when `--extra-hook Stop=` is set; a blocking Stop hook's continuation or later `Stop` supersedes the first), then parses the transcript (retrying while Claude flushes, falling back to `last_assistant_message`), prints the result, and terminates the child. On resume, an unfamiliar or replaced transcript needs a newly appended matching prompt before its records can be used. If that boundary stays ambiguous, the wrapper can return hook text with zero usage. Records repeated by `uuid` are skipped, and usage counts each `message.id` once. When `StopFailure` fires, or an assistant entry has `isApiErrorMessage: true`, the result has `is_error: true` and `subtype: "error_during_execution"` (exit `1`).
 
 ---
 
@@ -209,7 +213,7 @@ claude-p [OPTIONS] [PROMPT]
 claude-p daemon [OPTIONS]
 ```
 
-If `PROMPT` is omitted in one-shot mode, `claude-p` reads from `--input-file` or piped stdin (up to 16 MiB). With both `PROMPT` and piped stdin, it sends `<stdin>\n\n<PROMPT>`, as `claude -p` does; if stdin yields nothing within 3 s it warns and sends `PROMPT` alone. Every option that takes one value also accepts `--option=<value>`.
+If `PROMPT` is omitted in one-shot mode, `claude-p` reads from `--input-file` or piped stdin (up to 16 MiB). Both reads count toward `--timeout`. An empty file path exits `2`, and a timeout before EOF exits `124` without submitting partial input. With both `PROMPT` and piped stdin, it sends `<stdin>\n\n<PROMPT>`, as `claude -p` does; if stdin yields nothing within 3 s it warns and sends `PROMPT` alone. Every option that takes one value also accepts `--option=<value>`.
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -229,7 +233,7 @@ If `PROMPT` is omitted in one-shot mode, `claude-p` reads from `--input-file` or
 | `--session-id <uuid>` | — | Force a specific session UUID. |
 | `-n`, `--name <name>` | — | Session display name (one value), forwarded to `claude`. |
 | `--cwd <path>` | current dir | Working directory for `claude`. |
-| `--input-file <path>` | — | Read prompt from file (one-shot mode). |
+| `--input-file <path>` | — | Read a prompt from a nonempty path in one-shot mode. The run timeout also covers pipe input. |
 | `--verbose` | `false` | Forwarded to `claude`; required with `--output-format stream-json`. |
 | `--timeout <sec>` | `300` | One-shot wall-time cap, or daemon `SessionStart` deadline. |
 | `--idle-timeout <sec>` | `180` | Daemon busy-turn PTY silence watchdog (`0` disables). |
@@ -256,6 +260,8 @@ If `PROMPT` is omitted in one-shot mode, `claude-p` reads from `--input-file` or
 ---
 
 ## Output formats
+
+A finished assistant message can have no text. When Stop also has no text, the result is empty and retains usage, turn count and session ID. A message that still calls a tool needs a later final message or nonblank Stop text. Otherwise one-shot mode reports `TranscriptUnavailable` and the daemon reports `result_unavailable`.
 
 | `--output-format` | Stdout |
 | --- | --- |
@@ -344,7 +350,7 @@ node --test .smithers/tests/install-checksum.test.mjs test/mcp.test.mjs tests/pr
 
 ### Verification, testing, safety audit and benchmarks
 
-Every number below is freshly measured on `main` (2026-12-18, Apple Silicon macOS, Zig 0.17.1, Lean 4.35.0, Z3 5.4.1; Linux coverage-guided fuzzing also runs continuously in GitHub Actions CI and weekly schedules).
+The following historical measurements are from `main` (2026-12-18, Apple Silicon macOS, Zig 0.17.1, Lean 4.35.0, Z3 5.4.1; Linux coverage-guided fuzzing also runs continuously in GitHub Actions CI and weekly schedules).
 
 | Gate | Command | Result |
 | --- | --- | --- |
@@ -401,6 +407,8 @@ Measured `ReleaseFast` benchmark budgets & reference medians (`ns/op`, cold = em
 The real-`claude` integration suite (`CLAUDE_P_E2E=1 zig build test-integration`) needs an authenticated Claude session and runs on demand.
 
 ### Releases
+
+Pass the full `release-assets/` directory between the build and publish jobs. `--from-assets` checks the version, revision and `SHA256SUMS` digest recorded in `build.json`. The npm-only step verifies the remote tag and published assets before publishing.
 
 `scripts/publish.mjs` refuses to build or attach assets unless the local tag's peeled commit equals `HEAD` and the remote tag, if it exists, peels to the same commit. On reruns it verifies every existing release asset by digest against `SHA256SUMS` and `checksums.json` before reporting success, and uploads only missing assets. It stages the npm package in a private temporary directory with the generated `checksums.json`, checks the packed tarball holds all four platform digests at the `package.json` version, and publishes from there. It never writes `checksums.json` into the repository root. The staging check supports both npm 12 and older `npm pack --dry-run --json` reports.
 

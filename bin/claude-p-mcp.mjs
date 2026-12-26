@@ -5,6 +5,7 @@
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -23,7 +24,11 @@ const MAX_ARGV_PROMPT_BYTES = 64 * 1024;
 const MAX_STDOUT_BYTES = 4 * 1024 * 1024;
 const MAX_STDERR_BYTES = 256 * 1024;
 const MAX_DAEMON_STDERR_BYTES = 64 * 1024;
-const MAX_DAEMON_LINE_BYTES = 4 * 1024 * 1024;
+const MAX_DAEMON_LINE_BYTES = 16 * 1024 * 1024;
+const SESSION_END_ERRORS = new Set([
+  "claude_not_found", "spawn_failed", "unexpected_startup_dialog", "prompt_truncated",
+  "child_exited", "session_start_timeout", "idle_timeout", "transcript_stalled",
+]);
 const MAX_TURN_EVENTS = 200;
 const MAX_TURN_EVENTS_BYTES = 512 * 1024;
 const MAX_TOOL_STDERR_CHARS = 16384;
@@ -107,7 +112,9 @@ function resolveClaudePBinary() {
   }
   const siblingShim = path.join(__dirname, "claude-p.js");
   if (fs.existsSync(siblingShim)) {
-    return { command: process.execPath, prefixArgs: [siblingShim] };
+    // Escalation must reach the native process. A shim cannot forward SIGKILL.
+    const { binaryPath } = createRequire(import.meta.url)(siblingShim);
+    return { command: binaryPath(), prefixArgs: [] };
   }
   return { command: "claude-p", prefixArgs: [] };
 }
@@ -215,6 +222,10 @@ function planPromptDelivery(prompt, stdinText) {
   const stdin = stdinText ?? "";
   if (!prompt) return { promptArgs: [], stdin };
   if (Buffer.byteLength(prompt, "utf8") <= MAX_ARGV_PROMPT_BYTES) return { promptArgs: ["--", prompt], stdin };
+  // The CLI trims trailing CR/LF only when reading the prompt from stdin.
+  if (prompt.endsWith("\r") || prompt.endsWith("\n")) {
+    throw new Error("Large prompt with trailing CR or LF cannot be sent exactly over stdin");
+  }
   let end = stdin.length;
   while (end > 0 && (stdin[end - 1] === "\n" || stdin[end - 1] === "\r")) end -= 1;
   const combined = end > 0 ? `${stdin.slice(0, end)}\n\n${prompt}` : prompt;
@@ -567,6 +578,7 @@ async function handleClaudePRun(rawArgs, { signal: cancelSignal } = {}) {
       env: buildSanitizedChildEnv(),
       stdio: [hasStdin ? "pipe" : "ignore", "pipe", "pipe"],
     });
+    boundInheritedPipes(child);
     oneShotChildren.add(child);
     child.once("exit", () => oneShotChildren.delete(child));
 
@@ -671,52 +683,55 @@ function appendDaemonStderr(session, chunk) {
   }
 }
 
-function attachLineReader(stream, maxLineBytes, onLine) {
-  let buffered = Buffer.alloc(0);
-  let dropping = false;
+function attachLineReader(stream, maxLineBytes, onLine, onOversize = () => {}) {
+  let chunks = [];
+  let bytes = 0;
+  let prefix = null;
 
-  function flushLine(lineBuf) {
-    const str = lineBuf.toString("utf8").trim();
-    if (str.length > 0) onLine(str);
+  function append(part) {
+    if (!part.length || prefix !== null) return;
+    if (bytes + part.length > maxLineBytes) {
+      // The native emitter puts "type" first. Keep a bounded prefix even
+      // when the first chunk alone exceeds the limit.
+      prefix = Buffer.concat([...chunks, part], Math.min(512, bytes + part.length)).toString("utf8");
+      chunks = [];
+      bytes = 0;
+      onOversize(prefix);
+    } else {
+      chunks.push(part);
+      bytes += part.length;
+    }
+  }
+
+  function flush() {
+    if (bytes) {
+      const line = Buffer.concat(chunks, bytes).toString("utf8").trim();
+      if (line) onLine(line);
+    }
+    chunks = [];
+    bytes = 0;
+    prefix = null;
   }
 
   stream.on("data", (chunk) => {
-    let data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    while (data.length > 0) {
-      const nl = data.indexOf(0x0a);
-      if (dropping) {
-        if (nl === -1) return;
-        dropping = false;
-        data = data.subarray(nl + 1);
-        continue;
-      }
-      if (nl === -1) {
-        if (buffered.length + data.length > maxLineBytes) {
-          buffered = Buffer.alloc(0);
-          dropping = true;
-          return;
-        }
-        buffered = buffered.length === 0 ? data : Buffer.concat([buffered, data]);
-        return;
-      }
-      const seg = data.subarray(0, nl);
-      if (buffered.length + seg.length <= maxLineBytes) {
-        const full = buffered.length === 0 ? seg : Buffer.concat([buffered, seg]);
-        buffered = Buffer.alloc(0);
-        flushLine(full);
-      } else {
-        buffered = Buffer.alloc(0);
-      }
-      data = data.subarray(nl + 1);
+    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    let start = 0;
+    for (let nl; (nl = data.indexOf(0x0a, start)) !== -1; start = nl + 1) {
+      append(data.subarray(start, nl));
+      flush();
     }
+    append(data.subarray(start));
   });
+  stream.on("end", flush);
+}
 
-  stream.on("end", () => {
-    if (!dropping && buffered.length > 0) {
-      flushLine(buffered);
-      buffered = Buffer.alloc(0);
-    }
-  });
+function oversizedDaemonFrame(session, prefix) {
+  if (/^\s*\{\s*"type"\s*:\s*"result"/.test(prefix)) {
+    handleDaemonFrame(session, '{"type":"result","is_error":true,"error":"daemon_result_too_large"}');
+  } else if (session.pendingTurn) {
+    session.pendingTurn.eventCount++;
+    session.pendingTurn.eventsTruncated = true;
+  }
 }
 
 function handleDaemonFrame(session, line) {
@@ -757,6 +772,7 @@ function handleDaemonFrame(session, line) {
   }
 
   if (frame.type === "result") {
+    if (SESSION_END_ERRORS.has(frame.error)) session.status = "stopping";
     if (typeof frame.session_id === "string" && frame.session_id.length > 0) {
       session.sessionId = frame.session_id;
     }
@@ -796,6 +812,18 @@ function handleDaemonFrame(session, line) {
       }
     }
   }
+}
+
+// Descendants may inherit the pipes. Allow buffered output to drain on
+// normal exit, but never wait indefinitely for an unrelated writer to close.
+function boundInheritedPipes(child) {
+  child.once("exit", () => {
+    const timer = setTimeout(() => {
+      for (const stream of child.stdio) stream?.destroy();
+    }, 500);
+    timer.unref();
+    child.once("close", () => clearTimeout(timer));
+  });
 }
 
 function stopChildProcess(child, { force = false, graceMs = 3000, settleOn = "close" } = {}) {
@@ -862,6 +890,7 @@ function stopOneShotChild(child) {
  * busy, so the frame is repeated. If no result arrives in time, stop the daemon.
  */
 function drainTimedOutTurn(session, turn, frameBytes) {
+  clearInterval(turn.interruptTimer);
   turn.includeEvents = false;
   turn.events = [];
   session.draining = new Promise((resolve) => {
@@ -969,9 +998,12 @@ async function handleDaemonStart(rawArgs) {
   };
   daemons.set(sessionName, session);
 
+  boundInheritedPipes(child);
   child.stdin.on("error", () => {});
   child.stderr.on("data", (chunk) => appendDaemonStderr(session, chunk));
-  attachLineReader(child.stdout, MAX_DAEMON_LINE_BYTES, (line) => handleDaemonFrame(session, line));
+  attachLineReader(child.stdout, MAX_DAEMON_LINE_BYTES,
+    (line) => handleDaemonFrame(session, line),
+    (prefix) => oversizedDaemonFrame(session, prefix));
 
   child.on("error", (err) => {
     session.status = "exited";
@@ -1096,21 +1128,25 @@ async function handleDaemonSend(rawArgs) {
       }, Math.ceil(timeoutSec * 1000));
       timer.unref();
 
-      session.pendingTurn = {
+      const turn = {
+        frameBytes: Buffer.byteLength(frame),
         includeEvents,
         events: [],
         eventsBytes: 0,
         eventCount: 0,
         eventsTruncated: false,
         resolve: (val) => {
+          clearInterval(turn.interruptTimer);
           clearTimeout(timer);
           resolve(val);
         },
         reject: (err) => {
           clearTimeout(timer);
+          clearInterval(turn.interruptTimer);
           reject(err);
         },
       };
+      session.pendingTurn = turn;
 
       try {
         session.proc.stdin.write(`${frame}\n`, "utf8");
@@ -1183,12 +1219,25 @@ async function handleDaemonInterrupt(rawArgs) {
     throw new Error(`Daemon session "${sessionName}" is not active (status: ${session.status})`);
   }
 
-  session.proc.stdin.write(INTERRUPT_FRAME, "utf8");
+  const turn = session.pendingTurn;
+  if (turn && !session.draining && !turn.interruptTimer) {
+    const until = Date.now() + DRAIN_BASE_MS + Math.ceil(turn.frameBytes / DRAIN_PROMPT_BYTES_PER_MS);
+    turn.interruptTimer = setInterval(() => {
+      if (session.pendingTurn !== turn || session.status !== "busy" || Date.now() >= until) {
+        clearInterval(turn.interruptTimer);
+        turn.interruptTimer = null;
+        return;
+      }
+      if (session.proc.stdin.writable) session.proc.stdin.write(INTERRUPT_FRAME, "utf8");
+    }, INTERRUPT_REPEAT_MS);
+    turn.interruptTimer.unref();
+  }
+  if (turn) session.proc.stdin.write(INTERRUPT_FRAME, "utf8");
   return makeToolResult(
     {
       ok: true,
       sessionName,
-      sent: true,
+      sent: Boolean(turn),
       status: session.status,
       sessionId: session.sessionId,
     },
@@ -1299,7 +1348,10 @@ const TOOLS = [
       type: "object",
       additionalProperties: false,
       properties: {
-        prompt: { type: "string", description: "Prompt text to send to Claude Code (required unless stdin is set)." },
+        prompt: {
+          type: "string",
+          description: "Required unless stdin is set. Prompts over 64 KiB share the 16 MiB stdin limit and cannot end in CR or LF.",
+        },
         cwd: { type: "string", description: "Existing working directory path for the Claude Code session." },
         model: { type: "string", description: "Model alias or name forwarded to claude --model." },
         stdin: { type: "string", description: "Optional stdin payload piped ahead of prompt (up to 16 MiB)." },
@@ -1510,11 +1562,12 @@ let transportFraming = "ndjson"; // "ndjson" (standard MCP stdio) or "content-le
 
 function writeMessage(msg) {
   const json = JSON.stringify(msg);
-  if (transportFraming === "content-length") {
-    const bytes = Buffer.byteLength(json, "utf8");
-    process.stdout.write(`Content-Length: ${bytes}\r\n\r\n${json}`);
-  } else {
-    process.stdout.write(`${json}\n`);
+  const framed = transportFraming === "content-length"
+    ? `Content-Length: ${Buffer.byteLength(json)}\r\n\r\n${json}`
+    : `${json}\n`;
+  if (!process.stdout.write(framed) && !process.stdin.isPaused()) {
+    process.stdin.pause();
+    process.stdout.once("drain", () => process.stdin.resume());
   }
 }
 
@@ -1724,7 +1777,9 @@ async function maybeExitAfterDrain() {
   if (!stdinEnded || inFlightCount > 0 || shuttingDown) return;
   shuttingDown = true;
   await shutdownAllDaemons({ force: false });
-  process.exit(0);
+  // An empty write's callback runs after every preceding response.
+  await new Promise((resolve) => process.stdout.write("", resolve));
+  process.exitCode = 0;
 }
 
 function enqueueRawMessage(rawText) {

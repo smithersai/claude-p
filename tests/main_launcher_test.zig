@@ -153,3 +153,59 @@ test "launcher: SIGINT to the process group unwinds claude-p, exits 130, and lea
 }
 
 const platform = @import("platform");
+
+test "CLI: input file rejects empty paths and respects pipe deadlines and interruption" {
+    const bin = try platform.realPathAlloc(std.Io.Dir.cwd(), @import("fixture_options").claude_p_bin, testing.allocator);
+    defer testing.allocator.free(bin);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try platform.realPathAlloc(tmp.dir, ".", testing.allocator);
+    defer testing.allocator.free(dir);
+    const fifo = try std.fs.path.joinZ(testing.allocator, &.{ dir, "input" });
+    defer testing.allocator.free(fifo);
+    const c = struct {
+        extern "c" fn mkfifo(path: [*:0]const u8, mode: c_uint) c_int;
+    };
+    try testing.expectEqual(0, c.mkfifo(fifo, 0o600));
+    const producer = try std.posix.openatZ(std.c.AT.FDCWD, fifo, .{ .ACCMODE = .RDWR, .NONBLOCK = true, .CLOEXEC = true }, 0);
+    defer platform.close(producer);
+    try testing.expectEqual(7, try platform.write(producer, "partial"));
+    for ([_][]const []const u8{
+        &.{ bin, "--input-file=" },
+        &.{ bin, "--input-file", "" },
+        &.{ bin, "--input-file", fifo, "--timeout", "1" },
+        &.{ bin, "--input-file=/dev/stdin", "--timeout", "10" },
+    }, 0..) |argv, i| {
+        var child = try std.process.spawn(testing.io, .{
+            .argv = argv,
+            .stdin = .pipe,
+            .stdout = .ignore,
+            .stderr = .pipe,
+            .pgid = 0,
+        });
+        var killer: GroupKiller = .{ .pgid = child.id.? };
+        const thread = try std.Thread.spawn(.{}, GroupKiller.run, .{&killer});
+        var reaped = false;
+        defer {
+            if (!reaped) {
+                std.posix.kill(-child.id.?, std.posix.SIG.KILL) catch {};
+                _ = child.wait(testing.io) catch {};
+            }
+            killer.done.store(true, .seq_cst);
+            thread.join();
+        }
+        if (i == 3) {
+            try child.stdin.?.writeStreamingAll(testing.io, "partial");
+            platform.sleep(300 * std.time.ns_per_ms);
+            try std.posix.kill(child.id.?, std.posix.SIG.INT);
+        }
+        const diagnostic = try platform.readFileAlloc(child.stderr.?, testing.allocator, 1 << 20);
+        defer testing.allocator.free(diagnostic);
+        const expected = [_]u8{ 2, 2, 124, 130 };
+        const term = try child.wait(testing.io);
+        reaped = true;
+        try testing.expectEqual(std.process.Child.Term{ .exited = expected[i] }, term);
+        try testing.expect(std.mem.indexOf(u8, diagnostic, "panic") == null);
+        if (i == 2) try testing.expect(std.mem.indexOf(u8, diagnostic, "7 bytes") != null);
+    }
+}

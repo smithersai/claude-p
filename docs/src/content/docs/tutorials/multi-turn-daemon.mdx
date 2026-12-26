@@ -202,12 +202,12 @@ Look at how `claude-p daemon` protects a long-running controller from hanging:
   and 100 ms later a delayed <code>Stop</code> from Turn 1 finally arrives on the FIFO.
   <p>Does that late <code>Stop</code> prematurely end Turn 2?</p>
   <Fragment slot="answer">
-    <strong>No.</strong> After an interrupt window elapses, <code>daemon.zig</code> sets
-    <code>after_interrupt = true</code>. On Turn 2, <code>stopBelongsToTurn()</code> ignores any
-    <code>Stop</code> hook until Turn 2 proves it is live via <code>UserPromptSubmit</code> or new
-    transcript bytes. Before pasting Turn 2, the daemon sends <code>Ctrl-U</code> to clear any
-    restored input, and Turn 2's transcript range starts at Turn 2's own user record
-    (<code>findPromptTurnOffset</code>), so Turn 1's late output never counts toward Turn 2.
+    <strong>No.</strong> When the interrupt window expires, the daemon sets
+    <code>after_interrupt = true</code>. It clears the input with <code>Ctrl-U</code> and
+    records the transcript size before pasting Turn 2. It ignores a late <code>Stop</code>
+    until <code>UserPromptSubmit</code> or a matching new user record acknowledges Turn 2.
+    <code>promptOffsetFrom()</code> searches from the saved offset, so late output from
+    Turn 1 cannot acknowledge Turn 2 or become part of its transcript slice.
   </Fragment>
 </Exercise>
 

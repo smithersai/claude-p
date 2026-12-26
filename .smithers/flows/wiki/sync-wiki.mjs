@@ -160,7 +160,7 @@ if (doWrite) {
     process.exit(1);
   }
   const existing = JSON.parse(fs.readFileSync(snapshotPath, "utf8"));
-  if (existing.digest !== snapshotDigest) {
+  if (JSON.stringify(existing) !== JSON.stringify(fullSnapshot)) {
     console.error(
       `wiki: snapshot is stale (checked-in ${existing.digest?.slice(0, 12)} != current ${snapshotDigest.slice(0, 12)}). Run: node .smithers/flows/wiki/sync-wiki.mjs --write`,
     );
@@ -170,6 +170,11 @@ if (doWrite) {
     const outPath = path.join(docsWikiDir, `${page.id}.mdx`);
     if (!fs.existsSync(outPath)) {
       console.error(`wiki: missing synced Starlight page ${path.relative(ROOT, outPath)} (run with --write)`);
+      process.exit(1);
+    }
+    const raw = fs.readFileSync(path.join(ROOT, page.document), "utf8");
+    if (fs.readFileSync(outPath, "utf8") !== renderStarlightPage(page, raw)) {
+      console.error(`wiki: stale synced Starlight page ${path.relative(ROOT, outPath)} (run with --write)`);
       process.exit(1);
     }
   }

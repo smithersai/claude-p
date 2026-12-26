@@ -130,6 +130,7 @@ pub fn readBounded(allocator: std.mem.Allocator, fd: std.posix.fd_t, o: BoundedR
             return error.NotOpenForReading;
         }
         const n = std.posix.read(fd, &buf) catch |err| {
+            if (err == error.WouldBlock) continue;
             if (err == error.NotOpenForReading and optional_stdin) return .silent;
             return err;
         };

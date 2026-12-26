@@ -69,15 +69,20 @@ pub fn isContinuationRecord(
     stop_last: ?[]const u8,
     current_prompt: ?[]const u8,
 ) !bool {
-    return try stopRecordStatus(allocator, line, stop_last, current_prompt) == .continued;
+    return switch (try stopRecordStatus(allocator, line, stop_last, current_prompt)) {
+        .continued, .activity => true,
+        else => false,
+    };
 }
+
+const Record = enum { none, confirmed, continued, activity, matching_answer };
 
 fn stopRecordStatus(
     allocator: std.mem.Allocator,
     line: []const u8,
     stop_last: ?[]const u8,
     current_prompt: ?[]const u8,
-) !StopSummaryStatus {
+) !Record {
     var stack_buf: [8192]u8 = undefined;
     var bfa = std.heap.BufferFirstAllocator.init(&stack_buf, allocator);
     var arena = std.heap.ArenaAllocator.init(bfa.allocator());
@@ -92,9 +97,9 @@ fn stopRecordStatus(
     if (ty != .string) return .none;
     if (std.mem.eql(u8, ty.string, "user")) {
         if (current_prompt) |prompt| if (try userPromptMatches(allocator, obj, prompt)) return .none;
-        return .continued;
+        return .activity;
     }
-    if (std.mem.eql(u8, ty.string, "tool_use")) return .continued;
+    if (std.mem.eql(u8, ty.string, "tool_use")) return .activity;
     if (std.mem.eql(u8, ty.string, "system")) {
         const sub = obj.get("subtype") orelse return .none;
         if (sub != .string or !std.mem.eql(u8, sub.string, "stop_hook_summary")) return .none;
@@ -110,7 +115,7 @@ fn classifyAssistantContinuation(
     allocator: std.mem.Allocator,
     obj: std.json.ObjectMap,
     stop_last: ?[]const u8,
-) !StopSummaryStatus {
+) !Record {
     const message = obj.get("message") orelse return .none;
     if (message != .object) return .none;
     const content = message.object.get("content") orelse return .none;
@@ -123,7 +128,7 @@ fn classifyAssistantContinuation(
                 if (block != .object) continue;
                 const kind = block.object.get("type") orelse continue;
                 if (kind != .string) continue;
-                if (std.mem.eql(u8, kind.string, "tool_use")) return .continued;
+                if (std.mem.eql(u8, kind.string, "tool_use")) return .activity;
                 if (!std.mem.eql(u8, kind.string, "text")) continue;
                 const part = block.object.get("text") orelse continue;
                 if (part == .string) try joined.appendSlice(allocator, part.string);
@@ -138,9 +143,9 @@ fn classifyAssistantContinuation(
     const trimmed_stop = std.mem.trim(u8, expected, " \t\r\n");
     if (trimmed_stop.len == 0) return .none;
     if (std.mem.eql(u8, trimmed_text, trimmed_stop) or std.mem.indexOf(u8, trimmed_stop, trimmed_text) != null) {
-        return .none;
+        return .matching_answer;
     }
-    return .continued;
+    return .activity;
 }
 
 /// Only consume complete records from `file` up to `size`, advancing `pos`.
@@ -152,31 +157,78 @@ pub fn scanStopRecords(
     stop_last: ?[]const u8,
     prompt: []const u8,
 ) !StopSummaryStatus {
-    std.debug.assert(pos.* <= size);
-    var buf: [8192]u8 = undefined;
-    var reader = file.reader(platform.io(), &buf);
-    try reader.seekTo(pos.*);
-    var line: std.Io.Writer.Allocating = .init(allocator);
-    defer line.deinit();
-    const limit: std.Io.Limit = .limited(64 * 1024 * 1024);
-    while (reader.logicalPos() < size) {
-        line.clearRetainingCapacity();
-        _ = reader.interface.streamDelimiterLimit(&line.writer, '\n', limit) catch |err| switch (err) {
-            error.StreamTooLong => {
-                _ = try reader.interface.discardDelimiterInclusive('\n');
-                pos.* = reader.logicalPos();
-                continue;
-            },
-            else => return err,
-        };
-        if (reader.interface.bufferedLen() == 0) break;
-        reader.interface.toss(1);
-        pos.* = reader.logicalPos();
-        const status = try stopRecordStatus(allocator, line.written(), stop_last, prompt);
-        if (status != .none) return status;
-    }
-    return .none;
+    var scan: StopCursor = .{ .pos = pos.* };
+    defer pos.* = scan.pos;
+    const verdict = try scan.read(allocator, file, size, stop_last, prompt);
+    return if (verdict == .none and scan.activity) .continued else verdict;
 }
+
+/// One cursor per turn. Summaries can predate FIFO delivery. Ordinary activity
+/// is ambiguous until the confirming summary or the end of the grace period.
+pub const StopCursor = struct {
+    pos: u64 = 0,
+    observed_at_stop: u64 = 0,
+    activity: bool = false,
+    superseded: usize = 0,
+    checked_size: ?u64 = null,
+
+    /// Start another provisional Stop without skipping unread summaries.
+    pub fn begin(self: *StopCursor, size: u64, replacing: bool) void {
+        self.observed_at_stop = size;
+        self.activity = false;
+        self.checked_size = null;
+        if (replacing) self.superseded += 1;
+    }
+
+    /// Read complete records through the next corresponding Stop summary.
+    pub fn read(
+        self: *StopCursor,
+        allocator: std.mem.Allocator,
+        file: std.Io.File,
+        size: u64,
+        stop_last: ?[]const u8,
+        prompt: []const u8,
+    ) !StopSummaryStatus {
+        const pos = &self.pos;
+        std.debug.assert(pos.* <= size);
+        if (self.checked_size == size) return .none;
+        self.checked_size = size;
+        var buf: [8192]u8 = undefined;
+        var reader = file.reader(platform.io(), &buf);
+        try reader.seekTo(pos.*);
+        var line: std.Io.Writer.Allocating = .init(allocator);
+        defer line.deinit();
+        const limit: std.Io.Limit = .limited(64 * 1024 * 1024);
+        while (reader.logicalPos() < size) {
+            line.clearRetainingCapacity();
+            _ = reader.interface.streamDelimiterLimit(&line.writer, '\n', limit) catch |err| switch (err) {
+                error.StreamTooLong => {
+                    _ = try reader.interface.discardDelimiterInclusive('\n');
+                    pos.* = reader.logicalPos();
+                    continue;
+                },
+                else => return err,
+            };
+            if (reader.interface.bufferedLen() == 0) break;
+            reader.interface.toss(1);
+            if (reader.logicalPos() > size) break;
+            pos.* = reader.logicalPos();
+            const status = try stopRecordStatus(allocator, line.written(), stop_last, prompt);
+            switch (status) {
+                .continued, .confirmed => {
+                    if (self.superseded == 0) return if (status == .continued) .continued else .confirmed;
+                    self.superseded -= 1;
+                },
+                .activity => if (pos.* > self.observed_at_stop) {
+                    self.activity = true;
+                },
+                .matching_answer => self.activity = false,
+                .none => {},
+            }
+        }
+        return .none;
+    }
+};
 
 fn matchesPrompt(allocator: std.mem.Allocator, line: []const u8, prompt: []const u8) !bool {
     var stack_buf: [8192]u8 = undefined;
@@ -193,12 +245,16 @@ fn matchesPrompt(allocator: std.mem.Allocator, line: []const u8, prompt: []const
     return ty == .string and std.mem.eql(u8, ty.string, "user") and try userPromptMatches(allocator, obj, prompt);
 }
 
-fn scanForPrompt(allocator: std.mem.Allocator, path: []const u8, prompt: []const u8) !?u64 {
-    std.debug.assert(path.len > 0);
-    const file = try transcript_mod.openTranscriptRegularFile(path);
-    defer file.close(platform.io());
+/// Search only complete user records at or beyond a verified lower bound.
+pub fn promptOffsetFrom(
+    allocator: std.mem.Allocator,
+    file: std.Io.File,
+    prompt: []const u8,
+    minimum: u64,
+) !?u64 {
     var buf: [8192]u8 = undefined;
     var reader = file.reader(platform.io(), &buf);
+    try reader.seekTo(minimum);
     var line: std.Io.Writer.Allocating = .init(allocator);
     defer line.deinit();
     var last: ?u64 = null;
@@ -216,8 +272,8 @@ fn scanForPrompt(allocator: std.mem.Allocator, path: []const u8, prompt: []const
             },
             else => return err,
         };
-        if (try matchesPrompt(allocator, line.written(), prompt)) last = offset;
         if (reader.interface.bufferedLen() == 0) break;
+        if (try matchesPrompt(allocator, line.written(), prompt)) last = offset;
         reader.interface.toss(1);
     }
     return last;
@@ -226,7 +282,9 @@ fn scanForPrompt(allocator: std.mem.Allocator, path: []const u8, prompt: []const
 /// Return the byte offset of the last user record matching `prompt` in `path`, if found.
 pub fn findPromptTurnOffset(allocator: std.mem.Allocator, path: []const u8, prompt: []const u8) ?u64 {
     if (!validateTranscriptPath(path)) return null;
-    return scanForPrompt(allocator, path, prompt) catch null;
+    const file = transcript_mod.openTranscriptRegularFile(path) catch return null;
+    defer file.close(platform.io());
+    return promptOffsetFrom(allocator, file, prompt, 0) catch null;
 }
 
 /// Fallback message emitted when a `StopFailure` hook carries no error text.
@@ -234,14 +292,8 @@ pub const stop_failure_default_text = "claude reported StopFailure before finish
 
 /// Build the error `Summary` for a `StopFailure` hook.
 pub fn synthesizeStopFailureSummary(allocator: std.mem.Allocator, payload: []const u8) !transcript_mod.Summary {
-    var message = try hook_mod.extractErrorMessageAlloc(allocator, payload);
+    var message = try hook_mod.failureDescription(allocator, payload);
     errdefer if (message) |m| allocator.free(m);
-    if (message) |m| {
-        if (std.mem.trim(u8, m, " \t\r\n").len == 0) {
-            allocator.free(m);
-            message = null;
-        }
-    }
     if (message == null) message = try allocator.dupe(u8, stop_failure_default_text);
     const sid = (try hook_mod.extractSessionId(allocator, payload)) orelse try allocator.dupe(u8, "");
     errdefer allocator.free(sid);

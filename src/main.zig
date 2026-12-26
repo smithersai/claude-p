@@ -92,28 +92,30 @@ fn usageExit(comptime fmt: []const u8, fmt_args: anytype) noreturn {
     std.process.exit(2);
 }
 
-fn readStdin(
+fn readPromptBytes(
     allocator: std.mem.Allocator,
+    fd: std.posix.fd_t,
+    source: []const u8,
     first_byte_grace_ms: ?u64,
     deadline_ns: ?u64,
     timeout_seconds: u32,
 ) ?[]u8 {
     std.debug.assert(stdin_mod.max_prompt_bytes > 0);
-    const outcome = readBounded(allocator, std.Io.File.stdin().handle, .{
+    const outcome = readBounded(allocator, fd, .{
         .max_bytes = stdin_mod.max_prompt_bytes,
         .first_byte_grace_ms = first_byte_grace_ms,
         .deadline_ns = deadline_ns,
         .cancel = &received_signal,
     }) catch |err| {
-        if (err == error.OutOfMemory) usageExit("out of memory reading stdin", .{});
-        usageExit("cannot read stdin: {s}", .{@errorName(err)});
+        if (err == error.OutOfMemory) usageExit("out of memory reading {s}", .{source});
+        usageExit("cannot read {s}: {s}", .{ source, @errorName(err) });
     };
     switch (outcome) {
         .complete => |bytes| return bytes,
         .silent => return null,
         .too_large => usageExit(
-            "stdin exceeds the {d} MiB prompt limit",
-            .{stdin_mod.max_prompt_bytes / (1024 * 1024)},
+            "{s} exceeds the {d} MiB prompt limit",
+            .{ source, stdin_mod.max_prompt_bytes / (1024 * 1024) },
         ),
         .interrupted => {
             exitIfSignaled();
@@ -122,10 +124,10 @@ fn readStdin(
         .timed_out => |received| {
             const w = stderrWriter();
             w.print(
-                "claude-p: timed out after {d}s (--timeout) waiting for piped stdin to reach EOF; " ++
+                "claude-p: timed out after {d}s (--timeout) waiting for {s} to reach EOF; " ++
                     "received {d} bytes and did not run the incomplete prompt. " ++
                     "Close the pipe, redirect stdin (< /dev/null), or raise --timeout\n",
-                .{ timeout_seconds, received },
+                .{ timeout_seconds, source, received },
             ) catch |err| ignoreIoErr(err);
             w.flush() catch |err| ignoreIoErr(err);
             std.process.exit(124);
@@ -133,13 +135,24 @@ fn readStdin(
     }
 }
 
-fn readInputFile(allocator: std.mem.Allocator, path: []const u8) []u8 {
-    std.debug.assert(path.len > 0);
-    const f = std.Io.Dir.cwd().openFile(platform.io(), path, .{}) catch |err|
-        usageExit("cannot read --input-file '{s}': {s}", .{ path, @errorName(err) });
-    defer f.close(platform.io());
-    return platform.readFileAlloc(f, allocator, stdin_mod.max_prompt_bytes) catch |err|
-        usageExit("cannot read --input-file '{s}': {s}", .{ path, @errorName(err) });
+fn readInputFile(
+    allocator: std.mem.Allocator,
+    path: []const u8,
+    deadline_ns: ?u64,
+    timeout_seconds: u32,
+) []u8 {
+    if (std.mem.eql(u8, path, "/dev/stdin") or std.mem.eql(u8, path, "/dev/fd/0")) {
+        return readPromptBytes(allocator, std.Io.File.stdin().handle, "--input-file", null, deadline_ns, timeout_seconds).?;
+    }
+    const fd = std.posix.openat(std.c.AT.FDCWD, path, .{
+        .ACCMODE = .RDONLY,
+        .CLOEXEC = true,
+        .NONBLOCK = true,
+        .NOCTTY = true,
+    }, 0) catch |err| usageExit("cannot read --input-file '{s}': {s}", .{ path, @errorName(err) });
+    const file: std.Io.File = .{ .flags = .{ .nonblocking = true }, .handle = fd };
+    defer file.close(platform.io());
+    return readPromptBytes(allocator, fd, "--input-file", null, deadline_ns, timeout_seconds).?;
 }
 
 fn runDaemon(allocator: std.mem.Allocator, opts: *const claude_p.args.Options) !noreturn {
@@ -196,7 +209,14 @@ fn resolvePrompt(
         .positional => opts.prompt.?,
         .positional_with_stdin => blk: {
             const grace = stdin_mod.stdin_grace_ms;
-            const piped = readStdin(allocator, grace, stdin_deadline_ns, opts.timeout_seconds) orelse {
+            const piped = readPromptBytes(
+                allocator,
+                std.Io.File.stdin().handle,
+                "piped stdin",
+                grace,
+                stdin_deadline_ns,
+                opts.timeout_seconds,
+            ) orelse {
                 const w = stderrWriter();
                 w.print(
                     "warning: no stdin data received in {d}s, proceeding without it; " ++
@@ -211,11 +231,18 @@ fn resolvePrompt(
             break :blk prompt_buf.*.?;
         },
         .input_file => blk: {
-            prompt_buf.* = readInputFile(allocator, opts.input_file.?);
+            prompt_buf.* = readInputFile(allocator, opts.input_file.?, stdin_deadline_ns, opts.timeout_seconds);
             break :blk std.mem.trimEnd(u8, prompt_buf.*.?, "\r\n");
         },
         .stdin => blk: {
-            prompt_buf.* = readStdin(allocator, null, stdin_deadline_ns, opts.timeout_seconds).?;
+            prompt_buf.* = readPromptBytes(
+                allocator,
+                std.Io.File.stdin().handle,
+                "piped stdin",
+                null,
+                stdin_deadline_ns,
+                opts.timeout_seconds,
+            ).?;
             break :blk std.mem.trimEnd(u8, prompt_buf.*.?, "\r\n");
         },
     };
@@ -493,7 +520,7 @@ test "readInputFile: reads temp file bytes" {
     try tmp.dir.writeFile(platform.io(), .{ .sub_path = "p.txt", .data = "hello prompt\n" });
     const path = try platform.realPathAlloc(tmp.dir, "p.txt", testing.allocator);
     defer testing.allocator.free(path);
-    const data = readInputFile(testing.allocator, path);
+    const data = readInputFile(testing.allocator, path, null, 0);
     defer testing.allocator.free(data);
     try testing.expectEqualStrings("hello prompt\n", data);
 }

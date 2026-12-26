@@ -11,6 +11,8 @@ const zigSources = S.Filegroup({
     S.file("//build.zig"),
     S.file("//build.zig.zon"),
     S.glob("//src/**/*.zig"),
+    S.file("//src/args_help.txt"),
+    S.file("//verify/oracle.zig"),
     S.glob("//tests/**/*.zig"),
     S.glob("//bench/**/*.zig")
   ]
@@ -71,8 +73,13 @@ const jsPropTestFile = S.file("//tests/prop/js_supplychain_prop.mjs")
 const mcpTestFiles = S.Filegroup({
   cwd: "//",
   srcs: [
+    S.file("//build.zig"),
     S.file("//test/mcp.test.mjs"),
     S.file("//tests/prop/mcp_fuzz.mjs"),
+    S.file("//tests/prop/mcp_framing_prop.mjs"),
+    S.file("//docs/src/content/docs/history/index.mdx"),
+    S.file("//SPEC.md"),
+    S.file("//README.md"),
     S.file("//SKILL.md"),
     S.file("//skills/claude-p/SKILL.md"),
     S.file("//docs/public/SKILL.md"),
@@ -137,7 +144,7 @@ const wikiCheck = S.Shell.Test({
   args: ["-eu", "-c", "node .smithers/flows/wiki/sync-wiki.mjs --check"],
   sandbox: "none",
   timeout: "2m",
-  data: [factorySources, zigSources, jsSources, S.file("//README.md"), S.file("//SPEC.md"), S.file("//CLAUDE.md"), workflowSources, uphillSources]
+  data: [factorySources, zigSources, jsSources, S.glob("//docs/src/content/docs/wiki/*.mdx"), S.file("//README.md"), S.file("//SPEC.md"), S.file("//CLAUDE.md"), workflowSources, uphillSources]
 })
 
 const historyCheck = S.Shell.Test({
@@ -146,7 +153,7 @@ const historyCheck = S.Shell.Test({
   args: ["-eu", "-c", "node .smithers/flows/mythical-history/generate.mjs --check"],
   sandbox: "none",
   timeout: "2m",
-  data: [factorySources, S.file("//package.json")]
+  data: [factorySources, S.file("//package.json"), S.file("//docs/src/content/docs/history/index.mdx")]
 })
 
 const build = S.Shell.Build({
@@ -156,7 +163,7 @@ const build = S.Shell.Build({
   outDirs: ["//zig-out/native"]
 })
 
-// src/main.zig's process-group signal test reads bin/claude-p.js.
+// tests/main_launcher_test.zig reads bin/claude-p.js for the process-group signal test.
 const testUnit = S.Shell.Test({
   ...zigCommon,
   args: [".smithers/run-zig.sh", "build", "test", "--summary", "all"],

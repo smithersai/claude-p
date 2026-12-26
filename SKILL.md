@@ -114,6 +114,8 @@ Zero-dependency Node `>= 18` JSON-RPC 2.0 MCP stdio server (supports both newlin
 - `claude_p_daemon_stop` — Close stdin cleanly (or `force: true` for immediate `SIGTERM`) and tear down a daemon session.
 - `claude_p_help` — Return verified CLI, daemon protocol, exit-code, or MCP documentation (`topic`: `all` | `cli` | `daemon` | `exit-codes` | `mcp`).
 
+`claude_p_run` passes prompts up to 64 KiB as a positional argument. Larger prompts share a 16 MiB stdin limit with any supplied context. The adapter strips trailing CR and LF from the context and inserts a blank line before the prompt if any context remains. It rejects a large prompt ending in CR or LF because the CLI would trim those bytes. A native exit of `124` and an adapter timeout both set `timedOut: true`.
+
 ### Resources & Prompts
 
 - **Resources:** `claude-p://skill` (`SKILL.md`), `claude-p://spec` (`SPEC.md`).

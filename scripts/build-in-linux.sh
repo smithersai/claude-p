@@ -2,9 +2,11 @@
 # Build all 4 prebuilt claude-p targets inside a Linux container and emit
 # gzipped assets and SHA256SUMS to release-assets/. Zig's bundled macOS
 # libSystem stub lets the darwin targets cross-compile without an SDK.
+# Supply SOURCE_REVISION with the full commit ID of the mounted source.
 # Afterwards, on the host, write checksums.json from these assets with:
 #   node scripts/publish.mjs --from-assets --local-only --skip-git
 set -e
+: "${SOURCE_REVISION:?Set SOURCE_REVISION to the full source commit ID}"
 
 ZIG_VERSION=0.17.1
 # Official SHA-256 digests from https://ziglang.org/download/index.json
@@ -27,6 +29,10 @@ export PATH="/opt/zig:$PATH"
 zig version
 
 cd /src
+revision=$SOURCE_REVISION
+version=$(sed -n 's/^[[:space:]]*\.version = "\([^"]*\)",$/\1/p' build.zig.zon)
+printf '%s\n' "$revision" | grep -Eq '^([a-f0-9]{40}|[a-f0-9]{64})$'
+printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
 rm -rf release-assets && mkdir -p release-assets
 
 build() { # asset-name  zig-target
@@ -47,7 +53,10 @@ build linux-x64     x86_64-linux-musl
 build linux-arm64   aarch64-linux-musl
 
 (cd release-assets && sha256sum claude-p-*.gz > SHA256SUMS)
-chmod 0644 release-assets/*.gz release-assets/SHA256SUMS
+sums=$(sha256sum release-assets/SHA256SUMS)
+printf '{"version":"%s","revision":"%s","sumsSha256":"%s"}\n' \
+  "$version" "$revision" "${sums%% *}" > release-assets/build.json
+chmod 0644 release-assets/*.gz release-assets/SHA256SUMS release-assets/build.json
 
 echo "=== done ==="
 ls -la release-assets/

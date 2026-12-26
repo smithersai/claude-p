@@ -176,12 +176,14 @@ cd docs && npm run build
   `stop_hook_summary` record with `preventedContinuation: false`, else wait a
   fallback window (`150 ms`, `2000 ms` with `--extra-hook Stop=`;
   `stopConfirmationNs`) so a blocking Stop hook can continue the turn. A later
-  `Stop` (`stop_hook_active: true`), `preventedContinuation: true`, or new
-  transcript assistant activity supersedes it.
+  `Stop` replaces the pending hook. A summary with `preventedContinuation: true`
+  or unresolved continuation activity at expiry cancels it.
 - **Stop / transcript flush race.** `Stop` can fire before the final assistant
   line hits disk. One pump-and-parse loop retries up to `20 × 20 ms`
   (one-shot) or `30 × 25 ms` (daemon), exits early on a match with Stop's
-  `last_assistant_message`, then falls back to that text.
+  `last_assistant_message`, then falls back to that text. Preserve a finished
+  empty message and its usage. An outstanding tool call needs a later answer
+  or nonblank Stop text.
 - **`StopFailure` keeps usage.** Both modes parse the transcript first, force
   `is_error: true`, and use the hook's error text; the daemon adds
   `"error":"stop_failure"`. `synthesizeStopFailureSummary` is only the
@@ -190,8 +192,9 @@ cd docs && npm run build
   chunk per loop tick so `ping`/`interrupt` stay responsive; never call the
   blocking `typePrompt` from `daemon.zig`.
 - **Resume offset isolation.** On `--resume`/`--continue`, wait for restored UI
-  quiescence (`400 ms`, cap `6000 ms`), snapshot `pre_prompt_transcript_offset`,
-  and parse only appended bytes via `parseFileFromOffset`.
+  quiescence (`400 ms`, cap `6000 ms`) and snapshot the turn offset. Read
+  appended bytes from the open file. After replacement or truncation, recover
+  the boundary from a new matching user record in the resumed file.
 - **Daemon shares driver startup code.** `src/daemon.zig` calls
   `driver.maybeHandleStartupDialogs`, `driver.PasteChunker`, and
   `driver.buildChildEnv`. Fix startup, paste, and env bugs once in

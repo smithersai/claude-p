@@ -62,7 +62,7 @@ In `stream-json` mode and daemon mode, `stream.Tailer` follows Claude's live tra
 
 Claude Code can fire the `Stop` hook a few milliseconds before the final `assistant` JSONL line hits disk.
 
-`Stop` is provisional for `150 ms`. A blocking Stop hook (user-supplied through `--extra-hook` or settings) can make Claude continue the turn, so both modes wait this confirmation window before ending it. A later `Stop`, which Claude Code sends with `stop_hook_active: true` after the continuation, replaces the first and restarts the window. New assistant activity in the transcript after the provisional `Stop` discards it. The steps below run once `Stop` is confirmed.
+Both modes scan complete records for the active turn, including summaries written before the FIFO delivers `Stop`. A `stop_hook_summary` with `preventedContinuation: false` confirms the stop immediately. A value of `true` cancels it. A later `Stop` replaces the pending payload and restarts the window. Without a summary, unresolved activity after the hook cancels the stop when the window expires.
 
 <StopRaceTimelineDiagram />
 
@@ -71,17 +71,17 @@ Claude Code can fire the `Stop` hook a few milliseconds before the final `assist
 <ResumeOffsetDiagram />
 
 1. Before submitting the prompt, `driver.run()` records `pre_prompt_transcript_offset = stat(transcript_path).size`.
-2. If `Stop` reports a different `transcript_path` than `SessionStart` did, the driver resets the offset to `0` and reopens the tailer.
-3. After `Stop` is confirmed (at once on `stop_hook_summary` with `preventedContinuation: false`, else after `150 ms`, or `2000 ms` with `--extra-hook Stop=...`), one pump-and-parse loop runs up to `20 × 20 ms` (daemon: `30 × 25 ms`). Each attempt streams new lines in `stream-json` mode, then parses from the offset. It exits early when the parsed text matches Stop's `last_assistant_message`; after the last attempt a mismatch is replaced with Stop's text.
+2. A new path, replacement file or truncation invalidates the old offset. A fresh one-shot run can start at zero. On resume, the driver waits for a matching user record appended beyond the new file's first observed size.
+3. After `Stop` is confirmed (at once on `stop_hook_summary` with `preventedContinuation: false`, else after `150 ms`, or `2000 ms` with `--extra-hook Stop=...`), one pump-and-parse loop runs up to `20 × 20 ms` (daemon: `30 × 25 ms`). Each attempt streams new lines in `stream-json` mode, then parses from the offset on the same open file. It exits early when the parsed text matches Stop's `last_assistant_message`; after the last attempt a mismatch is replaced with Stop's text.
 4. On `StopFailure` it parses the transcript once, keeps `usage` and `num_turns`, forces `is_error: true`, and uses the hook's error text. The daemon adds `"error":"stop_failure"`. With no parsable transcript it synthesizes the error summary from the hook payload.
-5. If the last assistant message has no text and Stop reports none (for example, the turn ended right after its tool calls), the run succeeds with an empty `result` and keeps `usage`, `num_turns`, and `session_id`.
-6. If retries still find no assistant message on disk, or only one that ends in a `tool_use` block, it synthesizes a `Summary` from Stop's `last_assistant_message` and `session_id`; otherwise it returns `RunError.TranscriptUnavailable`.
+5. If the last finished assistant message has no text and Stop reports none (for example, the turn ended right after its tool calls), the run succeeds with an empty `result` and keeps `usage`, `num_turns`, and `session_id`.
+6. If the last message still contains `tool_use`, or no assistant message appears, the driver falls back to nonblank Stop text. Without it the one-shot driver returns `RunError.TranscriptUnavailable` and the daemon emits `result_unavailable`.
 
 ## Transcript parsing rules (`src/transcript.zig`)
 
 - Accepts both `sessionId` (real Claude Code transcripts) and `session_id` (legacy stream-json).
 - Skips any record whose `uuid` was already seen in the slice, so a rewritten or replayed record never duplicates assistant text.
-- Concatenates all `{"type":"text"}` blocks in each `assistant` message's `message.content` array; the last assistant message wins for `final_text`.
+- Reads string content or concatenates `text` blocks. Records with the same assistant message ID share the tool-call flag. A new assistant message or an explicit `result` clears that flag.
 - Sums `input_tokens`, `output_tokens`, `cache_read_input_tokens`, and `cache_creation_input_tokens` across assistant entries in the parsed slice, counting each `message.id` once (the last usage seen for that id wins). Entries without an id each count.
 - Marks the result `is_error: true` with `subtype: "error_during_execution"` when an assistant entry has `isApiErrorMessage: true` or the `<synthetic>` model.
 - Skips malformed lines (including a torn leading fragment when an offset lands mid-line) without aborting.

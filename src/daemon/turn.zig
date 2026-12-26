@@ -9,6 +9,7 @@ const transcript_mod = @import("../transcript.zig");
 /// Non-blocking paced bracketed-paste submodule.
 pub const paste = @import("paste.zig");
 const protocol = @import("protocol.zig");
+const stop_scan = driver_mod.watchdog.stop_scan;
 
 /// Non-blocking state machine that paces bracketed-paste writes between loop ticks.
 pub const PendingPaste = paste.PendingPaste;
@@ -40,6 +41,9 @@ pub const TurnTranscript = struct {
     allow_zero_offset: bool = false,
     searched_size: ?u64 = null,
     minimum_prompt_offset: u64 = 0,
+    scan: stop_scan.StopCursor = .{},
+    match_checked_size: ?u64 = null,
+    matched_prompt: bool = false,
 
     pub fn reset(self: *TurnTranscript) void {
         if (self.tailer) |*t| t.deinit();
@@ -50,6 +54,9 @@ pub const TurnTranscript = struct {
         self.size = 0;
         self.searched_size = null;
         self.minimum_prompt_offset = 0;
+        self.scan = .{};
+        self.match_checked_size = null;
+        self.matched_prompt = false;
         std.debug.assert(self.tailer == null and self.size == 0);
     }
 
@@ -61,6 +68,7 @@ pub const TurnTranscript = struct {
     pub fn observePath(self: *TurnTranscript, allocator: std.mem.Allocator, payload: []const u8) !void {
         const path = try driver_mod.extractSafeTranscriptPath(allocator, payload) orelse return;
         std.debug.assert(path.len > 0 and path[0] == '/');
+        const first_path = self.path == null and self.allow_zero_offset;
         if (self.path) |old| {
             if (std.mem.eql(u8, old, path)) {
                 allocator.free(path);
@@ -69,6 +77,7 @@ pub const TurnTranscript = struct {
             allocator.free(old);
         }
         self.reset();
+        self.allow_zero_offset = first_path;
         self.path = path;
     }
 
@@ -76,7 +85,10 @@ pub const TurnTranscript = struct {
         const fresh = self.first_turn and !self.initial_resume and !after_interrupt;
         self.first_turn = false;
         self.reset();
-        const path = self.path orelse return;
+        const path = self.path orelse {
+            self.allow_zero_offset = fresh;
+            return;
+        };
         var t = stream_mod.Tailer.open(allocator, path) catch |err| {
             self.allow_zero_offset = err == error.FileNotFound and fresh;
             return;
@@ -88,8 +100,9 @@ pub const TurnTranscript = struct {
         self.inode = stat.inode;
         self.size = stat.size;
         self.initial_resume = false;
+        self.minimum_prompt_offset = stat.size;
+        self.scan.pos = stat.size;
         if (after_interrupt) {
-            self.minimum_prompt_offset = stat.size;
             t.deinit();
             return;
         }
@@ -108,13 +121,14 @@ pub const TurnTranscript = struct {
         const stat = file.stat(platform.io()) catch return;
         if ((self.inode != null and self.inode != stat.inode) or stat.size < self.size or
             (self.tailer != null and stat.size < self.tailer.?.pos)) self.reset();
+        // An unfamiliar file may already contain a previous occurrence of
+        // this prompt. Establish a lower bound before searching for a new one.
+        if (self.inode == null and !self.allow_zero_offset) self.minimum_prompt_offset = stat.size;
         self.size = stat.size;
         self.inode = stat.inode;
         if (self.tailer != null or !recover or self.searched_size == stat.size) return;
         self.searched_size = stat.size;
-        const offset = driver_mod.findPromptTurnOffset(allocator, path, prompt) orelse
-            if (self.allow_zero_offset) @as(u64, 0) else return;
-        if (offset < self.minimum_prompt_offset) return;
+        const offset = if (self.allow_zero_offset) 0 else self.matchOffset(allocator, file, prompt) orelse return;
         var t = stream_mod.Tailer.open(allocator, path) catch return;
         const opened = t.file.stat(platform.io()) catch {
             t.deinit();
@@ -126,9 +140,33 @@ pub const TurnTranscript = struct {
         }
         std.debug.assert(offset <= opened.size);
         self.start = offset;
+        self.scan.pos = offset;
+        self.matched_prompt = !self.allow_zero_offset;
         self.initial_resume = false;
         t.pos = offset;
         self.tailer = t;
+    }
+
+    fn matchOffset(
+        self: *TurnTranscript,
+        allocator: std.mem.Allocator,
+        file: std.Io.File,
+        prompt: []const u8,
+    ) ?u64 {
+        if (self.size <= self.minimum_prompt_offset) return null;
+        return stop_scan.promptOffsetFrom(allocator, file, prompt, self.minimum_prompt_offset) catch null;
+    }
+
+    /// Transcript growth alone cannot acknowledge a prompt, particularly
+    /// when the previous turn was interrupted and can still be flushing.
+    pub fn accepted(self: *TurnTranscript, allocator: std.mem.Allocator, prompt: []const u8) bool {
+        if (self.matched_prompt) return true;
+        const t = self.tailer orelse return false;
+        if (self.match_checked_size != self.size) {
+            self.match_checked_size = self.size;
+            self.matched_prompt = self.matchOffset(allocator, t.file, prompt) != null;
+        }
+        return self.matched_prompt;
     }
 };
 
@@ -136,8 +174,8 @@ pub const TurnTranscript = struct {
 pub const PendingStop = struct {
     payload: []u8,
     deadline: i128,
-    inode: ?std.Io.File.INode,
-    scan_pos: u64,
+    failed: bool = false,
+    quarantined: bool = false,
 
     pub fn status(
         self: *PendingStop,
@@ -145,17 +183,15 @@ pub const PendingStop = struct {
         transcript: *TurnTranscript,
         prompt: []const u8,
     ) !driver_mod.StopSummaryStatus {
-        if (self.inode != transcript.inode or self.scan_pos > transcript.size) {
-            self.scan_pos = transcript.start orelse transcript.size;
-            self.inode = transcript.inode;
-        }
-        if (transcript.size <= self.scan_pos) return .none;
+        if (self.failed) return .confirmed;
+        if (transcript.size <= transcript.scan.pos) return .none;
+        if (transcript.start == null and !transcript.allow_zero_offset) return .none;
         const file = transcript_mod.openTranscriptRegularFile(transcript.path orelse return .none) catch return .none;
         defer file.close(platform.io());
-        if ((file.stat(platform.io()) catch return .none).inode != self.inode) return .none;
+        if ((file.stat(platform.io()) catch return .none).inode != transcript.inode) return .none;
         const last = try hook_mod.extractLastAssistantMessage(allocator, self.payload);
         defer if (last) |text| allocator.free(text);
-        return driver_mod.scanStopRecords(allocator, file, &self.scan_pos, transcript.size, last, prompt) catch |err|
+        return transcript.scan.read(allocator, file, transcript.size, last, prompt) catch |err|
             switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => .none,
@@ -225,9 +261,8 @@ fn pollTurnSummary(
             if (transcript_mod.parseWithOptions(allocator, bytes, parse_opts)) |parsed| {
                 if (summary) |*c| c.deinit(allocator);
                 summary = parsed;
-                const done = failed or ((parsed.final_text.len > 0 or parsed.is_error) and
-                    driver_mod.finalTextMatchesStop(parsed.final_text, stop_last));
-                if (done) break;
+                const final = parsed.is_error or (!parsed.ends_in_tool_use and parsed.final_text.len > 0);
+                if (failed or (final and driver_mod.finalTextMatchesStop(parsed.final_text, stop_last))) break;
             } else |err| switch (err) {
                 error.OutOfMemory => return err,
                 else => {},
@@ -251,7 +286,7 @@ fn emitFallbackStopLast(
     const sid = try hook_mod.extractSessionId(allocator, stop_payload);
     defer if (sid) |id| allocator.free(id);
     const fallback: transcript_mod.Summary = .{
-        .session_id = @constCast(sid orelse session_id),
+        .session_id = if (sid != null and sid.?.len > 0) sid.? else @constCast(session_id),
         .final_text = last,
         .num_turns = 1,
         .is_error = false,
@@ -285,11 +320,9 @@ pub fn emitTurnResult(
     const duration = protocol.elapsedMs(turn_start_ns, monotonicNs());
     if (failed) {
         if (summary) |*s| {
-            if (try hook_mod.extractErrorMessageAlloc(allocator, stop_payload)) |message| {
-                if (std.mem.trim(u8, message, " \t\r\n").len > 0) {
-                    allocator.free(s.final_text);
-                    s.final_text = message;
-                } else allocator.free(message);
+            if (try hook_mod.failureDescription(allocator, stop_payload)) |message| {
+                allocator.free(s.final_text);
+                s.final_text = message;
             }
             s.is_error = true;
             if (s.subtype) |old| allocator.free(old);
@@ -297,13 +330,12 @@ pub fn emitTurnResult(
         } else {
             summary = try driver_mod.synthesizeStopFailureSummary(allocator, stop_payload);
         }
-    } else if (summary) |*s| {
-        try driver_mod.preferStopText(allocator, s, stop_last);
-    } else if (stop_last) |last| {
-        if (try emitFallbackStopLast(allocator, writer, stop_payload, last, session_id, duration)) return;
     }
     if (summary) |*s| {
-        if (s.final_text.len > 0 or s.is_error or !s.ends_in_tool_use) {
+        // A finished message can be empty. Text beside a pending tool call
+        // is only interim output, even if it is the last text on disk.
+        if (s.is_error or !s.ends_in_tool_use) {
+            if (!failed) try driver_mod.preferStopText(allocator, s, stop_last);
             if (s.session_id.len == 0) s.session_id = try allocator.dupe(u8, session_id);
             try emit_mod.emitJson(allocator, writer, .{
                 .summary = s,
@@ -312,6 +344,9 @@ pub fn emitTurnResult(
             });
             return writer.flush();
         }
+    }
+    if (stop_last) |last| {
+        if (try emitFallbackStopLast(allocator, writer, stop_payload, last, session_id, duration)) return;
     }
     try protocol.writeError(allocator, writer, "result_unavailable", session_id, duration);
 }
@@ -437,12 +472,15 @@ test "TurnTranscript: refresh detects truncation and recovers matched prompt" {
     tr.begin(testing.allocator, false);
     try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = rec });
     tr.refresh(testing.allocator, "hi", true);
+    try testing.expect(tr.tailer == null);
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = rec ++ rec });
+    tr.refresh(testing.allocator, "hi", true);
     try testing.expect(tr.tailer != null);
-    try testing.expectEqual(@as(?u64, 0), tr.start);
+    try testing.expectEqual(@as(?u64, rec.len), tr.start);
 }
 
 test "PendingStop: clearStop frees payload and nulls slot" {
-    var ps: ?PendingStop = .{ .payload = try testing.allocator.dupe(u8, "{}"), .deadline = 0, .inode = null, .scan_pos = 0 };
+    var ps: ?PendingStop = .{ .payload = try testing.allocator.dupe(u8, "{}"), .deadline = 0 };
     clearStop(testing.allocator, &ps);
     try testing.expect(ps == null);
 }
@@ -450,7 +488,7 @@ test "PendingStop: clearStop frees payload and nulls slot" {
 test "PendingStop: status returns none without path" {
     var tr: TurnTranscript = .{ .initial_resume = false };
     defer tr.deinit(testing.allocator);
-    var ps: PendingStop = .{ .payload = try testing.allocator.dupe(u8, "{}"), .deadline = 0, .inode = null, .scan_pos = 0 };
+    var ps: PendingStop = .{ .payload = try testing.allocator.dupe(u8, "{}"), .deadline = 0 };
     defer testing.allocator.free(ps.payload);
     try testing.expectEqual(driver_mod.StopSummaryStatus.none, try ps.status(testing.allocator, &tr, "hi"));
 }
@@ -465,7 +503,8 @@ test "PendingStop: status confirms stop_hook_summary record" {
     var tr: TurnTranscript = .{ .initial_resume = false, .path = try testing.allocator.dupe(u8, path) };
     defer tr.deinit(testing.allocator);
     tr.refresh(testing.allocator, "p", false);
-    var ps: PendingStop = .{ .payload = try testing.allocator.dupe(u8, "{}"), .deadline = 0, .inode = tr.inode, .scan_pos = 0 };
+    tr.start = 0;
+    var ps: PendingStop = .{ .payload = try testing.allocator.dupe(u8, "{}"), .deadline = 0 };
     defer testing.allocator.free(ps.payload);
     try testing.expectEqual(driver_mod.StopSummaryStatus.confirmed, try ps.status(testing.allocator, &tr, "p"));
 }
@@ -484,18 +523,22 @@ test "pumpTranscript: returns zero on empty file and writes complete lines" {
     try testing.expectEqual(@as(usize, 0), try pumpTranscript(&t, &aw.writer));
 }
 
-test "PendingStop: status resets scan_pos when inode changes" {
+test "PendingStop: recovered cursor skips the interrupted turn's summary" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const line = "{\"type\":\"system\",\"subtype\":\"stop_hook_summary\",\"preventedContinuation\":false}\n";
-    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = line });
+    const old = "{\"type\":\"system\",\"subtype\":\"stop_hook_summary\",\"preventedContinuation\":true}\n";
+    const user = "{\"type\":\"user\",\"message\":{\"content\":\"p\"}}\n";
+    const confirmed = "{\"type\":\"system\",\"subtype\":\"stop_hook_summary\",\"preventedContinuation\":false}\n";
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = "" });
     const path = try platform.realPathAlloc(tmp.dir, "t.jsonl", testing.allocator);
-    defer testing.allocator.free(path);
-    var tr: TurnTranscript = .{ .initial_resume = false, .path = try testing.allocator.dupe(u8, path) };
+    var tr: TurnTranscript = .{ .initial_resume = false, .path = path };
     defer tr.deinit(testing.allocator);
-    tr.refresh(testing.allocator, "p", false);
-    tr.start = 0;
-    var ps: PendingStop = .{ .payload = try testing.allocator.dupe(u8, "{}"), .deadline = 0, .inode = 0, .scan_pos = 9999 };
+    tr.begin(testing.allocator, true);
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t.jsonl", .data = old ++ user ++ confirmed });
+    tr.refresh(testing.allocator, "p", true);
+    try testing.expectEqual(@as(?u64, old.len), tr.start);
+    try testing.expectEqual(@as(u64, old.len), tr.scan.pos);
+    var ps: PendingStop = .{ .payload = try testing.allocator.dupe(u8, "{}"), .deadline = 0 };
     defer testing.allocator.free(ps.payload);
     try testing.expectEqual(driver_mod.StopSummaryStatus.confirmed, try ps.status(testing.allocator, &tr, "p"));
 }
@@ -518,6 +561,16 @@ test "emitTurnResult: uses stop_last fallback when transcript unavailable" {
     try emitTurnResult(testing.allocator, &aw.writer, &tr, "p", payload, false, 0, "s0");
     try testing.expect(std.mem.indexOf(u8, aw.written(), "\"result\":\"done\"") != null);
     try testing.expect(std.mem.indexOf(u8, aw.written(), "\"session_id\":\"s1\"") != null);
+}
+
+test "emitTurnResult: empty Stop session ID falls back to the active session" {
+    var tr: TurnTranscript = .{ .initial_resume = false };
+    defer tr.deinit(testing.allocator);
+    var aw: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer aw.deinit();
+    const payload = "{\"session_id\":\"\",\"last_assistant_message\":\"done\"}";
+    try emitTurnResult(testing.allocator, &aw.writer, &tr, "p", payload, false, 0, "s0");
+    try testing.expect(std.mem.indexOf(u8, aw.written(), "\"session_id\":\"s0\"") != null);
 }
 
 test "emitTurnResult: emits result_unavailable when both transcript and stop text are empty" {
