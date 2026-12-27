@@ -183,8 +183,8 @@ pub fn main(init: std.process.Init) !void {
 
 ## There are no dumb questions
 
-**Q: Why does `build.zig` fail if I run Zig 0.16 or 0.17?**
-**A:** `zmux` checks the compiler version at `comptime` and pins Zig **`0.17.1`**. Use `zvm use 0.17.1` (or point your CI action at `0.17.1`) when building or embedding `claude_p`.
+**Q: Which Zig version should I use to embed `claude_p`?**
+**A:** Use Zig **`0.17.1`** to match CI. Run `zig version` in the shell that builds your application and check that it prints `0.17.1`.
 
 **Q: Who frees `result.summary.final_text`, `session_id`, and `jsonl_replay`?**
 **A:** Your allocator. Every public function in `claude_p` follows allocator-per-function ownership; calling `defer result.deinit(alloc);` frees all three heap buffers.
