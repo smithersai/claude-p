@@ -35,6 +35,62 @@ fn expectExactReplies(input: []const u8, output: []const u8) !void {
     try testing.expectEqualSlices(u8, "", replies);
 }
 
+// A pending prefix is a suffix of the input starting at the last ESC.
+// Read it backwards: all intermediates precede the parameters in this scan.
+fn pendingSuffix(input: []const u8) []const u8 {
+    const start = std.mem.lastIndexOfScalar(u8, input, 0x1b) orelse return "";
+    const tail = input[start..];
+    if (tail.len == 1) return tail;
+    if (tail.len > 32 or tail[1] != '[') return "";
+    var end = tail.len;
+    while (end > 2 and tail[end - 1] >= 0x20 and tail[end - 1] < 0x30) end -= 1;
+    while (end > 2 and tail[end - 1] >= 0x30 and tail[end - 1] < 0x40) end -= 1;
+    return if (end == 2) tail else "";
+}
+
+fn checkPendingAndRestart(allocator: std.mem.Allocator, input: []const u8, expected: []const u8) !void {
+    var decoder: DecDecoder = .{};
+    var out: Bytes = .empty;
+    defer out.deinit(allocator);
+    const cut = input.len / 2;
+    try decoder.feed(allocator, input[0..cut], &out);
+    try testing.expectEqualSlices(u8, pendingSuffix(input[0..cut]), decoder.carry[0..decoder.carry_len]);
+    try decoder.feed(allocator, "", &out);
+    try decoder.feed(allocator, input[cut..], &out);
+    try testing.expectEqualSlices(u8, pendingSuffix(input), decoder.carry[0..decoder.carry_len]);
+    try testing.expectEqualSlices(u8, expected, out.items);
+
+    // ESC must interrupt a pending CSI, even at the carry limit.
+    try decoder.feed(allocator, "\x1b", &out);
+    try testing.expectEqualSlices(u8, "\x1b", decoder.carry[0..decoder.carry_len]);
+    try testing.expectEqualSlices(u8, expected, out.items);
+    try decoder.feed(allocator, "[6n", &out);
+    try testing.expectEqualSlices(u8, "\x1b[1;1R", out.items[expected.len..]);
+    try testing.expectEqual(@as(usize, 0), decoder.carry_len);
+}
+
+test "terminal next byte at every carry length preserves the exact suffix and ESC restart" {
+    var input: [33]u8 = undefined;
+    var out: Bytes = .empty;
+    defer out.deinit(testing.allocator);
+    for (0..input.len) |len| {
+        for (0..256) |byte| {
+            input[len] = @intCast(byte);
+            const stream = input[0 .. len + 1];
+            out.clearRetainingCapacity();
+            try respond(testing.allocator, stream, &out);
+            try expectExactReplies(stream, out.items);
+            try checkPendingAndRestart(testing.allocator, stream, out.items);
+        }
+        input[len] = switch (len) {
+            0 => 0x1b,
+            1 => '[',
+            2...15 => '0',
+            else => '!',
+        };
+    }
+}
+
 fn fuzzOne(_: void, input: []const u8) !void {
     // Zig 0.15.2 lib/fuzzer.zig crashes if an empty slice overwrites a corpus slot.
     if (input.len == 0) return;
@@ -42,6 +98,7 @@ fn fuzzOne(_: void, input: []const u8) !void {
     defer output.deinit(testing.allocator);
     try respond(testing.allocator, input, &output);
     try expectExactReplies(input, output.items);
+    try checkPendingAndRestart(testing.allocator, input, output.items);
 }
 
 const all_requests = "\x1b[c\x1b[0c\x1b[>c\x1b[>0c\x1b[6n\x1b[>q\x1b[>0q\x1b[18t";
@@ -134,6 +191,7 @@ fn denseAllocationFailures(allocator: std.mem.Allocator) !void {
     defer output.deinit(allocator);
     try respond(allocator, input, &output);
     try expectExactReplies(input, output.items);
+    try checkPendingAndRestart(allocator, input, output.items);
 }
 
 test "terminal propagates every allocation failure while accumulating dense replies" {

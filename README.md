@@ -331,8 +331,8 @@ zig build bench -Doptimize=ReleaseFast         # 17-workload hot-path & O(n) sca
 python3 scripts/check-bench.py --smoke         # deterministic CI allocation-budget, parity & O(n) scaling gate
 ./scripts/fuzz-linux.sh                        # Linux: coverage-guided fuzzing of all 34 targets
 lake --dir formal build                        # Lean 4 core formal proofs (0 sorry, 0 custom axioms)
-python3 verify/check_lean.py                   # Lean 4.35.0 suite + axiom audit (13 modules, 162 theorems)
-python3 verify/differential.py                 # 15-suite Zig vs Lean differential oracle (47,616 inputs)
+python3 verify/check_lean.py                   # Lean 4.35.0 suite + per-theorem axiom audit
+python3 verify/differential.py                 # Zig vs Lean differential oracle
 python3 verify/smt/run_smt_suite.py            # 17 Z3 SMT models (56 claims) pinned to 28 Zig source spans
 python3 scripts/check-memory-audit.py          # MEMORY.md zero-drift audit (32 files, 22 [FV])
 zig build fuzz-havoc                           # 4-phase OOM sweep (20 targets), tailer retry, havoc & SharedState concurrency
@@ -344,7 +344,7 @@ node --test .smithers/tests/install-checksum.test.mjs test/mcp.test.mjs tests/pr
 
 ### Verification pillars
 
-- **Formal verification ([`formal/ClaudePFormal.lean`](./formal/ClaudePFormal.lean), [`verify/lean/`](./verify/lean), [`verify/smt/`](./verify/smt)):** 162 machine-checked Lean 4 theorems across 13 modules (`-DwarningAsError=true`, `0 sorry`, standard axioms only), 17 Z3 SMT models proving 56 bit-precise bounds/overflow/SIMD/state-machine claims pinned to 28 Zig source spans, and a 15-suite Zig↔Lean differential oracle agreeing on 47,616 randomized inputs.
+- **Formal verification ([`formal/ClaudePFormal.lean`](./formal/ClaudePFormal.lean), [`verify/lean/`](./verify/lean), [`verify/smt/`](./verify/smt)):** Machine-checked Lean 4 theorems (`-DwarningAsError=true`, `0 sorry`, standard axioms only), 17 Z3 SMT models proving 56 bit-precise bounds/overflow/SIMD/state-machine claims pinned to 28 Zig source spans, and a Zig↔Lean differential oracle over randomized inputs and deterministic boundary cases.
 - **Adversarial, havoc & coverage-guided fuzzing (`zig build fuzz`, `zig build fuzz-havoc`, `./scripts/fuzz-linux.sh`, `tests/prop/mcp_fuzz.mjs`):** 15-target deterministic Zig fuzzer (`--seed`, `--iterations`) with grammar-guided nested/wide JSON generation, chunk-split invariance, and SIMD vs scalar differential checks; 4-phase OOM-injection (20 targets including >8 KiB stack-buffer heap-spill paths) + tailer retry + multi-threaded + `SharedState` concurrency havoc; 34 coverage-guided `std.testing.fuzz` targets with corpus preflight; and 9,000+ randomized JS supply-chain & MCP fuzz trials.
 - **Allocation-profiled & O(n) scaling benchmarks (`zig build bench`, `scripts/check-bench.py`):** 17 workloads in [`bench/bench.zig`](./bench/bench.zig) covering small hot-path, 4 KiB, and 64 KiB scaling payloads with exact `CountingAllocator` allocation counts/bytes, throughput (`MiB/s`), interleaved cold/warm p50/p95/p99/IQR timings, `--json`, exact parity assertions, and a deterministic CI allocation-budget + 4-pair O(n) scaling gate against [`bench/baseline.json`](./bench/baseline.json).
 
@@ -369,7 +369,7 @@ The following historical measurements are from `main` (2026-12-18, Apple Silicon
 The proofs and models cover these invariants:
 
 - **Paste containment & SIMD fast-skip** ([`Paste.lean`](./verify/lean/ClaudePVerify/Paste.lean), [`paste_chunk.smt2`](./verify/smt/proofs/paste_chunk.smt2)): no prompt makes `PasteChunker` emit `ESC [ 2 0 1 ~`, and ESC-free `< 0xC0` runs preserve `end_match = 0` without UTF-8 splits (justifying 16-byte SIMD bulk copy).
-- **PTY DEC framing & SIMD fast-skip** ([`Terminal.lean`](./verify/lean/ClaudePVerify/Terminal.lean), [`terminal_dec.smt2`](./verify/smt/proofs/terminal_dec.smt2)): `DecDecoder.feed` is chunk-split invariant, never overflows its 32-byte carry buffer, and emits nothing on ESC-free spans (justifying SIMD fast-skip).
+- **PTY DEC framing & SIMD fast-skip** ([`Terminal.lean`](./verify/lean/ClaudePVerify/Terminal.lean), [`terminal_dec.smt2`](./verify/smt/proofs/terminal_dec.smt2)): `DecDecoder.feed` is chunk-split invariant, never overflows its 32-byte carry buffer, and emits nothing on ESC-free spans when idle. A new ESC starts a fresh query even after an incomplete sequence. The differential oracle checks pending bytes and replies for every next byte at each possible carry length.
 - **Startup dialogs, `classifyDialog` & CSI stripping** ([`Dialog.lean`](./verify/lean/ClaudePVerify/Dialog.lean)): unknown cursor selection never acts, negative selection never confirms, default options refuse dangerous modals (`bypass_permissions`, `dev_channels`), `lastIndexOfIgnoreCase` finds the exact rightmost case-insensitive match (justifying SIMD backward scan), and `stripCsi` never grows, emits no ESC, and is identity on ESC-free spans.
 - **Streaming zero-DOM JSON classifier** ([`StreamJson.lean`](./verify/lean/ClaudePVerify/StreamJson.lean), [`stream_json.smt2`](./verify/smt/proofs/stream_json.smt2)): chunked string matching agrees iff `pieces.flatten = target`, duplicate keys are rejected in every scope (both linear and >16-key hash-map upgrade), and popping a child object restores the exact parent scope.
 - **Post-Stop matching & finalizer retry** ([`StopScan.lean`](./verify/lean/ClaudePVerify/StopScan.lean), [`finalizer_retry.smt2`](./verify/smt/proofs/finalizer_retry.smt2)): `normalizedPromptEqual` is an equivalence relation, `confirm_until <= deadline_ns`, `StopFailure` always forces `is_error = true` and clears `"success"`, and stale summaries are deferred until attempt 19 or deadline.
