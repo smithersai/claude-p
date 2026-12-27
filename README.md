@@ -241,7 +241,7 @@ If `PROMPT` is omitted in one-shot mode, `claude-p` reads from `--input-file` or
 | `--extra-hook <Event>=<cmd>` | — | Add a hook command to the generated `--settings` (repeatable). |
 | `--setting-json <json>` | — | JSON object merged into the generated `--settings` (the `hooks` key is excluded). |
 | `--debug` | `false` | Emit timestamped driver diagnostics to stderr; in daemon mode also enables `[pty-trace]`. |
-| `--` | — | End of options; remaining token goes to `PROMPT`. |
+| `--` | — | End of options. Pass one prompt argument, e.g. `-- "two words"`. |
 | `-h`, `--help` | — | Print help and exit `0`. |
 | `-v`, `--version` | — | Print `claude-p 0.2.0` and exit `0`. |
 

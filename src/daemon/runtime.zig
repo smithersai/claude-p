@@ -285,8 +285,13 @@ pub const DaemonLoop = struct {
         }
     }
 
+    fn stdinIdle(self: *const DaemonLoop) bool {
+        // HUP remains readable even after the final zero-byte read.
+        return self.stdin_eof or !protocol.fdReadable(self.stdin_fd);
+    }
+
     fn drainStdin(self: *DaemonLoop, read_buf: *[4096]u8, age: u64) !void {
-        if (self.stdin_eof or !protocol.fdReadable(self.stdin_fd)) return;
+        if (self.stdinIdle()) return;
         std.debug.assert(read_buf.len > 0);
         const n = try std.posix.read(self.stdin_fd, read_buf);
         self.stdin_eof = n == 0;
@@ -539,7 +544,8 @@ pub const DaemonLoop = struct {
             try self.checkInterruptAndWatchdog(now_ns, age);
             self.dispatchNextPrompt();
             self.stepPendingPaste();
-            platform.sleep(5 * std.time.ns_per_ms);
+            // Return to hooks and watchdogs between reads, even with a continuous backlog.
+            if (self.stdinIdle()) platform.sleep(5 * std.time.ns_per_ms);
         }
     }
 };
@@ -821,6 +827,38 @@ test "DaemonLoop: updateBusyTranscript is a no-op while idle" {
     defer loop.deinit();
     try loop.updateBusyTranscript(0);
     try testing.expectEqual(State.idle, loop.state);
+}
+
+test "DaemonLoop: stdin backlog skips sleep between chunks but idle and EOF sleep" {
+    const p = try platform.pipe();
+    defer platform.close(p[0]);
+    var writer_open = true;
+    defer if (writer_open) platform.close(p[1]);
+    var aw: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer aw.deinit();
+    var sh: driver_mod.SharedState = .{ .session = undefined, .debug = false };
+    var loop: DaemonLoop = .{
+        .allocator = testing.allocator,
+        .stdin_fd = p[0],
+        .stdout = &aw.writer,
+        .shared = &sh,
+    };
+    defer loop.deinit();
+    var buf: [4096]u8 = undefined;
+    @memset(&buf, ' ');
+    try testing.expectEqual(buf.len, try platform.write(p[1], &buf));
+    try loop.drainStdin(&buf, 0);
+    const ping = "{\"type\":\"ping\"}\n";
+    try testing.expectEqual(ping.len, try platform.write(p[1], ping));
+    try testing.expect(!loop.stdinIdle());
+    try loop.drainStdin(&buf, 0);
+    try testing.expect(std.mem.indexOf(u8, aw.written(), "\"type\":\"pong\"") != null);
+    try testing.expect(loop.stdinIdle());
+    platform.close(p[1]);
+    writer_open = false;
+    try loop.drainStdin(&buf, 0);
+    try testing.expect(loop.stdin_eof);
+    try testing.expect(loop.stdinIdle());
 }
 
 test "DaemonLoop: drainStdin handles ping frame over pipe" {

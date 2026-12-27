@@ -13,7 +13,7 @@ import DaemonProtocolDiagram from '../../../components/diagrams/DaemonProtocolDi
 
 ## Stdin frames (client → daemon)
 
-One JSON object per `\n`-terminated line, at most 16 MiB. A final line without `\n` is processed at EOF. Rejected lines get a `{"type":"error","error":"<reason>"}` protocol frame and the session continues (see [Protocol error frames](#protocol-error-frames-typeerror)).
+One JSON object per `\n`-terminated line, at most 16 MiB. The loop checks hooks and watchdogs between 4 KiB reads and skips the idle sleep while more input is ready. A final line without `\n` is processed at EOF. Rejected lines get a `{"type":"error","error":"<reason>"}` protocol frame and the session continues (see [Protocol error frames](#protocol-error-frames-typeerror)).
 
 | Line | Daemon response |
 | --- | --- |

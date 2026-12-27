@@ -65,7 +65,7 @@ Options (every <value> option also accepts --option=<value>):
   --setting-json <json>           JSON object merged into the generated
                                   settings (`hooks` key excluded)
   --debug                         Wrapper debug logs to stderr
-  --                              End of options; remaining tokens go to PROMPT
+  --                              End of options; pass one quoted PROMPT
   -h, --help                      Print this help
   -v, --version                   Print version
 

@@ -11,8 +11,8 @@
       "document": ".smithers/wiki/pages/index.md",
       "sha256": "32deb96e11239108c2aa113300e4a47061c71c067f251972fc242685d7d8df07",
       "inputs": {
-        "README.md": "2d4ea12078ca6542102c857432394c8addbfa0a53ed52767278b14fee32e5128",
-        "SPEC.md": "4f00963851e7b8d23381a6a74f3cc147c98e90c432b794b70b6aef6c190f07ef",
+        "README.md": "61aaa2f03cc0265ca9112d1c03c1008402bfb60838d9dc7937351eb88aa8386f",
+        "SPEC.md": "a18641ebf88b444fe08d17aaaa3322a738b02453a037f7c78ae8194d788c8bb1",
         "CLAUDE.md": "303d1e1ff0a6ceea981e3ad63449545424fa6ac0f7d7a16a8a396de525203bd9",
         "build.zig": "e2bb9215ffe3ca48a8edc245eab0ff5248c1ebfb5dc42a4838ad6c3637e50010",
         "src/root.zig": "6bab10da522d09f25bc9abe9f3942316b0e48f84b0b50dd5db7527d10c99b886"
@@ -38,7 +38,7 @@
       "sha256": "85121a19e013cac83f6f84e397d8c55f7d4395465121b7058a88e731e89227bc",
       "inputs": {
         "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca",
-        "src/args.zig": "2a82c2410397e30fb6b027445e6e113bb24d542f0e1dcf9858782bb8aa3b8a8e"
+        "src/args.zig": "c94d301a70a2406a9c2ec04095f0bb3b68143e3a0115c37985b42fdfc15aabc9"
       }
     },
     {
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "93348a6f308b89bfa59217fefcd0fd359f2797de34d1dca5e46db2fcd8f2825a"
+  "digest": "9aab1517438a241a85e67e1799a7974f47be456f8f751a3d6030ba8b3fe6a2a5"
 }

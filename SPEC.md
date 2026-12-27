@@ -325,7 +325,9 @@ turns. Its state machine has three states: `waiting_for_ready`, `idle`, and
 16 MiB; a final unterminated line is processed at EOF. Blank and
 whitespace-only lines are ignored silently. `user` frames that arrive before
 `SessionStart` or while `.busy` wait in `prompt_queue`, capped at `64` prompts
-and `64 MiB` of text.
+and `64 MiB` of text. The loop reads up to 4 KiB of stdin per tick. While
+more input is ready, it skips the 5 ms idle sleep and still checks hooks
+and watchdogs between reads.
 
 | Line | Effect |
 | --- | --- |
@@ -500,7 +502,8 @@ variadic), `--mcp-config` (repeatable, variadic), `--setting-sources`,
   without `=` consume following non-dash tokens; the `=` form takes exactly
   one. Repeats accumulate, and every tool rule is forwarded in order as its
   own `--allowedTools <rule>` / `--disallowedTools <rule>` pair. Put `PROMPT`
-  first or after `--` so a variadic flag does not consume it. `-n`/`--name`
+  first or after `--` so a variadic flag does not consume it. After `--`,
+  pass the prompt as one argument, for example `-- "two words"`. `-n`/`--name`
   takes one value and is forwarded to `claude`.
 - **Prompt composition (`main.zig`):** `PROMPT` with piped stdin sends
   `<stdin>\n\n<PROMPT>` (trailing `\r\n` trimmed from stdin; empty stdin
