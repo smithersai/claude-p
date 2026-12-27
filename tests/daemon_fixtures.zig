@@ -533,14 +533,35 @@ test "daemon consumes persisted blocking summary before the first Stop and waits
 }
 
 test "daemon delayed expanded command and earlier tool activity yield to confirming summary" {
-    const script = fixture_ready ++
-        \\printf '{"last_assistant_message":"done"}' | "$relay" Stop
-        \\sleep 0.03
-        \\printf '%s\n' '{"type":"user","message":{"content":"expanded"}}' '{"type":"tool_use"}' >> "$file"
-        \\sleep 0.03
-        \\printf '%s\n' '{"type":"assistant","message":{"content":"done","usage":{"output_tokens":7}}}' >> "$file"
-        \\printf '%s\n' '{"type":"system","subtype":"stop_hook_summary","preventedContinuation":false}' >> "$file"
-        \\exec sleep 3
+    // A new sleep process can outlast the entire 150 ms Stop window on a
+    // busy runner. Two successive cursor replies span a full daemon poll:
+    // replies are flushed at the top of the loop, before FIFO and tail reads.
+    const script = fixture_relay ++
+        \\file="$PWD/transcript"
+        \\: > "$file"
+        \\printf '{"session_id":"first","transcript_path":"%s"}' "$file" | "$relay" SessionStart
+        \\exec python3 -c '
+        \\import json, os, subprocess, sys, time
+        \\def poll():
+        \\    for _ in range(2):
+        \\        os.write(1, b"\x1b[6n")
+        \\        assert sys.stdin.buffer.read(6) == b"\x1b[1;1R"
+        \\def hook(event, payload):
+        \\    subprocess.run([sys.argv[1], event], input=json.dumps(payload).encode(), check=True)
+        \\assert sys.stdin.buffer.read(17) == b"\x1b[200~/cmd\x1b[201~\r"
+        \\hook("UserPromptSubmit", {"prompt":"/cmd"})
+        \\with open(sys.argv[2], "a") as log:
+        \\    def record(**fields):
+        \\        print(json.dumps(fields, separators=(",", ":")), file=log, flush=True)
+        \\    hook("Stop", {"last_assistant_message":"done"})
+        \\    poll()
+        \\    record(type="user", message={"content":"expanded"})
+        \\    record(type="tool_use")
+        \\    poll()
+        \\    record(type="assistant", message={"content":"done", "usage":{"output_tokens":7}})
+        \\    record(type="system", subtype="stop_hook_summary", preventedContinuation=False)
+        \\time.sleep(3)
+        \\' "$relay" "$file"
     ;
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     defer out.deinit();

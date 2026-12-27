@@ -995,28 +995,43 @@ const repeat = @import("repeat").bytes;
 const platform = @import("platform");
 
 test "run: acknowledgement during watchdog settling or before retry Enter cancels resubmission" {
+    // Start the submit relay before the watchdog fires. Its stdin stays open
+    // until the selected PTY event, so launching dd/od/tr and the hook process
+    // cannot consume the retry debounce while we are trying to acknowledge.
     const prefix = "#!/bin/sh\nset -eu\nstty raw -echo\n" ++ fixture_relay ++
         \\printf Ready
         \\printf '{}' | hook SessionStart
-        \\dd bs=1 count=18 of=/dev/null 2>/dev/null
-        \\[ "$(dd bs=1 count=1 2>/dev/null | od -An -tu1 | tr -d ' ')" = 21 ]
-        \\
+        \\exec python3 -c '
+        \\import os, select, subprocess, sys, time
+        \\relay, timing = sys.argv[1:]
+        \\paste = b"\x1b[200~hello\x1b[201~"
+        \\def expect(data):
+        \\    while data:
+        \\        chunk = os.read(0, len(data))
+        \\        assert chunk and data.startswith(chunk)
+        \\        data = data[len(chunk):]
+        \\expect(paste + b"\r")
+        \\submit = subprocess.Popen([relay, "UserPromptSubmit"], stdin=subprocess.PIPE)
+        \\expect(b"\x15")
+        \\if timing == "chatter":
+        \\    for _ in range(8):
+        \\        os.write(1, b".")
+        \\        time.sleep(0.03)
+        \\if timing == "after_paste":
+        \\    expect(paste)
+        \\submit.communicate(b"{\"prompt\":\"hello\"}")
+        \\assert submit.returncode == 0
+        \\if timing == "after_paste":
+        \\    expect(b"\x15")
+        \\assert not select.select([0], [], [], 0.5)[0]
+        \\subprocess.run([relay, "Stop"], input=b"{\"last_assistant_message\":\"once\"}", check=True)
+        \\time.sleep(2)
+        \\' "$relay"
     ;
-    const ack = "printf '{\"prompt\":\"hello\"}' | hook UserPromptSubmit\n";
-    const chatter = "for i in 1 2 3 4 5 6 7 8; do printf .; sleep 0.03; done\n";
-    const after_paste = "dd bs=1 count=17 of=/dev/null 2>/dev/null\n" ++ ack ++
-        \\[ "$(dd bs=1 count=1 2>/dev/null | od -An -tu1 | tr -d ' ')" = 21 ]
-        \\
-    ;
-    const suffix =
-        \\python3 -c 'import select; assert not select.select([0], [], [], 0.5)[0]'
-        \\printf '{"last_assistant_message":"once"}' | hook Stop
-        \\exec sleep 2
-    ;
-    inline for (.{ ack, chatter ++ ack, after_paste }) |timing| {
+    inline for (.{ "immediate", "chatter", "after_paste" }) |timing| {
         var tmp = testing.tmpDir(.{});
         defer tmp.cleanup();
-        const exe = try writeFixture(tmp.dir, "late-ack", prefix ++ timing ++ suffix);
+        const exe = try writeFixture(tmp.dir, "late-ack", prefix ++ " " ++ timing);
         defer testing.allocator.free(exe);
         var result = try run(testing.allocator, .{ .prompt = "hello", .claude_path = exe, .timeout_ms = 9000 });
         defer result.deinit(testing.allocator);
