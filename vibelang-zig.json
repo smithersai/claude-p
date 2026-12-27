@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "forms": {
+    "option": {
+      "fields": {
+        "tag": "id"
+      },
+      "key": "tag",
+      "emit": "    $tag,\n"
+    },
+    "spelling": {
+      "fields": {
+        "name": "str",
+        "option": "ref:option"
+      },
+      "key": "name",
+      "emit": "    .{ .name = $name, .flag = .$option },\n"
+    }
+  },
+  "regions": [
+    {
+      "form": "option",
+      "file": "src/args/flags.zig",
+      "start": 92,
+      "lines": 15,
+      "source": "vibelang-zig/option.vzig"
+    },
+    {
+      "form": "spelling",
+      "file": "src/args/flags.zig",
+      "start": 111,
+      "lines": 16,
+      "source": "vibelang-zig/spelling.vzig"
+    }
+  ]
+}

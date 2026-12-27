@@ -1,0 +1,16 @@
+spelling "--output-format" output_format
+spelling "--model" model
+spelling "--permission-mode" permission_mode
+spelling "--system-prompt" system_prompt
+spelling "--append-system-prompt" append_system_prompt
+spelling "--setting-sources" setting_sources
+spelling "--resume" resume_session
+spelling "-r" resume_session
+spelling "--session-id" session_id
+spelling "--cwd" cwd
+spelling "--input-file" input_file
+spelling "--timeout" timeout
+spelling "--idle-timeout" idle_timeout
+spelling "--transcript-idle-timeout" transcript_idle_timeout
+spelling "--extra-hook" extra_hook
+spelling "--setting-json" setting_json

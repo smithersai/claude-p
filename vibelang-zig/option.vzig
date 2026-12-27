@@ -1,0 +1,15 @@
+option output_format
+option model
+option permission_mode
+option system_prompt
+option append_system_prompt
+option setting_sources
+option resume_session
+option session_id
+option cwd
+option input_file
+option timeout
+option idle_timeout
+option transcript_idle_timeout
+option extra_hook
+option setting_json
