@@ -1002,7 +1002,7 @@ test "run: acknowledgement during watchdog settling or before retry Enter cancel
         \\printf Ready
         \\printf '{}' | hook SessionStart
         \\exec python3 -c '
-        \\import os, select, subprocess, sys, time
+        \\import os, select, subprocess, sys, threading, time
         \\relay, timing = sys.argv[1:]
         \\paste = b"\x1b[200~hello\x1b[201~"
         \\def expect(data):
@@ -1014,13 +1014,24 @@ test "run: acknowledgement during watchdog settling or before retry Enter cancel
         \\submit = subprocess.Popen([relay, "UserPromptSubmit"], stdin=subprocess.PIPE)
         \\expect(b"\x15")
         \\if timing == "chatter":
-        \\    for _ in range(8):
-        \\        os.write(1, b".")
-        \\        time.sleep(0.03)
+        \\    # Keep Ink busy even while the submitter is descheduled. A cursor
+        \\    # reply proves the driver is still pumping the PTY after debounce.
+        \\    quiet = threading.Event()
+        \\    def chatter():
+        \\        while not quiet.wait(0.01):
+        \\            os.write(1, b".")
+        \\    writer = threading.Thread(target=chatter, daemon=True)
+        \\    writer.start()
+        \\    time.sleep(0.24)
+        \\    os.write(1, b"\x1b[6n")
+        \\    expect(b"\x1b[1;1R")
         \\if timing == "after_paste":
         \\    expect(paste)
         \\submit.communicate(b"{\"prompt\":\"hello\"}")
         \\assert submit.returncode == 0
+        \\if timing == "chatter":
+        \\    quiet.set()
+        \\    writer.join()
         \\if timing == "after_paste":
         \\    expect(b"\x15")
         \\assert not select.select([0], [], [], 0.5)[0]
