@@ -562,12 +562,17 @@ async function install({ root = PKG_ROOT, version = pkg.version, fetch = get, en
     verifyBundled(gz, name, manifest);
   } else {
     const required = requireChecksumDefault(version, env);
-    const [asset, sumsText] = await Promise.all([
-      fetch(url, { maxBytes: MAX_COMPRESSED_BYTES, deadline }),
+    const [asset, sums] = await Promise.allSettled([
+      Promise.resolve().then(() => fetch(url, { maxBytes: MAX_COMPRESSED_BYTES, deadline })),
       fetchSha256Sums({ version, required, fetch, deadline }),
     ]);
-    gz = asset;
-    verifyChecksum(gz, name, sumsText, required);
+    // A required checksum failure must beat a recoverable download error,
+    // regardless of which request finished first.
+    if (sums.status === "rejected" && !isConnectivityError(sums.reason)) throw sums.reason;
+    if (asset.status === "rejected") throw asset.reason;
+    if (sums.status === "rejected") throw sums.reason;
+    gz = asset.value;
+    verifyChecksum(gz, name, sums.value, required);
   }
   const bin = gunzipBounded(gz);
   if (bin.length === 0) throw new ChecksumError(`${name} decompressed to 0 bytes`);

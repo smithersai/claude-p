@@ -121,24 +121,25 @@ const chroniclePath = path.join(ROOT, ".smithers/history/CHRONICLE.md");
 const docsHistoryPath = path.join(ROOT, "docs/src/content/docs/history/index.mdx");
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-const commits = readJjCommits();
+const existing = !doWrite && fs.existsSync(historyJsonPath)
+  ? JSON.parse(fs.readFileSync(historyJsonPath, "utf8")) : null;
+const history = readJjCommits();
+if (!history && (!existing || doWrite)) throw new Error("history: jj is required to create a snapshot");
 
-if (!commits) {
-  if (doCheck && fs.existsSync(historyJsonPath) && fs.existsSync(chroniclePath) && fs.existsSync(docsHistoryPath)) {
-    const existing = JSON.parse(fs.readFileSync(historyJsonPath, "utf8"));
-    if (existing.version === 1 && Array.isArray(existing.epochs) && existing.epochs.length === EPOCHS.length) {
-      console.log(`history: verified checked-in mythical history (${existing.commitCount} commits, ${existing.epochs.length} epochs, jj unavailable)`);
-      process.exit(0);
-    }
-  }
-  console.error("history: jj unavailable and no valid checked-in history.json found");
-  process.exit(1);
-}
-
-const commitSet = new Set(commits.map((c) => c.sha));
-const releases = commits
+// Freeze the ledger at the current version's release. Before a tag exists,
+// check through the saved head so the snapshot commit itself is excluded.
+const tag = "v" + pkg.version;
+const cutoff = history?.find((c) => c.tags.includes(tag))?.sha ??
+  (doWrite ? history[0]?.sha : existing?.recentCommits?.[0]?.sha);
+const index = history?.findIndex((c) => c.sha === cutoff);
+if (!cutoff || index === -1) throw new Error("history: snapshot cutoff missing from main");
+const commits = history?.slice(index);
+const commitSet = new Set(commits
+  ? commits.map((c) => c.sha)
+  : existing.epochs.flatMap((ep) => ep.turningPoints.filter((p) => p.verifiedInHistory).map((p) => p.sha)));
+const releases = commits ? commits
   .filter((c) => c.tags.length > 0)
-  .map((c) => ({ tag: c.tags[0], sha: c.sha, date: c.date, title: c.title }));
+  .map((c) => ({ tag: c.tags[0], sha: c.sha, date: c.date, title: c.title })) : existing.releases;
 
 const verifiedEpochs = EPOCHS.map((ep) => ({
   ...ep,
@@ -152,11 +153,11 @@ const payload = {
   version: 1,
   repository: "smithersai/claude-p",
   currentVersion: pkg.version,
-  commitCount: commits.length,
+  commitCount: commits?.length ?? existing.commitCount,
   releaseCount: releases.length,
   releases,
   epochs: verifiedEpochs,
-  recentCommits: commits.slice(0, 25),
+  recentCommits: commits?.slice(0, 25) ?? existing.recentCommits,
 };
 const digest = crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex");
 const fullHistory = { ...payload, digest };
@@ -245,9 +246,10 @@ if (doWrite) {
       process.exit(1);
     }
   }
-  const existing = JSON.parse(fs.readFileSync(historyJsonPath, "utf8"));
-  if (!existing.digest || !Array.isArray(existing.epochs) || existing.epochs.length !== EPOCHS.length) {
-    console.error("history: checked-in history.json is malformed (run with --write)");
+  if (JSON.stringify(existing) !== JSON.stringify(fullHistory) ||
+      fs.readFileSync(chroniclePath, "utf8") !== chronicleMd ||
+      fs.readFileSync(docsHistoryPath, "utf8") !== docsMdx) {
+    console.error("history: stale archive, chronicle or Starlight page (run with --write)");
     process.exit(1);
   }
   console.log(`history: verified (${existing.commitCount} commits, ${existing.epochs.length} epochs, digest ${existing.digest.slice(0, 12)})`);

@@ -193,3 +193,16 @@ test("prop: live server answers any mix of NDJSON and Content-Length frames at a
     },
   });
 });
+
+test("oversized daemon lines report their type once under split and unsplit framing", () => {
+  const line = '{"type":"result","result":"' + "x".repeat(5 * 1024 * 1024) + '"}\n';
+  const bytes = Buffer.from(line + '{"type":"event"}\n');
+  for (const chunks of [[bytes], [bytes.subarray(0, 7), bytes.subarray(7, 4700000), bytes.subarray(4700000)]]) {
+    const stream = new EventEmitter();
+    const got = [];
+    attachLineReader(stream, 4 * 1024 * 1024, (s) => got.push(s), (prefix) => got.push(prefix.slice(0, 16)));
+    for (const chunk of chunks) stream.emit("data", chunk);
+    stream.emit("end");
+    assert.deepEqual(got, [line.slice(0, 16), '{"type":"event"}']);
+  }
+});

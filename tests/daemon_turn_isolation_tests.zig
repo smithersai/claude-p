@@ -158,6 +158,10 @@ test "daemon turn: a provisional Stop is judged only by complete records of its 
         \\{"type":"system","subtype":"stop_hook_summary","preventedContinuation":false}
         \\
     ;
+    const blocked =
+        \\{"type":"system","subtype":"stop_hook_summary","preventedContinuation":true}
+        \\
+    ;
     const tool_call =
         \\{"type":"assistant","message":{"id":"t","content":[{"type":"tool_use"}]}}
         \\
@@ -175,25 +179,41 @@ test "daemon turn: a provisional Stop is judged only by complete records of its 
     tr.refresh(testing.allocator, "retry", true);
     const payload = try testing.allocator.dupe(u8, stop_done);
     defer testing.allocator.free(payload);
-    const provisional: PendingStop = .{ .payload = payload, .deadline = 0, .inode = tr.inode, .scan_pos = tr.size };
+    const before_rotation = tr.inode.?;
+    const provisional: PendingStop = .{ .payload = payload, .deadline = 0 };
 
     // Rotation forces a rescan, which must not reach the previous turn's records.
     var stop = provisional;
     try session.rotate();
     tr.refresh(testing.allocator, "retry", true);
-    try testing.expect(tr.inode.? != provisional.inode.?);
+    try testing.expect(tr.inode.? != before_rotation);
     try testing.expectEqual(Status.none, try stop.status(testing.allocator, &tr, "retry"));
 
-    // A continuation record split across two flushes is not lost: "done" was only a draft.
+    // An unfamiliar inode needs a newly observed prompt, even for the same text.
+    try testing.expect(tr.start == null);
+    try session.append(user_retry ++ answer("r", "done", 1, 1));
+    tr.refresh(testing.allocator, "retry", true);
+    try testing.expect(tr.matched_prompt);
+    tr.scan.begin(tr.size, false);
+    try testing.expectEqual(Status.none, try stop.status(testing.allocator, &tr, "retry"));
+    try testing.expect(!tr.scan.activity);
+
+    // Only complete records count as activity. The summary decides the Stop.
     try session.append(tool_call[0..20]);
     tr.refresh(testing.allocator, "retry", true);
     try testing.expectEqual(Status.none, try stop.status(testing.allocator, &tr, "retry"));
+    try testing.expect(!tr.scan.activity);
     try session.append(tool_call[20..]);
+    tr.refresh(testing.allocator, "retry", true);
+    try testing.expectEqual(Status.none, try stop.status(testing.allocator, &tr, "retry"));
+    try testing.expect(tr.scan.activity);
+    try session.append(blocked);
     tr.refresh(testing.allocator, "retry", true);
     try testing.expectEqual(Status.continued, try stop.status(testing.allocator, &tr, "retry"));
 
     // The Stop after that continuation is confirmed by this turn's own summary.
-    stop = .{ .payload = payload, .deadline = 0, .inode = tr.inode, .scan_pos = tr.size };
+    stop = .{ .payload = payload, .deadline = 0 };
+    tr.scan.begin(tr.size, false);
     try session.append(allowed);
     tr.refresh(testing.allocator, "retry", true);
     try testing.expectEqual(Status.confirmed, try stop.status(testing.allocator, &tr, "retry"));
@@ -222,8 +242,10 @@ test "daemon turn: StopFailure supersedes a provisional Stop and closes the inte
     ;
     // A late Stop from the previous turn precedes this turn's acknowledgment.
     _ = try loop.handleHookEvent(.{ .event = .stop, .payload = stop_done });
-    try testing.expect(loop.pending_stop == null and loop.state == .busy);
+    try testing.expect(loop.pending_stop.?.quarantined and loop.state == .busy);
+    try testing.expectEqualStrings("", out.written());
     _ = try loop.handleHookEvent(.{ .event = .user_prompt_submit, .payload = accepted });
+    try testing.expect(loop.prompt_acked and loop.pending_stop == null);
     _ = try loop.handleHookEvent(.{ .event = .stop, .payload = stop_done });
     try testing.expect(loop.pending_stop != null and loop.state == .busy);
     try testing.expectEqualStrings("", out.written());

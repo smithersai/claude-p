@@ -10,7 +10,9 @@
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.3",
+    "@mermaid-js/tiny": "11.17.2",
     "astro": "^7.5.2",
+    "playwright-core": "1.66.1",
     "sharp": "^0.35.6"
   }
 }

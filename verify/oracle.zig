@@ -49,7 +49,15 @@ fn decLine(allocator: std.mem.Allocator, out: *std.Io.Writer, input: []const u8)
     for (raw) |b| try step.feed(allocator, &.{b}, &step_out);
     if (!std.mem.eql(u8, whole_out.items, step_out.items)) return error.DecSplitMismatch;
 
+    const pending = whole.carry[0..whole.carry_len];
+    if (!std.mem.eql(u8, pending, step.carry[0..step.carry_len])) return error.DecCarryMismatch;
+    if (whole.rows != rows or step.rows != rows or whole.cols != cols or step.cols != cols) {
+        return error.DecDimensionsChanged;
+    }
+
     try writeHex(out, whole_out.items);
+    try out.writeByte(':');
+    try writeHex(out, pending);
     try out.writeByte('\n');
 }
 

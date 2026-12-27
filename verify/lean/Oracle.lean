@@ -83,7 +83,8 @@ def answerDec (input : String) : Option String :=
   match splitOn ':' input with
   | [r, c, hex] =>
     let st : Terminal.State := { rows := parseNatSimple r, cols := parseNatSimple c }
-    some (encodeHex (Terminal.feed st (decodeHex hex.toList)).2)
+    let result := Terminal.feed st (decodeHex hex.toList)
+    some (encodeHex result.2 ++ ":" ++ encodeHex result.1.carry)
   | _ => none
 
 def answerDialogAction (input : String) : Option String :=

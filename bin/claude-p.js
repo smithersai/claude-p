@@ -51,4 +51,5 @@ function main() {
   });
 }
 
-main();
+module.exports = { binaryPath };
+if (require.main === module) main();

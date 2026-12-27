@@ -171,6 +171,101 @@ theorem feed_no_esc_silent : ∀ (xs : List Nat) (s : State),
       simp [hc, hb]
     simp only [feed, hstep, feed_no_esc_silent bs s hc hbs, List.nil_append]
 
+/-- Pending input can only be ESC or a CSI prefix containing parameter
+and intermediate bytes. The empty list denotes an idle decoder. -/
+def Pending (xs : List Nat) : Prop :=
+  xs = [] ∨ xs = [27] ∨
+    ∃ body, xs = 27 :: 91 :: body ∧ ∀ b ∈ body, 32 ≤ b ∧ b ≤ 63
+
+theorem stepByte_pending (s : State) (b : Nat) (ok : Pending s.carry) :
+    Pending (stepByte s b).1.carry := by
+  rcases ok with idle | esc | ⟨body, csi, good⟩
+  · simp [stepByte, idle]
+    split <;> simp [Pending, idle]
+  · simp [stepByte, esc]
+    split
+    · exact Or.inr (Or.inr ⟨[], rfl, by simp⟩)
+    · split <;> simp [Pending, esc]
+  · simp only [stepByte, csi, List.length_cons, Nat.add_eq_zero_iff, beq_iff_eq]
+    rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+    split
+    · rename_i accepted
+      split
+      · exact Or.inl rfl
+      · refine Or.inr (Or.inr ⟨body ++ [b], rfl, ?_⟩)
+        intro x hx
+        simp only [List.mem_append, List.mem_singleton] at hx
+        rcases hx with old | rfl
+        · exact good _ old
+        · simp at accepted
+          omega
+    · split <;> simp [Pending]
+
+theorem feed_pending (s : State) (xs : List Nat) (ok : Pending s.carry) :
+    Pending (feed s xs).1.carry := by
+  induction xs generalizing s with
+  | nil => exact ok
+  | cons b bs ih => exact ih _ (stepByte_pending s b ok)
+
+/-- One step can discard a prefix but can never invent a pending byte. -/
+theorem stepByte_suffix (s : State) (b : Nat) (ok : Pending s.carry) :
+    ∃ used, s.carry ++ [b] = used ++ (stepByte s b).1.carry := by
+  rcases ok with idle | esc | ⟨body, csi, _⟩
+  · by_cases h : b = 27
+    · exact ⟨[], by simp [stepByte, idle, h]⟩
+    · exact ⟨[b], by simp [stepByte, idle, h]⟩
+  · by_cases h : b = 91
+    · exact ⟨[], by simp [stepByte, esc, h]⟩
+    · by_cases e : b = 27
+      · exact ⟨[27], by simp [stepByte, esc, e]⟩
+      · exact ⟨[27, b], by simp [stepByte, esc, h, e]⟩
+  · simp only [stepByte, csi, List.length_cons, beq_iff_eq]
+    rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+    split
+    · split
+      · exact ⟨_, (List.append_nil _).symm⟩
+      · exact ⟨[], rfl⟩
+    · by_cases h : b = 27
+      · exact ⟨27 :: 91 :: body, by simp [h]⟩
+      · exact ⟨27 :: 91 :: body ++ [b], by simp [h]⟩
+
+/-- Across an arbitrary read, carry remains an unmodified suffix of the
+previous carry followed by exactly the bytes read. -/
+theorem feed_suffix (s : State) (xs : List Nat) (ok : Pending s.carry) :
+    ∃ used, s.carry ++ xs = used ++ (feed s xs).1.carry := by
+  induction xs generalizing s with
+  | nil => exact ⟨[], List.append_nil _⟩
+  | cons b bs ih =>
+    obtain ⟨u, hu⟩ := stepByte_suffix s b ok
+    obtain ⟨v, hv⟩ := ih _ (stepByte_pending s b ok)
+    refine ⟨u ++ v, ?_⟩
+    calc
+      _ = (s.carry ++ [b]) ++ bs := by simp
+      _ = _ := by rw [hu, List.append_assoc, hv, List.append_assoc]; rfl
+
+/-- An ESC always restarts a reachable decoder without emitting a reply. -/
+theorem stepByte_esc (s : State) (ok : Pending s.carry) :
+    stepByte s 27 = ({s with carry := [27]}, []) := by
+  rcases ok with idle | esc | ⟨body, csi, _⟩
+  · simp [stepByte, idle]
+  · cases s
+    simp_all [stepByte]
+  · simp [stepByte, csi, reply]
+
+/-- No unfinished prefix can consume an ESC or change how the following
+bytes are decoded. All replies completed before the ESC are retained. -/
+theorem feed_esc_restart (s : State) (xs ys : List Nat) (idle : s.carry = []) :
+    feed s (xs ++ 27 :: ys) =
+      let before := feed s xs
+      let after := feed s (27 :: ys)
+      (after.1, before.2 ++ after.2) := by
+  have ok : Pending s.carry := Or.inl idle
+  have dims := feed_preserves_dims xs s
+  have same : {(feed s xs).1 with carry := [27]} = {s with carry := [27]} := by
+    simp only [dims.1, dims.2]
+  rw [feed_append]
+  simp only [feed, stepByte_esc _ (feed_pending _ _ ok), stepByte_esc _ ok, same]
+
 /-- Every documented Ink startup query produces its exact reply. -/
 theorem documented_queries_exact :
     (feed {} [27, 91, 99]).2 = [27, 91, 63, 49, 59, 50, 99] ∧

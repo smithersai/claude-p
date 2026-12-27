@@ -734,7 +734,7 @@ test "run: late-flushed current user and final assistant records preserve provis
 test "run: resumed transcript path change isolates a matched turn or uses Stop alone" {
     const new_path =
         \\file="$PWD/resumed.jsonl"
-        \\printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"private history"}]}}' > "$file"
+        \\printf '%s\n' '{"type":"user","message":{"content":"hello"}}' '{"uuid":"old","type":"assistant","message":{"content":"answer","usage":{"input_tokens":88}}}' > "$file"
         \\
     ;
     const matched =
@@ -747,7 +747,8 @@ test "run: resumed transcript path change isolates a matched turn or uses Stop a
     inline for (.{ true, false }) |has_match| {
         var tmp = testing.tmpDir(.{});
         defer tmp.cleanup();
-        const exe = try writeFixture(tmp.dir, "mock", fixture_shell ++ new_path ++ (if (has_match) matched else "") ++ stop);
+        const exe = try writeFixture(tmp.dir, "mock", fixture_shell ++ new_path ++ stop ++
+            "\nsleep 0.23\n" ++ (if (has_match) matched else "") ++ "exec sleep 3\n");
         defer testing.allocator.free(exe);
         var output: std.Io.Writer.Allocating = .init(testing.allocator);
         defer output.deinit();
@@ -763,7 +764,7 @@ test "run: resumed transcript path change isolates a matched turn or uses Stop a
         defer result.deinit(testing.allocator);
         try testing.expectEqualStrings("answer", result.summary.final_text);
         try testing.expectEqual(@as(u64, if (has_match) 9 else 0), result.summary.usage.input_tokens);
-        try testing.expect(std.mem.indexOf(u8, output.written(), "private history") == null);
+        try testing.expect(std.mem.indexOf(u8, output.written(), "\"old\"") == null);
     }
 }
 
@@ -865,6 +866,29 @@ test "run: blank Stop text without an assistant transcript is unavailable" {
         .cwd = std.fs.path.dirname(exe),
         .timeout_ms = 5000,
     }));
+}
+
+test "run: a final assistant message without text succeeds with an empty result" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const exe = try writeFixture(tmp.dir, "mock", fixture_shell ++
+        \\printf '%s\n' '{"type":"assistant","sessionId":"s","message":{"id":"m1","content":[{"type":"tool_use"}],"usage":{"output_tokens":7}}}' >> "$file"
+        \\printf '%s\n' '{"type":"assistant","sessionId":"s","message":{"id":"m2","content":[],"usage":{"output_tokens":2}}}' >> "$file"
+        \\printf '{"session_id":"s"}' | hook Stop
+    );
+    defer testing.allocator.free(exe);
+    var result = try run(testing.allocator, .{
+        .prompt = "hello",
+        .claude_path = exe,
+        .cwd = std.fs.path.dirname(exe),
+        .timeout_ms = 10_000,
+    });
+    defer result.deinit(testing.allocator);
+    try testing.expect(!result.summary.is_error);
+    try testing.expectEqualStrings("", result.summary.final_text);
+    try testing.expectEqualStrings("s", result.summary.session_id);
+    try testing.expectEqual(2, result.summary.num_turns);
+    try testing.expectEqual(9, result.summary.usage.output_tokens);
 }
 
 test "run: oversized transcript falls back to authoritative Stop" {
@@ -969,3 +993,118 @@ test "concurrent pane outputs preserve every DEC reply under arbitrary interleav
 const repeat = @import("repeat").bytes;
 
 const platform = @import("platform");
+
+test "run: acknowledgement during watchdog settling or before retry Enter cancels resubmission" {
+    // Start the submit relay before the watchdog fires. Its stdin stays open
+    // until the selected PTY event, so launching dd/od/tr and the hook process
+    // cannot consume the retry debounce while we are trying to acknowledge.
+    const prefix = "#!/bin/sh\nset -eu\nstty raw -echo\n" ++ fixture_relay ++
+        \\printf Ready
+        \\printf '{}' | hook SessionStart
+        \\exec python3 -c '
+        \\import os, select, subprocess, sys, threading, time
+        \\relay, timing = sys.argv[1:]
+        \\paste = b"\x1b[200~hello\x1b[201~"
+        \\def expect(data):
+        \\    while data:
+        \\        chunk = os.read(0, len(data))
+        \\        assert chunk and data.startswith(chunk)
+        \\        data = data[len(chunk):]
+        \\expect(paste + b"\r")
+        \\submit = subprocess.Popen([relay, "UserPromptSubmit"], stdin=subprocess.PIPE)
+        \\expect(b"\x15")
+        \\if timing == "chatter":
+        \\    # Keep Ink busy even while the submitter is descheduled. A cursor
+        \\    # reply proves the driver is still pumping the PTY after debounce.
+        \\    quiet = threading.Event()
+        \\    def chatter():
+        \\        while not quiet.wait(0.01):
+        \\            os.write(1, b".")
+        \\    writer = threading.Thread(target=chatter, daemon=True)
+        \\    writer.start()
+        \\    time.sleep(0.24)
+        \\    os.write(1, b"\x1b[6n")
+        \\    expect(b"\x1b[1;1R")
+        \\if timing == "after_paste":
+        \\    expect(paste)
+        \\submit.communicate(b"{\"prompt\":\"hello\"}")
+        \\assert submit.returncode == 0
+        \\if timing == "chatter":
+        \\    quiet.set()
+        \\    writer.join()
+        \\if timing == "after_paste":
+        \\    expect(b"\x15")
+        \\assert not select.select([0], [], [], 0.5)[0]
+        \\subprocess.run([relay, "Stop"], input=b"{\"last_assistant_message\":\"once\"}", check=True)
+        \\time.sleep(2)
+        \\' "$relay"
+    ;
+    inline for (.{ "immediate", "chatter", "after_paste" }) |timing| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const exe = try writeFixture(tmp.dir, "late-ack", prefix ++ " " ++ timing);
+        defer testing.allocator.free(exe);
+        var result = try run(testing.allocator, .{ .prompt = "hello", .claude_path = exe, .timeout_ms = 9000 });
+        defer result.deinit(testing.allocator);
+        try testing.expectEqualStrings("once", result.summary.final_text);
+    }
+}
+
+test "resumed one-shot closes rotated tailers and reanchors on fresh records after replacement or shrink" {
+    const a = testing.allocator;
+    const user = "{\"type\":\"user\",\"message\":{\"content\":\"hi\"}}\n";
+    const old = "{\"uuid\":\"old\",\"type\":\"assistant\",\"message\":{\"content\":\"same\"}}\n";
+    const answer = "{\"type\":\"assistant\",\"message\":{\"content\":\"same\",\"usage\":{\"output_tokens\":7}}}\n";
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_]bool{ true, false }) |rename| {
+        var out: std.Io.Writer.Allocating = .init(a);
+        defer out.deinit();
+        var f: driver.finalizer.FinalizerState = .{
+            .allocator = a,
+            .opts = .{ .prompt = "hi", .stream_writer = &out.writer },
+            .streaming = true,
+            .resumed = true,
+        };
+        defer f.deinit();
+        try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t", .data = user ++ repeat(old, 5) });
+        f.transcript_path = try platform.realPathAlloc(tmp.dir, "t", a);
+        try f.refresh(true);
+        try tmp.dir.writeFile(platform.io(), .{ .sub_path = if (rename) "r" else "t", .data = user ++ old });
+        if (rename) try tmp.dir.rename("r", tmp.dir, "t", platform.io());
+        try f.refresh(false);
+        try testing.expect(f.tailer == null);
+        try tmp.dir.writeFile(platform.io(), .{ .sub_path = "t", .data = user ++ old ++ user ++ answer });
+        try f.recordStop(false, "{\"last_assistant_message\":\"same\"}");
+        var result = try f.resolveFinalSummary();
+        defer result.deinit(a);
+        try testing.expectEqual(7, result.usage.output_tokens);
+        try testing.expect(std.mem.indexOf(u8, out.written(), "\"old\"") == null);
+        try testing.expectEqual(1, std.mem.count(u8, out.written(), "\"type\":\"assistant\""));
+    }
+}
+
+test "one-shot Stop summary spanning FIFO delivery suppresses a draft beyond the fallback" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const exe = try writeFixture(tmp.dir, "mock", fixture_shell ++
+        \\printf '%s' '{"type":"system","subtype":"stop_hook_summary","prevented' >> "$file"
+        \\printf '{"last_assistant_message":"draft"}' | hook Stop
+        \\sleep 0.04
+        \\printf '%s\n' 'Continuation":true}' >> "$file"
+        \\sleep 0.7
+        \\printf '%s\n' '{"type":"assistant","message":{"content":"final"}}' >> "$file"
+        \\printf '{"session_id":"S"}' | hook Stop
+        \\exec sleep 2
+    );
+    defer testing.allocator.free(exe);
+    var result = try run(testing.allocator, .{
+        .prompt = "hello",
+        .cwd = std.fs.path.dirname(exe),
+        .claude_path = exe,
+        .timeout_ms = 5000,
+    });
+    defer result.deinit(testing.allocator);
+    try testing.expectEqualStrings("final", result.summary.final_text);
+    try testing.expectEqualStrings("S", result.summary.session_id);
+}

@@ -212,6 +212,8 @@ fn parseKnownFlag(
             if (idx.* >= argv.len) return fail(diag, a, ParseError.MissingValue);
             break :blk argv[idx.*];
         };
+        if (value_flag_table[m.index].flag == .input_file and v.len == 0)
+            return fail(diag, "--input-file", ParseError.MissingValue);
         applyValue(allocator, opts, value_flag_table[m.index].flag, v) catch |err| {
             if (err != ParseError.OutOfMemory) diag.offending = v;
             return err;
@@ -498,7 +500,12 @@ test "parse: variadic --add-dir consumes subsequent dir-shaped args" {
     try testing.expectEqualStrings("/c", opts.add_dirs.items[2]);
 }
 
-test "parse: -- separator forces remaining tokens into prompt slot" {
+test "help and parse: -- accepts one quoted PROMPT argument" {
+    try testing.expectError(ParseError.UnknownFlag, parse(testing.allocator, &.{ "--", "two", "words" }));
+    try testing.expect(std.mem.indexOf(u8, helpText(), "one quoted PROMPT") != null);
+}
+
+test "parse: -- separator forces one argument into prompt slot" {
     // Variadic flags eat positionals greedily, matching claude. Use `--`
     // to terminate variadic absorption and unambiguously specify the prompt.
     var opts = try parse(testing.allocator, &.{ "--add-dir", "/a", "/b", "--", "what is this?" });
@@ -524,4 +531,9 @@ test "parse: --permission-mode is explicit" {
     var opts = try parse(testing.allocator, &.{ "--permission-mode", "acceptEdits", "hi" });
     defer opts.deinit(testing.allocator);
     try testing.expectEqualStrings("acceptEdits", opts.permission_mode.?);
+}
+
+test "empty input paths are missing values" {
+    try testing.expectError(ParseError.MissingValue, parse(testing.allocator, &.{"--input-file="}));
+    try testing.expectError(ParseError.MissingValue, parse(testing.allocator, &.{ "--input-file", "" }));
 }

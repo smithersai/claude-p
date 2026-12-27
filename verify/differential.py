@@ -126,6 +126,14 @@ def dec_cases(rng, count):
             else:
                 out += rng.randbytes(rng.randrange(1, 24))
         cases.append(f"{rows}:{cols}:{bytes(out).hex()}")
+    # The oracle checks both replies and pending bytes. End at every possible
+    # carry length, then try each next byte, including ESC at the 32-byte limit.
+    prefix = b"\x1b[" + b"0" * 14 + b"!" * 16
+    cases.extend(
+        f"1:65535:{(prefix[:length] + bytes([byte])).hex()}"
+        for length in range(len(prefix) + 1)
+        for byte in range(256)
+    )
     return cases
 
 
