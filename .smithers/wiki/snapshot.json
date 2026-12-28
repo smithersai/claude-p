@@ -26,7 +26,7 @@
       "sha256": "838034f8b80dd27e457fa6b0c85279e524681f375d8fcd87ecb2939b8dd677b8",
       "inputs": {
         "src/terminal.zig": "3b81baf0924eb4b8d339c157f7cd8281f5c46bd4121a12a022a43fb6eff80068",
-        "src/driver.zig": "3e0ad17f425da6db3b63d329354e4267d56bdace4211abebe0f1bfd1b5c562d9",
+        "src/driver.zig": "7f1e6f8efece816d34f6c1a159da726a2539a5df964044693f0d17bdf1d36956",
         "build.zig.zon": "99b464b16f90ab404fdc496499c29ad8493d755f9e8033986bc8c6343406ada8"
       }
     },
@@ -37,7 +37,7 @@
       "document": ".smithers/wiki/pages/startup-dialogs-and-paste.md",
       "sha256": "85121a19e013cac83f6f84e397d8c55f7d4395465121b7058a88e731e89227bc",
       "inputs": {
-        "src/driver.zig": "3e0ad17f425da6db3b63d329354e4267d56bdace4211abebe0f1bfd1b5c562d9",
+        "src/driver.zig": "7f1e6f8efece816d34f6c1a159da726a2539a5df964044693f0d17bdf1d36956",
         "src/args.zig": "8e4696361e8844e7f0166c29fcaa3bbfe267b5958314dc6c3257b59f4f96f1d4"
       }
     },
@@ -49,7 +49,7 @@
       "sha256": "9cf70b557e23849ca405e339c95edc65596e10d883f119976e581881f4a7fd28",
       "inputs": {
         "src/hook.zig": "a6f61017f42486da66c5513dc455213b651a456f43a140fb79c401f5949b1e02",
-        "src/driver.zig": "3e0ad17f425da6db3b63d329354e4267d56bdace4211abebe0f1bfd1b5c562d9"
+        "src/driver.zig": "7f1e6f8efece816d34f6c1a159da726a2539a5df964044693f0d17bdf1d36956"
       }
     },
     {
@@ -61,7 +61,7 @@
       "inputs": {
         "src/transcript.zig": "62c5467faf8feff637f741ed792bde5be7816443057d61a31b626eb821b61c22",
         "src/stream.zig": "9688045f340acd232241b510204b6d32261ae59279191eb29ccd9400778cf864",
-        "src/emit.zig": "b81d509b27a0a7730688df44ede49f274c06c954374b960d6fce9b9ae6a142d8"
+        "src/emit.zig": "c30c9b5d405a7dc8b966c786c0c4d9090e39e63723c2e9f95a612ae97873b032"
       }
     },
     {
@@ -73,7 +73,7 @@
       "inputs": {
         "src/daemon.zig": "c300a95f15c4bb3b964469a65e10ea6e16ff28817c1c06b392d4d1c5c44e1bdc",
         "src/main.zig": "6524e5f682bb2fb6fc7c77e087a9daab58d4e6c22536d7c7c186a33082c99446",
-        "src/emit.zig": "b81d509b27a0a7730688df44ede49f274c06c954374b960d6fce9b9ae6a142d8"
+        "src/emit.zig": "c30c9b5d405a7dc8b966c786c0c4d9090e39e63723c2e9f95a612ae97873b032"
       }
     },
     {
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "2ae609b4c8353ee32275e7666bbda0b3d55124480caba74a91b46e376ba6b584"
+  "digest": "ce9b8fc8573f1af14b03f1641848bea29ab3b0c7ea65459eb8258fd4875e5af3"
 }

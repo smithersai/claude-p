@@ -243,8 +243,8 @@ pub fn runErrorMessage(err: anyerror) ?[]const u8 {
         error.PromptTruncated => "claude received a truncated prompt; " ++
             "pass long prompts via --input-file or stdin and retry",
         error.Interrupted => "interrupted by a signal",
-        error.PermissionPromptBlocked => "claude needs a permission decision; " ++
-            "configure an allowed tool or a PermissionRequest hook and retry",
+        error.PermissionPromptBlocked => "the agent needs a permission decision; allow the action in its " ++
+            "own settings, or for claude with an allowed tool or a PermissionRequest hook, and retry",
         error.InvalidOptions => "check the supplied options against claude-p --help " ++
             "and remove unsupported print-mode flags",
         error.InvalidCwd => "--cwd is not an accessible directory",

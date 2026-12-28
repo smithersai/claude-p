@@ -215,4 +215,22 @@ test "other backends: Claude-only options and oversized prompts fail before spaw
     try testing.expectError(error.FileNotFound, fx.tmp.dir.statFile(platform.io(), "spawned", .{}));
 }
 
+test "other backends: a working directory that is not UTF-8 is refused before spawning" {
+    var fx = try Fixture.init("#!/bin/sh\n: > spawned\n");
+    defer fx.deinit();
+    // macOS file systems reject the name.
+    fx.tmp.dir.createDir(platform.io(), "\xff", .default_dir) catch return error.SkipZigTest;
+    const dir = try std.fmt.allocPrint(testing.allocator, "{s}/\xff", .{fx.dir});
+    defer testing.allocator.free(dir);
+    for ([_]claude_p.args.Backend{ .codex, .gemini }) |backend| {
+        try testing.expectError(RunError.InvalidOptions, driver.run(testing.allocator, .{
+            .prompt = "hi",
+            .backend = backend,
+            .claude_path = fx.script,
+            .cwd = dir,
+        }));
+    }
+    try testing.expectError(error.FileNotFound, fx.tmp.dir.statFile(platform.io(), "\xff/spawned", .{}));
+}
+
 const platform = @import("platform");

@@ -318,6 +318,12 @@ fn runOtherBackend(
 ) RunError!Result {
     var launch = backend.prepare(allocator, opts, agent_bin, harness, cwd) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
+        error.PathNotUtf8 => {
+            reportFailure(null, debug_screen, "--backend {s} needs UTF-8 paths for the working and temporary directories", .{
+                opts.backend.executable(),
+            });
+            return error.InvalidOptions;
+        },
         else => return error.SpawnFailed,
     };
     defer launch.deinit();

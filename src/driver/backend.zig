@@ -99,6 +99,10 @@ pub fn prepare(
     cwd: []const u8,
 ) !Launch {
     std.debug.assert(opts.backend != .claude and cwd.len > 0 and cwd[0] == '/');
+    // Both paths are written into TOML or JSON, which cannot hold other bytes.
+    for ([_][]const u8{ cwd, harness.script_path }) |path| {
+        if (!std.unicode.utf8ValidateSlice(path)) return error.PathNotUtf8;
+    }
     var launch: Launch = .{ .arena = std.heap.ArenaAllocator.init(allocator) };
     errdefer launch.deinit();
     const a = launch.arena.allocator();
