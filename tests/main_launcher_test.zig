@@ -209,3 +209,18 @@ test "CLI: input file rejects empty paths and respects pipe deadlines and interr
         if (i == 2) try testing.expect(std.mem.indexOf(u8, diagnostic, "7 bytes") != null);
     }
 }
+
+test "CLI: native and npm launchers agree on offline output, exit status and cleanup" {
+    const bin = @import("fixture_options").claude_p_bin;
+    const result = std.process.run(testing.allocator, testing.io, .{
+        .argv = &.{ "node", "tests/launcher-cli.mjs", bin },
+    }) catch |err| switch (err) {
+        error.FileNotFound => return error.SkipZigTest,
+        else => return err,
+    };
+    defer testing.allocator.free(result.stdout);
+    defer testing.allocator.free(result.stderr);
+    errdefer std.debug.print("launcher suite failed:\n{s}\n{s}", .{ result.stdout, result.stderr });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expect(std.mem.indexOf(u8, result.stdout, "launchers agreed") != null);
+}

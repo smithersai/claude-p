@@ -486,3 +486,109 @@ test "record UUIDs deduplicate text while partial usage and terminal overrides m
 const platform = @import("platform");
 
 const raw_fuzz = @import("../raw_fuzz.zig");
+
+test "transcript result subtype infers failure only in the absence of a boolean" {
+    const cases = [_]struct { fields: []const u8, failure: bool }{
+        .{ .fields = "\"subtype\":\"error_max_turns\"", .failure = true },
+        .{ .fields = "\"subtype\":\"error\",\"is_error\":null", .failure = true },
+        .{ .fields = "\"subtype\":\"non_error\"", .failure = false },
+        .{ .fields = "\"subtype\":\"error\",\"is_error\":false", .failure = false },
+        .{ .fields = "\"subtype\":\"success\",\"is_error\":true", .failure = true },
+    };
+    for (cases) |case| {
+        var buf: [192]u8 = undefined;
+        const input = try std.fmt.bufPrint(&buf,
+            \\{{"type":"assistant","isApiErrorMessage":true}}
+            \\{{"type":"result","result":"done",{s}}}
+        , .{case.fields});
+        var summary = try transcript.parse(alloc, input);
+        defer summary.deinit(alloc);
+        try testing.expectEqual(case.failure, summary.is_error);
+        try testing.expectEqualStrings("done", summary.final_text);
+    }
+}
+
+fn wideTranscript(a: std.mem.Allocator) !void {
+    // Even with replay disabled, decoding this array outgrows the 8 KiB
+    // per-line buffer. A failed allocation must not look like a malformed
+    // record that can be skipped in favor of an earlier result.
+    var buf: [4096]u8 = undefined;
+    var input = std.Io.Writer.fixed(&buf);
+    try input.writeAll("{\"type\":\"result\",\"result\":\"stale\"}\n");
+    try input.writeAll("{\"type\":\"result\",\"result\":\"done\",\"data\":[");
+    for (0..1024) |_| try input.writeAll("0,");
+    try input.writeAll("1]}");
+    var summary = try transcript.parseWithOptions(a, input.buffered(), .{ .keep_replay = false });
+    defer summary.deinit(a);
+    try testing.expectEqualStrings("done", summary.final_text);
+    try testing.expectEqual(0, summary.jsonl_replay.len);
+}
+
+test "transcript line parser propagates allocation failures after a valid result" {
+    try testing.checkAllAllocationFailures(alloc, wideTranscript, .{});
+
+    // An assistant record with no text or metadata needs no allocations in
+    // finish(). This isolates parser OOM from later failures copying out
+    // retained text, which could otherwise hide a silently skipped record.
+    var buf: [4096]u8 = undefined;
+    var input = std.Io.Writer.fixed(&buf);
+    try input.writeAll("{\"type\":\"assistant\"}\n");
+    var empty = std.heap.FixedBufferAllocator.init(&.{});
+    const opts: transcript.ParseOptions = .{ .keep_replay = false };
+    var baseline = try transcript.parseWithOptions(empty.allocator(), input.buffered(), opts);
+    defer baseline.deinit(empty.allocator());
+    try testing.expectEqual(1, baseline.num_turns);
+    try input.writeAll("{\"type\":\"assistant\",\"data\":[");
+    for (0..1024) |_| try input.writeAll("0,");
+    try input.writeAll("1]}");
+    try testing.expectError(error.OutOfMemory, transcript.parseWithOptions(empty.allocator(), input.buffered(), opts));
+}
+
+test "transcript resumed Stop selects the last matching result and scopes replay" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const file = try tmp.dir.createFile(platform.io(), "resume.jsonl", .{});
+    defer file.close(platform.io());
+    const path = try platform.realPathAlloc(tmp.dir, "resume.jsonl", alloc);
+    defer alloc.free(path);
+    // Every placement of matching results. If no match remains in the
+    // resumed slice, retain its final result instead of a historical match.
+    for (0..16) |mask| {
+        var storage: [1024]u8 = undefined;
+        var out = std.Io.Writer.fixed(&storage);
+        var starts: [5]usize = undefined;
+        var match: [4]bool = undefined;
+        for (&match, 0..) |*hit, i| {
+            starts[i] = out.end;
+            hit.* = (mask >> @intCast(i)) & 1 != 0;
+            const line = "{{\"type\":\"result\",\"result\":\"{s}\",\"subtype\":\"{s}\"," ++
+                "\"usage\":{{\"input_tokens\":{d}}}}}\r\n";
+            try out.print(line, .{
+                if (hit.*) "wanted" else "other", if (hit.*) "success" else "error", i + 1,
+            });
+        }
+        starts[4] = out.end;
+        try file.setLength(platform.io(), 0);
+        try platform.seekFile(file, 0);
+        try file.writeStreamingAll(platform.io(), out.buffered());
+
+        for (0..4) |first| {
+            var last: usize = 3;
+            for (first..4) |i| {
+                if (match[i]) last = i;
+            }
+            for ([_]bool{ true, false }) |keep| {
+                var summary = try transcript.parseFileFromOffsetWithOptions(alloc, path, starts[first], .{
+                    .stop_text = "\twanted ",
+                    .keep_replay = keep,
+                });
+                defer summary.deinit(alloc);
+                try testing.expectEqualStrings(if (match[last]) "wanted" else "other", summary.final_text);
+                try testing.expectEqual(!match[last], summary.is_error);
+                try testing.expectEqual(last + 1, summary.usage.input_tokens);
+                const expected = if (keep) out.buffered()[starts[first]..starts[last + 1]] else "";
+                try expectReplay(expected, summary.jsonl_replay);
+            }
+        }
+    }
+}

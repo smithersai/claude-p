@@ -244,4 +244,43 @@ theorem replay_after_any_suffix (s : Accounting) (rows : List Record) (id : Stri
   rw [observe_duplicate_skipped _ id h]
   rfl
 
+/-- Each bit records whether the final text after an accepted terminal
+record matches Stop. Track the count and last matching position in the
+resumed slice. The positions here count records, not bytes. -/
+def markStop (s : Nat × Option Nat) (hit : Bool) : Nat × Option Nat :=
+  (s.1 + 1, if hit then some (s.1 + 1) else s.2)
+
+def stopLength (hits : List Bool) : Nat :=
+  let s := hits.foldl markStop (0, none)
+  s.2.getD s.1
+
+theorem mark_count (xs : List Bool) (s : Nat × Option Nat) :
+    (xs.foldl markStop s).1 = s.1 + xs.length := by
+  induction xs generalizing s with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.foldl_cons, ih, List.length_cons]
+    simp only [markStop]
+    omega
+
+theorem misses_keep_mark (n : Nat) (s : Nat × Option Nat) :
+    ((List.replicate n false).foldl markStop s).2 = s.2 := by
+  induction n generalizing s with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.replicate_succ, List.foldl_cons, ih]
+    rfl
+
+/-- A later match supersedes all earlier responses. Stale records
+following it cannot extend the selected prefix. -/
+theorem stop_chooses_last (xs : List Bool) (n : Nat) :
+    stopLength (xs ++ [true] ++ List.replicate n false) = xs.length + 1 := by
+  unfold stopLength
+  simp only [List.foldl_append, misses_keep_mark, List.foldl_cons, List.foldl_nil]
+  simp [markStop, mark_count]
+
+theorem stop_without_match (n : Nat) :
+    stopLength (List.replicate n false) = n := by
+  simp [stopLength, misses_keep_mark, mark_count]
+
 end ClaudePVerify.Transcript

@@ -17,6 +17,7 @@ line by line with the Lean executable `verify/lean/.lake/build/bin/oracle`
     json_depth         hook.settings.jsonNestingDepth    vs  ClaudePVerify.Hook.jsonNestingDepth
     transcript_path    transcript.validateTranscriptPath vs  ClaudePVerify.Path.validateTranscriptPath
     queue              daemon.queue.PromptQueue          vs  ClaudePVerify.Queue
+    stop_length        transcript.parseWithOptions       vs  ClaudePVerify.Transcript.stopLength
     accounting         transcript.parse                 vs  ClaudePVerify.Transcript.ingest
     usage              transcript.Usage.add              vs  ClaudePVerify.Transcript.Usage.add
     stop_match         stop_scan.finalTextMatchesStop    vs  ClaudePVerify.StopScan.finalTextMatchesStop
@@ -265,6 +266,16 @@ def accounting_cases(rng):
     return cases
 
 
+def stop_jsonl(bits):
+    # Preserve each record's ordinal in its usage so the Zig oracle can
+    # also check that replay and final metadata end at the same result.
+    return "\r\n".join(
+        json.dumps({"type": "result", "result": "wanted" if bit == "1" else "other",
+                    "usage": {"input_tokens": i}})
+        for i, bit in enumerate(bits, 1)
+    )
+
+
 def accounting_jsonl(trace):
     # The Zig executable sees ordinary JSONL, only Lean decodes the compact
     # trace. Zero, a missing key and saturation are separate transitions.
@@ -402,6 +413,7 @@ def main():
         "stop_match": stop_match_cases(rng, 4096),
         "stream_type_match": stream_type_match_cases(rng, 2048),
         "accounting": accounting_cases(rng),
+        "stop_length": [bin(n)[3:] for n in range(2, 4096)],  # all 1–11 record traces
     }
     with tempfile.TemporaryDirectory() as prefix:
         subprocess.run(
@@ -415,7 +427,8 @@ def main():
             mode, cases = item
             for start in range(0, len(cases), BATCH):
                 batch = cases[start:start + BATCH]
-                inputs = [accounting_jsonl(case) for case in batch] if mode == "accounting" else batch
+                encode = {"accounting": accounting_jsonl, "stop_length": stop_jsonl}.get(mode)
+                inputs = [encode(case) for case in batch] if encode else batch
                 for case, got, want in zip(batch, lines(zig, mode, inputs), lines(LEAN, mode, batch)):
                     if got != want:
                         return mode, f"{mode} {case!r}: Zig={got} Lean={want}", len(cases)

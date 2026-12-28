@@ -156,6 +156,7 @@ fn checkEmit(alloc: Allocator, input: emit.ResultEnvelope, failure: ErrorFields,
         }
         try emit.emit(alloc, &dispatched.writer, fmt, env);
         try testing.expectEqualStrings(out.written(), dispatched.written());
+        try checkCut(alloc, env, fmt, out.written(), input.duration_ms % (out.written().len + 2));
     }
     out.clearRetainingCapacity();
     try emit.emitErrorResult(alloc, &out.writer, failure.subtype, failure.reason, env.summary.session_id, env.duration_ms);
@@ -447,3 +448,82 @@ test "blank stdin records and malformed JSON never emit a result" {
 const repeat = @import("repeat").bytes;
 
 const raw_fuzz = @import("../raw_fuzz.zig");
+
+fn checkCut(
+    a: Allocator,
+    env: emit.ResultEnvelope,
+    fmt: emit.OutputFormat,
+    expected: []const u8,
+    capacity: usize,
+) !void {
+    var bytes: [1024]u8 = @splat(0xa5);
+    const limit = @min(bytes.len, capacity);
+    var writer = std.Io.Writer.fixed(bytes[0..limit]);
+    if (limit < expected.len) {
+        try testing.expectError(error.WriteFailed, emit.emit(a, &writer, fmt, env));
+        try testing.expect(std.mem.startsWith(u8, expected, writer.buffered()));
+    } else {
+        try emit.emit(a, &writer, fmt, env);
+        try testing.expectEqualSlices(u8, expected, writer.buffered());
+    }
+    try testing.expect(std.mem.allEqual(u8, bytes[limit..], 0xa5));
+}
+
+test "emitters propagate every short write up to the last newline" {
+    const records =
+        \\{"type":"assistant","sessionId":"session","message":{"content":"queued"}}
+        \\{"type":"result","result":"雪\\nquote\\\"","is_error":true,"permission_denials":[{"tool":"Read"}]}
+    ;
+    var summary = try lib.transcript.parse(testing.allocator, records);
+    defer summary.deinit(testing.allocator);
+    const env: emit.ResultEnvelope = .{
+        .summary = &summary,
+        .duration_ms = std.math.maxInt(u64),
+        .error_reason = "stopped",
+    };
+    for ([_]emit.OutputFormat{ .text, .json, .stream_json }) |fmt| {
+        var out: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer out.deinit();
+        try emit.emit(testing.allocator, &out.writer, fmt, env);
+        const bytes = out.written();
+        try testing.expect(bytes.len > 0 and bytes.len < 1024);
+        try testing.expectEqual('\n', bytes[bytes.len - 1]);
+        for (0..bytes.len + 2) |capacity| try checkCut(testing.allocator, env, fmt, bytes, capacity);
+    }
+}
+
+test "CLI diagnostic hints distinguish timeout, input and runtime failures" {
+    const cases = [_]struct { err: anyerror, hint: []const u8, code: u8 = 2 }{
+        .{ .err = error.SessionStartTimeout, .hint = "SessionStart", .code = 124 },
+        .{ .err = error.StopTimeout, .hint = "Stop", .code = 124 },
+        .{ .err = error.IdleTimeout, .hint = "--idle-timeout", .code = 124 },
+        .{ .err = error.TranscriptStalled, .hint = "--transcript-idle-timeout", .code = 124 },
+        .{ .err = error.PromptNotAccepted, .hint = "prompt" },
+        .{ .err = error.PromptTruncated, .hint = "--input-file" },
+        .{ .err = error.Interrupted, .hint = "signal" },
+        .{ .err = error.PermissionPromptBlocked, .hint = "PermissionRequest" },
+        .{ .err = error.InvalidOptions, .hint = "--help" },
+        .{ .err = error.InvalidCwd, .hint = "--cwd" },
+        .{ .err = error.UnexpectedStartupDialog, .hint = "dialog" },
+        .{ .err = error.InvalidExtraSettings, .hint = "--setting-json" },
+    };
+    for (cases) |case| {
+        const hint = emit.runErrorMessage(case.err) orelse return error.NoRunHint;
+        try testing.expect(std.mem.indexOf(u8, hint, case.hint) != null);
+        try testing.expectEqual(case.code, emit.exitCodeForRunError(case.err));
+        try testing.expect(emit.parseErrorMessage(case.err) == null);
+    }
+    const parse_errors = [_]anyerror{
+        error.StreamJsonRequiresVerbose,
+        error.UnsupportedFlag,
+        error.MissingValue,
+        error.UnknownFlag,
+        error.BadExtraHook,
+    };
+    for (parse_errors) |err| {
+        const hint = emit.parseErrorMessage(err) orelse return error.NoParseHint;
+        try testing.expect(std.mem.startsWith(u8, hint, "Error: "));
+        try testing.expect(emit.runErrorMessage(err) == null);
+        try testing.expectEqual(2, emit.exitCodeForRunError(err));
+    }
+}

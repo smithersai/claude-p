@@ -312,6 +312,8 @@ pub fn main(init: std.process.Init) !void {
             try transcriptPathLine(allocator, out, input);
         } else if (std.mem.eql(u8, mode, "queue")) {
             try queueLine(allocator, out, input);
+        } else if (std.mem.eql(u8, mode, "stop_length")) {
+            try stopLengthLine(allocator, out, input);
         } else if (std.mem.eql(u8, mode, "accounting")) {
             var summary = try claude_p.transcript.parse(allocator, input);
             defer summary.deinit(allocator);
@@ -330,3 +332,11 @@ pub fn main(init: std.process.Init) !void {
 }
 
 const platform = @import("platform");
+
+fn stopLengthLine(a: std.mem.Allocator, out: *std.Io.Writer, input: []const u8) !void {
+    var result = try claude_p.transcript.parseWithOptions(a, input, .{ .stop_text = " wanted " });
+    defer result.deinit(a);
+    const count = std.mem.count(u8, result.jsonl_replay, "\n");
+    if (count != result.usage.input_tokens) return error.InconsistentStopMetadata;
+    try out.print("{d}\n", .{count});
+}

@@ -215,6 +215,8 @@ def answer (mode input : String) : Option String :=
   else if mode = "json_depth" then some (toString (Hook.jsonNestingDepth (decodeHex input.toList)))
   else if mode = "transcript_path" then some (if Path.validateTranscriptPath (decodeHex input.toList) then "1" else "0")
   else if mode = "queue" then answerQueue input
+  else if mode = "stop_length" then
+    some (toString (Transcript.stopLength (input.toList.map (· == '1'))))
   else if mode = "accounting" then some (answerAccounting input)
   else if mode = "usage" then answerUsage input
   else if mode = "stop_match" then answerStopMatch input
