@@ -8,12 +8,16 @@ const themes = { light: 'default', dark: 'dark' };
 
 export function createRenderer(executablePath = process.env.CHROME_PATH) {
   let browser;
-  const launch = () =>
-    chromium
+  const launch = () => {
+    const launching = chromium
       .launch(executablePath ? { executablePath } : { channel: 'chrome' })
       .catch((cause) => {
+        // Forget a failed launch so the next render retries it.
+        if (browser === launching) browser = undefined;
         throw new Error('Mermaid diagrams need Google Chrome at build time; install it or set CHROME_PATH', { cause });
       });
+    return launching;
+  };
   return {
     async render(id, source) {
       // Mermaid keeps global state and documents compile concurrently, so every diagram gets its own page.

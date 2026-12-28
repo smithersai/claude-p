@@ -132,7 +132,7 @@ A rejected stdin or hook-FIFO line produces one `writeProtocolError` frame. It e
 
 ### Turn and session error frames (`emitErrorResult`)
 
-`type:"result"` is reserved for frames that end a turn or the session. Every non-success outcome of that kind uses the `result` envelope with an extra `"error": "<reason>"` field, `"result": ""`, and zeroed counters. Tell it from a successful turn result by the `error` field:
+`type:"result"` is reserved for frames that end a turn or the session. Every non-success outcome of that kind uses the `result` envelope with an extra `"error": "<reason>"` field. All except `stop_failure` have `"result": ""` and zeroed counters. Tell an error frame from a successful turn result by the `error` field:
 
 ```json
 {"type":"result","subtype":"interrupted","error":"interrupted","session_id":"...","result":"","is_error":false,"duration_ms":1500,"duration_api_ms":0,"num_turns":0,"total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0},"permission_denials":[]}
@@ -144,6 +144,12 @@ A rejected stdin or hook-FIFO line produces one `writeProtocolError` frame. It e
 
 ```json
 {"type":"result","subtype":"error_during_execution","error":"permission_prompt_blocked","message":"Bash","session_id":"...","result":"","is_error":true,"duration_ms":2300,"duration_api_ms":0,"num_turns":0,"total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0},"permission_denials":[]}
+```
+
+A `stop_failure` frame carries the hook's error text in `result` and keeps the transcript's `usage` and `num_turns`:
+
+```json
+{"type":"result","subtype":"error_during_execution","error":"stop_failure","session_id":"...","result":"API Error: Overloaded","is_error":true,"duration_ms":4200,"duration_api_ms":0,"num_turns":2,"total_cost_usd":0,"usage":{"input_tokens":1200,"output_tokens":85,"cache_read_input_tokens":0,"cache_creation_input_tokens":0},"permission_denials":[]}
 ```
 
 `is_error` is `false` only for `subtype: "interrupted"`, and `true` for every other subtype.

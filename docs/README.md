@@ -4,7 +4,7 @@ Use the Node version pinned in the docs workflow. Install Google Chrome or set `
 
 ```sh
 npm ci
-node --test test/mermaid.test.mjs
+node --test test/*.test.mjs
 npm run build
 npm run preview
 ```

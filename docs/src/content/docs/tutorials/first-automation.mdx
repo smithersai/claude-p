@@ -152,7 +152,7 @@ Save this script and mark it executable (`chmod +x review-commit.sh`):
 #!/usr/bin/env bash
 set -euo pipefail
 
-DIFF="$(git diff HEAD~1)"
+DIFF="$(git diff HEAD~1 HEAD)"
 if [ -z "$DIFF" ]; then
   echo "No diff against HEAD~1." >&2
   exit 0

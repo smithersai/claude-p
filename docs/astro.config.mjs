@@ -23,6 +23,7 @@ export default defineConfig({
       editLink: {
         baseUrl: 'https://github.com/smithersai/claude-p/edit/main/docs/',
       },
+      routeMiddleware: './src/edit-links.mjs',
       customCss: ['./src/styles/custom.css'],
       sidebar: [
         {

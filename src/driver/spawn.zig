@@ -134,7 +134,9 @@ pub fn buildShellCommandInDir(
 const persistence_env = "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE";
 
 /// Return true ONLY for nested-session markers that must not leak into child `claude`.
+/// `CLAUDE_CODE_SUBAGENT_MODEL` is a user setting, not a marker, despite its prefix.
 pub fn shouldStripChildEnv(name: []const u8) bool {
+    if (std.mem.eql(u8, name, "CLAUDE_CODE_SUBAGENT_MODEL")) return false;
     const exact = [_][]const u8{
         "CLAUDECODE",                "AI_AGENT",
         "CLAUDE_CODE_ENTRYPOINT",    "CLAUDE_CODE_SSE_PORT",
@@ -305,6 +307,7 @@ test "shouldStripChildEnv: preserves auth, config, and backend vars" {
     try testing.expect(!shouldStripChildEnv("CLAUDE_CODE_OAUTH_TOKEN"));
     try testing.expect(!shouldStripChildEnv("CLAUDE_CONFIG_DIR"));
     try testing.expect(!shouldStripChildEnv("CLAUDE_CODE_USE_BEDROCK"));
+    try testing.expect(!shouldStripChildEnv("CLAUDE_CODE_SUBAGENT_MODEL"));
     try testing.expect(!shouldStripChildEnv("PATH"));
 }
 
@@ -387,6 +390,7 @@ test "buildChildEnvFromMap: preserves Bedrock, Vertex, and Foundry provider vars
         .{ "ANTHROPIC_VERTEX_PROJECT_ID", "proj-1" },
         .{ "AWS_PROFILE", "dev" },
         .{ "CLAUDE_CODE_OAUTH_TOKEN", "oauth-tok" },
+        .{ "CLAUDE_CODE_SUBAGENT_MODEL", "custom-model" },
     };
     for (keep) |kv| try env.put(kv[0], kv[1]);
     const drop = [_][]const u8{
