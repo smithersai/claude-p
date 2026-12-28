@@ -1247,11 +1247,14 @@ test "prop: shellQuoteArgv output is re-read byte-for-byte by the real /bin/sh" 
     }
     const quoted = try driver.shellQuoteArgv(arena, argv);
     const script = try std.fmt.allocPrint(arena, "printf '%s\\0' {s}", .{quoted});
-    const res = std.process.run(arena, platform.io(), .{
+    const res = std.process.run(arena, testing.io, .{
         .argv = &.{ "/bin/sh", "-c", script },
         .stdout_limit = .limited(1 << 20),
         .stderr_limit = .limited(1 << 20),
-    }) catch return error.SkipZigTest; // no POSIX shell on this host
+    }) catch |err| switch (err) {
+        error.FileNotFound => return error.SkipZigTest,
+        else => return err,
+    };
     try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, res.term);
     try testing.expectEqualStrings("", res.stderr);
 
@@ -1508,5 +1511,3 @@ test "fuzz: SIMD PasteChunker matches independent scalar reference chunk-for-chu
 const repeat = @import("repeat").bytes;
 
 const raw_fuzz = @import("../raw_fuzz.zig");
-
-const platform = @import("platform");
