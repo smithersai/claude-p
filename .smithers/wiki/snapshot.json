@@ -11,7 +11,7 @@
       "document": ".smithers/wiki/pages/index.md",
       "sha256": "32deb96e11239108c2aa113300e4a47061c71c067f251972fc242685d7d8df07",
       "inputs": {
-        "README.md": "61aaa2f03cc0265ca9112d1c03c1008402bfb60838d9dc7937351eb88aa8386f",
+        "README.md": "b8b90588a4ca8d0a4b1e4555905431bbfbd3100f9f1f300fb89bccd38e52b2e5",
         "SPEC.md": "a18641ebf88b444fe08d17aaaa3322a738b02453a037f7c78ae8194d788c8bb1",
         "CLAUDE.md": "303d1e1ff0a6ceea981e3ad63449545424fa6ac0f7d7a16a8a396de525203bd9",
         "build.zig": "e2bb9215ffe3ca48a8edc245eab0ff5248c1ebfb5dc42a4838ad6c3637e50010",
@@ -95,7 +95,7 @@
       "title": "Property Suites, Coverage-Guided Fuzzing, and Lighthouse Backpressure",
       "kind": "quality",
       "document": ".smithers/wiki/pages/fuzzing-and-verification.md",
-      "sha256": "8f93bbedea94d6f166a67180d1751d6253040f38e0e4bea79aa8e5375d281304",
+      "sha256": "94b407db2c9283cac1137769170503c063b26f0007d04844160d27aa2e73b03e",
       "inputs": {
         "tests/prop_fuzz.zig": "d73e7df8fcfa225c05b58ddae5b5345528aa6ad2908e3b62b157921c9fa85785",
         "tests/integration.zig": "0cf9132e8e7c96c5414b24263d5c197818cb36b91b551c36b5d84582c124c805",
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "9aab1517438a241a85e67e1799a7974f47be456f8f751a3d6030ba8b3fe6a2a5"
+  "digest": "031cef70783f458102a6c3e9e9bb3ced8a30e178a08bfd2de666b5f996f44d18"
 }

@@ -2,7 +2,7 @@
 //!
 //! Prints one line per argument for the chosen mode so the Lean models in
 //! `verify/lean/Oracle.lean` can be compared with the shipped Zig code across
-//! all 15 executable differential boundaries.
+//! all executable differential boundaries.
 const std = @import("std");
 const claude_p = @import("claude_p");
 
@@ -312,6 +312,10 @@ pub fn main(init: std.process.Init) !void {
             try transcriptPathLine(allocator, out, input);
         } else if (std.mem.eql(u8, mode, "queue")) {
             try queueLine(allocator, out, input);
+        } else if (std.mem.eql(u8, mode, "accounting")) {
+            var summary = try claude_p.transcript.parse(allocator, input);
+            defer summary.deinit(allocator);
+            try out.print("{d},{d}\n", .{ summary.usage.input_tokens, summary.num_turns });
         } else if (std.mem.eql(u8, mode, "usage")) {
             try usageLine(out, input);
         } else if (std.mem.eql(u8, mode, "stop_match")) {

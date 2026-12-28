@@ -3,7 +3,7 @@
 
 Builds `verify/oracle.zig` against the real `claude_p` module and compares it
 line by line with the Lean executable `verify/lean/.lake/build/bin/oracle`
-(run `lake build` in `verify/lean` first) across 15 differential suites:
+(run `lake build` in `verify/lean` first) across these differential suites:
 
     flag               args.flags.isRejectedFlag         vs  ClaudePFormal.isRejectedFlag
     env                driver.shouldStripChildEnv        vs  ClaudePFormal.shouldStripChildEnv
@@ -17,12 +17,14 @@ line by line with the Lean executable `verify/lean/.lake/build/bin/oracle`
     json_depth         hook.settings.jsonNestingDepth    vs  ClaudePVerify.Hook.jsonNestingDepth
     transcript_path    transcript.validateTranscriptPath vs  ClaudePVerify.Path.validateTranscriptPath
     queue              daemon.queue.PromptQueue          vs  ClaudePVerify.Queue
+    accounting         transcript.parse                 vs  ClaudePVerify.Transcript.ingest
     usage              transcript.Usage.add              vs  ClaudePVerify.Transcript.Usage.add
     stop_match         stop_scan.finalTextMatchesStop    vs  ClaudePVerify.StopScan.finalTextMatchesStop
     stream_type_match  stream.json.isForwardable         vs  ClaudePVerify.StreamJson.consumeStringMatches
 
 Any disagreement, missing line or crash exits non-zero.
 """
+import json
 import os
 import random
 import shutil
@@ -253,6 +255,38 @@ def queue_cases(rng, count):
     return cases
 
 
+def accounting_cases(rng):
+    # All single records plus arbitrary interleavings. Include cases where
+    # the first UUID survives a result and the replay claims another type.
+    cases = [bytes([code]).hex() for code in range(256)]
+    cases.extend(["0100", "0f1f0300", "01023130", "0f1f3000", "4120327f", "4f8e4120", "210212233d"])
+    while len(cases) < 4096:
+        cases.append(rng.randbytes(rng.randrange(2, 25)).hex())
+    return cases
+
+
+def accounting_jsonl(trace):
+    # The Zig executable sees ordinary JSONL, only Lean decodes the compact
+    # trace. Zero, a missing key and saturation are separate transitions.
+    records = []
+    for code in bytes.fromhex(trace):
+        uuid, kind, amount = code >> 6, (code >> 4) & 3, code & 15
+        usage = {}
+        if amount != 13:
+            usage["input_tokens"] = (1 << 64) - (16 - amount) if amount >= 14 else amount
+        if kind == 3:
+            row = {"type": "result", "result": "", "usage": usage}
+        else:
+            msg = {"usage": usage}
+            if kind < 2:
+                msg["id"] = str(kind)
+            row = {"type": "assistant", "message": msg}
+        if uuid:
+            row["uuid"] = str(uuid)
+        records.append(json.dumps(row, separators=(",", ":")))
+    return "\n".join(records)
+
+
 def usage_cases(rng, count):
     u64_max = (1 << 64) - 1
     edges = [0, 1, 42, (1 << 32), (1 << 63) - 1, (1 << 63), u64_max - 1, u64_max]
@@ -367,6 +401,7 @@ def main():
         "usage": usage_cases(rng, 2048),
         "stop_match": stop_match_cases(rng, 4096),
         "stream_type_match": stream_type_match_cases(rng, 2048),
+        "accounting": accounting_cases(rng),
     }
     with tempfile.TemporaryDirectory() as prefix:
         subprocess.run(
@@ -380,7 +415,8 @@ def main():
             mode, cases = item
             for start in range(0, len(cases), BATCH):
                 batch = cases[start:start + BATCH]
-                for case, got, want in zip(batch, lines(zig, mode, batch), lines(LEAN, mode, batch)):
+                inputs = [accounting_jsonl(case) for case in batch] if mode == "accounting" else batch
+                for case, got, want in zip(batch, lines(zig, mode, inputs), lines(LEAN, mode, batch)):
                     if got != want:
                         return mode, f"{mode} {case!r}: Zig={got} Lean={want}", len(cases)
             return mode, None, len(cases)
