@@ -11,7 +11,7 @@
       "document": ".smithers/wiki/pages/index.md",
       "sha256": "32deb96e11239108c2aa113300e4a47061c71c067f251972fc242685d7d8df07",
       "inputs": {
-        "README.md": "61aaa2f03cc0265ca9112d1c03c1008402bfb60838d9dc7937351eb88aa8386f",
+        "README.md": "c9bbf0399f612e86bbf8997c4c137b0d52e290f1ea8ff4a8b09c936b6ffd9e0f",
         "SPEC.md": "a18641ebf88b444fe08d17aaaa3322a738b02453a037f7c78ae8194d788c8bb1",
         "CLAUDE.md": "303d1e1ff0a6ceea981e3ad63449545424fa6ac0f7d7a16a8a396de525203bd9",
         "build.zig": "e2bb9215ffe3ca48a8edc245eab0ff5248c1ebfb5dc42a4838ad6c3637e50010",
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "9aab1517438a241a85e67e1799a7974f47be456f8f751a3d6030ba8b3fe6a2a5"
+  "digest": "6a5126b8a8261b046508d6bcbea611c028bf7f9befdc4be0222af6dfb1f2dbcf"
 }
