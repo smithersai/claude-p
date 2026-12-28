@@ -3,6 +3,11 @@ const transcript = @import("claude_p").transcript;
 const Tailer = @import("claude_p").stream.Tailer;
 const testing = std.testing;
 const alloc = testing.allocator;
+const accounting = @import("transcript_accounting.zig");
+
+test {
+    _ = accounting;
+}
 
 const negative = "{\"type\":\"assistant\",\"message\":{\"usage\":{\"input_tokens\":-1}}}";
 const boundary = "{\"type\":\"assistant\",\"message\":{\"usage\":{\"input_tokens\":9223372036854775808,\"output_tokens\":18446744073709551615,\"cache_read_input_tokens\":18446744073709551616,\"cache_creation_input_tokens\":-9223372036854775808}}}";
@@ -36,6 +41,7 @@ fn fuzzParse(_: void, bytes: []const u8) !void {
     // Zig 0.15.2 lib/fuzzer.zig crashes if an empty slice overwrites a corpus slot.
     if (bytes.len == 0) return;
     try checkRawParse(bytes);
+    try accounting.check(bytes);
     // Force a successful parse even when the entire fuzz input was garbage.
     const input = try std.mem.concat(alloc, u8, &.{ bytes, "\n{\"type\":\"result\",\"result\":\"sentinel\"}" });
     defer alloc.free(input);
