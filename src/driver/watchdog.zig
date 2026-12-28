@@ -248,12 +248,14 @@ test "InterruptScope: nested scopes restore outer generation" {
     const outer = InterruptScope.enter();
     defer outer.exit();
     defer clearInterrupt();
+    requestInterrupt();
+    clearInterrupt();
     {
         const inner = InterruptScope.enter();
         defer inner.exit();
         try testing.expect(!isInterrupted());
     }
-    try testing.expect(!isInterrupted());
+    try testing.expect(isInterrupted());
 }
 
 test "requestInterrupt and clearInterrupt toggle global flag" {

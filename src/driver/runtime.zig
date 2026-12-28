@@ -491,7 +491,9 @@ test "writeFailure: null shared prints concise message" {
 
 test "sleepPumpingDec: returns immediately on expired deadline" {
     var sh: SharedState = .{ .session = undefined, .debug = false, .deadline_ns = 0 };
+    const started = watchdog.monotonicNs();
     sleepPumpingDec(&sh, null, 5000);
+    try testing.expect(watchdog.monotonicNs() - started < 2500 * std.time.ns_per_ms);
 }
 
 test "waitForOutputQuiet: returns false on expired deadline" {

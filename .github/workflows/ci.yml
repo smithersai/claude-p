@@ -77,6 +77,15 @@ jobs:
       - name: zig build test
         run: zig build test --summary all
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "26.15.1"
+
+      - name: MCP server with the real binary
+        run: node --test test/mcp-native-e2e.test.mjs
+        env:
+          CLAUDE_P_BIN: ${{ github.workspace }}/zig-out/bin/claude-p
+
       - name: zig build fuzz
         run: zig build fuzz
 

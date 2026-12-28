@@ -34,10 +34,13 @@ fn fuzzSessionHandleEvent(_: void, input: []const u8) anyerror!void {
         try testing.expectError(error.PermissionPromptBlocked, res);
         return;
     }
-    res catch |err| switch (err) {
-        error.PromptTruncated, error.PermissionPromptBlocked => return,
-        else => return err,
-    };
+    try res;
+    if (ev_kind == .user_prompt_submit) try testing.expect(runner.prompt_accepted);
+    if (ev_kind == .stop) {
+        try testing.expect(runner.prompt_accepted);
+        try testing.expect(runner.fin.stop_payload_owned != null);
+        try testing.expect(!runner.fin.stop_failed);
+    }
     if (ev_kind == .unknown) {
         try testing.expect(runner.state == .awaiting_stop);
         try testing.expect(runner.fin.stop_payload_owned == null);

@@ -23,6 +23,11 @@ const std = @import("std");
 const claude_p = @import("claude_p");
 const platform = @import("platform");
 
+comptime {
+    if (!std.debug.runtime_safety)
+        @compileError("the fuzzer needs Debug or ReleaseSafe: its oracles are assertions, which other modes compile out");
+}
+
 const default_iterations: usize = 3000;
 const default_seed: u64 = 0xc1a0de9f02200001;
 

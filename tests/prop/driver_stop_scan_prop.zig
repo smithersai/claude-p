@@ -8,7 +8,12 @@ const testing = std.testing;
 
 fn fuzzStopScan(_: void, input: []const u8) anyerror!void {
     if (input.len == 0) return;
-    _ = try stop_scan.isContinuationRecord(testing.allocator, input, "done", "hello");
+    if (try stop_scan.isContinuationRecord(testing.allocator, input, "done", "hello")) {
+        // Only a JSON object with a string `type` can continue a turn.
+        var parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, input, .{});
+        defer parsed.deinit();
+        try testing.expect(parsed.value.object.get("type").? == .string);
+    }
     var sum = try stop_scan.synthesizeStopFailureSummary(testing.allocator, input);
     defer sum.deinit(testing.allocator);
     try testing.expect(sum.is_error);

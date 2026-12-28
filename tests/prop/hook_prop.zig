@@ -112,6 +112,7 @@ test "LeakCheck reports a leaked allocation" {
     a.free(freed);
     try testing.expectEqual(@as(usize, 1), lc.live_count);
     try testing.expectEqual(@as(usize, 7), lc.live_bytes);
+    try testing.expectError(error.TestLeak, lc.expectClean());
     a.free(kept);
     try lc.expectClean();
 }

@@ -4,7 +4,8 @@
 //!   - `daemon.elapsedMs` (signed i128 extremes & u64 saturation)
 //!   - `daemon.ptyTraceInterval` (`CLAUDE_P_PTY_TRACE` total env parser)
 //!   - `daemon.stopBelongsToTurn`, `emitSystemInit`, `emitPong`, `toDriverOptions`
-//!   - Full stateful daemon turn / interrupt / stale-Stop / watchdog / EOF FSM
+//!   - The daemon's Stop, idle and stall predicates, driven by a model of the turn
+//!     state machine. The model does not run `DaemonLoop`.
 const std = @import("std");
 const claude_p = @import("claude_p");
 
@@ -282,7 +283,7 @@ test "fuzz: daemon.emitSystemInit, emitPong, and toDriverOptions" {
 }
 
 // ============================================================================
-// 5. Stateful daemon turn / interrupt / stale-Stop / watchdog / EOF model
+// 5. Stop, idle and stall predicates under a model of the turn state machine
 // ============================================================================
 
 fn fuzzDaemonStateMachine(_: void, input: []const u8) anyerror!void {
