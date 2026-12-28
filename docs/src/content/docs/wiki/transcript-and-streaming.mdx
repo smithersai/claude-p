@@ -9,7 +9,7 @@ description: "Offset-scoped JSONL parsing, UUID and message.id deduplication, pr
 flowchart LR
   Session["Claude Session JSONL"] --> Offset["Resume Byte Offset Snapshot"]
   Offset --> Tailer["src/stream.zig pread Tailer (16 MiB cap)"]
-  Tailer --> Parser["src/transcript.zig parseFileFromOffset"]
+  Tailer --> Parser["src/transcript.zig parseWithOptions"]
   Parser --> Dedup["Deduplicate by uuid and message.id"]
   StopHook["Stop / StopFailure Hook"] --> Confirm["Provisional Stop Window (150ms / 2000ms)"]
   Confirm --> FlushRetry["Flush Retry Loop (20x20ms or 30x25ms)"]
@@ -21,7 +21,7 @@ flowchart LR
 
 When `--resume` or `--continue` is active, the session transcript file already contains prior turns. Re-parsing the whole file would duplicate historical assistant output and inflate token usage.
 
-`src/driver.zig` and `src/daemon.zig` wait for restored UI quiescence (400 ms, capped at 6000 ms), snapshot `pre_prompt_transcript_offset`, and parse only appended bytes via `parseFileFromOffset` in `src/transcript.zig`.
+Both modes wait for restored UI quiescence (400 ms, capped at 6000 ms), snapshot the turn offset and parse bytes from the open transcript file. Replacing or truncating the file invalidates that offset. For an unfamiliar resumed file, the reader waits for a matching user record appended after the first observation. Without a verified boundary, only the hook can supply an answer.
 
 ## Deduplication and Stream Capping
 
@@ -32,8 +32,8 @@ When `--resume` or `--continue` is active, the session transcript file already c
 
 A `Stop` hook can fire before the final assistant record flushes to disk, or a user-registered `--extra-hook Stop=` can block continuation:
 1. Both modes confirm immediately on a `stop_hook_summary` record with `preventedContinuation: false`, otherwise wait a fallback window (150 ms default, 2000 ms with `--extra-hook Stop=`).
-2. A later `Stop` with `stop_hook_active: true`, `preventedContinuation: true`, or new assistant transcript bytes supersedes the provisional stop.
-3. Once confirmed, a pump-and-parse loop retries up to 20 x 20 ms (one-shot) or 30 x 25 ms (daemon), exiting early when the transcript matches `Stop`'s `last_assistant_message` and falling back to that text if absent.
+2. A later `Stop` replaces the pending hook. A summary with `preventedContinuation: true` cancels it. Without a summary, unresolved continuation activity cancels the stop at expiry.
+3. After confirmation, the one-shot driver tries up to 20 times at 20 ms intervals within the deadline. The daemon tries up to 30 times at 25 ms intervals. Matching final text or a matching error can end the wait early. An empty final message retains its usage and session ID. A pending tool call, even one accompanied by text, requires a later answer or nonblank `last_assistant_message` from the hook.
 4. `StopFailure` parses the transcript first so token usage and turn counts are preserved, forces `is_error: true`, and attaches `"error":"stop_failure"` in daemon mode.
 
 ## Related Wiki Pages

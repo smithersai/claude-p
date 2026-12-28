@@ -126,6 +126,27 @@ test("prop: isRejectedFlag and sanitizeExtraArgs across 3,000 adversarial inputs
   }
 });
 
+test("sanitizeExtraArgs accepts prompt values that start with '-' without loosening other checks", () => {
+  for (const flag of ["--system-prompt", "--append-system-prompt"]) {
+    for (const value of ["- prefer short replies", "-p", "--print"]) {
+      assert.deepEqual(sanitizeExtraArgs([flag, value, "--verbose"]).args, [flag, value, "--verbose"]);
+      // Only the token right after the flag is a value.
+      assert.throws(() => sanitizeExtraArgs([flag, value, "-p"]), /rejected by claude-p/);
+      assert.throws(() => sanitizeExtraArgs([flag, flag, "-p"]), /rejected by claude-p/);
+      assert.throws(() => sanitizeExtraArgs([`${flag}=x`, "-p"]), /rejected by claude-p/);
+    }
+    // Reserved flags, `--`, and permission-bypass flags are still caught in value position, because an
+    // earlier value flag can swallow `flag` itself (`--model --system-prompt --extra-hook=...`).
+    assert.throws(() => sanitizeExtraArgs(["--model", flag, "--extra-hook=Stop=x"]), /wrapper-managed/);
+    assert.throws(() => sanitizeExtraArgs([flag, "--"]), /end-of-options/);
+    assert.deepEqual(sanitizeExtraArgs(["--model", flag, "--dangerously-skip-permissions"]).strippedFlags, [
+      "--dangerously-skip-permissions",
+    ]);
+  }
+  // `claude --resume` takes an optional value, so a following flag is still a flag.
+  assert.throws(() => sanitizeExtraArgs(["--resume", "-p"]), /rejected by claude-p/);
+});
+
 test("prop: redactSecrets removes synthetic API keys, GitHub tokens, Bearer tokens, and secret env vars (1,000 trials)", () => {
   const rng = mulberry32(0x4d435002);
   const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";

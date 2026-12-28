@@ -7,7 +7,7 @@
       "inputs": [
         {
           "path": ".smithers/FACTORY.ts",
-          "sha256": "09040a1a0b33d07088cf7bc48568257266147a1069bed75c237f0ebf82aa008b"
+          "sha256": "c35e7ed9676ef99ae3c6615c9633ded53756bcf45d4db1c2489a54e2dbf1e3b8"
         },
         {
           "path": ".smithers/WORKSPACE.ts",
@@ -15,7 +15,7 @@
         },
         {
           "path": ".smithers/PACKAGE.ts",
-          "sha256": "1636525f3c49561c8508c43acc24928a13a9d6bdec86b453d37db8fc1f46a09b"
+          "sha256": "bbb49cc6990531b1256557aa45dcd2fcfd0fec87deeb7d99e9052e536b9a748f"
         }
       ],
       "sha256": "6f692ad9baeb3826c114310324944e8213a878def70a4cdc6c569acdcd08956f"
@@ -41,10 +41,10 @@
         },
         {
           "path": ".smithers/wiki/pages/index.md",
-          "sha256": "4e7d3c402cced910875b1d9037df0740fac002ed3b8a085872ce4409f93df786"
+          "sha256": "32deb96e11239108c2aa113300e4a47061c71c067f251972fc242685d7d8df07"
         }
       ],
-      "sha256": "55f0b2e8f8c1d767fde316d305b5406cd406586dd8e7190bec96d8e58972fc4d"
+      "sha256": "8ce1f181ff0710745fb474117e5eb737c352572a34c5e03ebe716792a3159204"
     },
     ".smithers/history/CHRONICLE.md": {
       "flow": "mythical-history",
@@ -52,14 +52,14 @@
       "inputs": [
         {
           "path": ".smithers/flows/mythical-history/generate.mjs",
-          "sha256": "c2268a119ee1c7002e359e5df769a4d84ee19609508047381a9b966c18531d6d"
+          "sha256": "dfa3ca96beb669d3bb346980190f3b90a629ea94790e52bf5b20e7c8ef6814da"
         },
         {
           "path": "package.json",
-          "sha256": "7442fc884987c019042b8a99e28bd311008081815bcdf061b19540bb0fcb4a72"
+          "sha256": "1fac660b4b65eae69b6109bb9e286443e0370d706c8379f906091969efa5b4d3"
         }
       ],
-      "sha256": "6398d490bf8e22f233d3d18ab7c203b690dd411d9f89817e9a1b61aad119ec33"
+      "sha256": "455dcb0143ca7655bacf566fa16a6ebd38a728d6723edc3f2bdc357557ddd90b"
     },
     ".smithers/history/history.json": {
       "flow": "mythical-history",
@@ -67,14 +67,14 @@
       "inputs": [
         {
           "path": ".smithers/flows/mythical-history/generate.mjs",
-          "sha256": "c2268a119ee1c7002e359e5df769a4d84ee19609508047381a9b966c18531d6d"
+          "sha256": "dfa3ca96beb669d3bb346980190f3b90a629ea94790e52bf5b20e7c8ef6814da"
         },
         {
           "path": "package.json",
-          "sha256": "7442fc884987c019042b8a99e28bd311008081815bcdf061b19540bb0fcb4a72"
+          "sha256": "1fac660b4b65eae69b6109bb9e286443e0370d706c8379f906091969efa5b4d3"
         }
       ],
-      "sha256": "2e5cc68e0ec34c8f8c61fe0fef2c04fee4e63928727f9c767759cde98f9e95e9"
+      "sha256": "8c76f0aa8269a1a46f9e31f84cb1a07f2cdc37976166e5475209bd1539b2542b"
     },
     "docs/public/audit/index.html": {
       "flow": "uphill",

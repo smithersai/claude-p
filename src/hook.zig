@@ -361,17 +361,32 @@ pub fn extractErrorMessage(allocator: std.mem.Allocator, payload_json: []const u
 
 /// Extract the first present error text field from a `StopFailure` payload, propagating OOM.
 pub fn extractErrorMessageAlloc(allocator: std.mem.Allocator, payload_json: []const u8) !?[]u8 {
-    const fields = [_][]const u8{
-        "last_assistant_message",
-        "error_details",
-        "error",
-        "message",
-        "reason",
-    };
-    return extractFirstMessage(allocator, payload_json, &fields);
+    return extractFirstMessage(allocator, payload_json, &failure_fields);
 }
 
+/// Select the first usable StopFailure description, skipping blank placeholders.
+pub fn failureDescription(allocator: std.mem.Allocator, payload_json: []const u8) !?[]u8 {
+    return selectMessage(allocator, payload_json, &failure_fields, true);
+}
+
+const failure_fields = [_][]const u8{
+    "last_assistant_message",
+    "error_details",
+    "error",
+    "message",
+    "reason",
+};
+
 fn extractFirstMessage(allocator: std.mem.Allocator, payload_json: []const u8, fields: []const []const u8) !?[]u8 {
+    return selectMessage(allocator, payload_json, fields, false);
+}
+
+fn selectMessage(
+    allocator: std.mem.Allocator,
+    payload_json: []const u8,
+    fields: []const []const u8,
+    skip_blank: bool,
+) !?[]u8 {
     std.debug.assert(fields.len > 0);
     var stack_buf: [8192]u8 = undefined;
     var bfa = std.heap.BufferFirstAllocator.init(&stack_buf, allocator);
@@ -389,13 +404,17 @@ fn extractFirstMessage(allocator: std.mem.Allocator, payload_json: []const u8, f
     if (parsed != .object) return null;
     for (fields) |field| {
         const v = parsed.object.get(field) orelse continue;
-        switch (v) {
-            .string => |text| return try allocator.dupe(u8, text),
-            .object => |obj| if (obj.get("message")) |inner| {
-                if (inner == .string) return try allocator.dupe(u8, inner.string);
+        const text = switch (v) {
+            .string => v.string,
+            .object => blk: {
+                const inner = v.object.get("message") orelse continue;
+                if (inner != .string) continue;
+                break :blk inner.string;
             },
-            else => {},
-        }
+            else => continue,
+        };
+        if (skip_blank and std.mem.trim(u8, text, " \t\r\n").len == 0) continue;
+        return try allocator.dupe(u8, text);
     }
     return null;
 }

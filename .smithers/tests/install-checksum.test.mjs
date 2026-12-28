@@ -194,3 +194,44 @@ test("D06: a rejected existing binary is unlinked before an offline exit 0", asy
     assert.equal(fs.existsSync(dest), false, "rejected binary removed");
   });
 });
+
+test("release approval is preceded by version validation and bound to every publish invocation", () => {
+  const flow = fs.readFileSync(path.join(repoRoot, ".smithers/flows/release/flow.ts"), "utf8");
+  const commands = [...flow.matchAll(/run: .node scripts\/publish\.mjs ([^'"\x60]+)/g)].map((m) => m[1]);
+  assert.equal(commands.length, 4);
+  for (const cmd of commands) assert.ok(cmd.includes("--expect-version=" + "$" + "{version}"));
+  assert.match(commands[0], /--check-versions/);
+  assert.ok(flow.indexOf("preflightJob(version).call") < flow.indexOf("HumanTask.action.call"));
+  assert.ok(flow.indexOf("HumanTask.action.call") < flow.indexOf("publishJob(version).call"));
+  assert.throws(() => execFileSync(process.execPath, [
+    "scripts/publish.mjs", ...commands[0].replace("$" + "{version}", version === "0.2.1" ? "0.2.2" : "0.2.1").split(" "),
+  ], { cwd: repoRoot, stdio: "pipe" }), /version mismatch/);
+});
+
+test("declared inputs cover the embedded help, imported tests, resources, and npm staging files", () => {
+  const targets = fs.readFileSync(path.join(repoRoot, ".smithers/PACKAGE.ts"), "utf8");
+  const zig = targets.slice(targets.indexOf("const zigSources"), targets.indexOf("const jsSources"));
+  assert.ok(zig.includes('S.file("//src/args_help.txt")'));
+  const js = targets.slice(targets.indexOf("const jsSources"), targets.indexOf("const workflowSources")) +
+    targets.slice(targets.indexOf("const mcpTestFiles"), targets.indexOf("const zigEnv"));
+  const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json")));
+  const inputs = ["build.zig", "build.zig.zon", "src/root.zig", "test/mcp.test.mjs",
+    "tests/prop/mcp_fuzz.mjs", "tests/prop/mcp_framing_prop.mjs"];
+  for (const name of [...inputs, ...pkg.files.filter((f) => f !== "checksums.json")]) {
+    assert.ok(js.includes('S.file("//' + name + '")'), name);
+  }
+  assert.match(targets, /data: \[jsSources, versionSources, .*mcpTestFiles\]/);
+});
+
+test("Zig package includes all build roots, embedded help and the launcher fixture", () => {
+  const zon = fs.readFileSync(path.join(repoRoot, "build.zig.zon"), "utf8");
+  const paths = zon.match(/\.paths\s*=\s*\.\{([^}]*)\}/);
+  assert.ok(paths, "missing .paths in build.zig.zon");
+  const entries = [...paths[1].matchAll(/^\s*"([^"]+)"/gm)].map((m) => m[1]);
+  const build = fs.readFileSync(path.join(repoRoot, "build.zig"), "utf8");
+  const roots = [...build.matchAll(/\bb\.path\("([^"]+)"\)/g)].map((m) => m[1]);
+  assert.ok(roots.includes("bench/bench.zig") && roots.includes("verify/oracle.zig"));
+  for (const file of ["build.zig", "build.zig.zon", "src/args_help.txt", "bin/claude-p.js", ...roots]) {
+    assert.ok(entries.some((entry) => file === entry || file.startsWith(entry + "/")), file);
+  }
+});

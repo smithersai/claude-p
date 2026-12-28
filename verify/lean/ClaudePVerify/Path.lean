@@ -135,4 +135,16 @@ theorem validate_concrete :
     validateTranscriptPath [47, 116, 47, 97, 0, 98] = false := by
   decide
 
+theorem validate_repeated_leading_slashes (n : Nat) (rest : List Nat) :
+    validateTranscriptPath (47 :: (List.replicate n 47 ++ rest)) =
+      validateTranscriptPath (47 :: rest) := by
+  have duplicate (tail : List Nat) :
+      validateTranscriptPath (47 :: 47 :: tail) =
+        validateTranscriptPath (47 :: tail) := rfl
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.replicate_succ, List.cons_append]
+    exact (duplicate (List.replicate n 47 ++ rest)).trans ih
+
 end ClaudePVerify.Path

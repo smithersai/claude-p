@@ -27,6 +27,7 @@
 // Outputs in release-assets/:
 //   claude-p-<platform>-<arch>.gz   gzip -9 of each target binary
 //   SHA256SUMS                      `<sha256>  <asset>` per line
+//   build.json                      { version, revision, sumsSha256 }, transferred between jobs
 //   checksums.json                  { version, assets: { "<asset>": sha256 },
 //                                     binSha256: { "<platform>-<arch>": sha256 } }
 // npm publish never touches the repo root. The package is staged in a private
@@ -129,15 +130,22 @@ function display(cmd, argv) {
   return redact([cmd, ...argv].map((a) => (/^[\w./=:@%+-]+$/.test(a) ? a : JSON.stringify(a))).join(" "));
 }
 
+function commandEnv(cmd) {
+  if (cmd !== "npm") return process.env;
+  const env = { ...process.env };
+  delete env.GH_TOKEN;
+  return env;
+}
+
 function run(cmd, argv, { cwd = root } = {}) {
   console.log(`  $ ${display(cmd, argv)}`);
-  const r = spawnSync(cmd, argv, { stdio: "inherit", cwd });
+  const r = spawnSync(cmd, argv, { stdio: "inherit", cwd, env: commandEnv(cmd) });
   if (r.error) throw new Error(`${cmd}: ${r.error.message}`);
   if (r.status !== 0) throw new Error(`${display(cmd, argv)} exited ${r.status ?? r.signal}`);
 }
 
 function capture(cmd, argv, { cwd = root } = {}) {
-  const r = spawnSync(cmd, argv, { cwd, encoding: "utf8" });
+  const r = spawnSync(cmd, argv, { cwd, encoding: "utf8", env: commandEnv(cmd) });
   if (r.error) throw new Error(`${cmd}: ${r.error.message}`);
   return r;
 }
@@ -235,9 +243,12 @@ function main() {
     }
   }
 
-  if (!LOCAL_ONLY) {
+  let revision, remoteTag;
+  if (LOCAL_ONLY) {
+    revision = checkoutRevision(capture, process.env);
+  } else {
     log("git", `verifying v${version} points at HEAD (local and remote)`);
-    verifyTagRevision({ tag: `v${version}`, capture, env: process.env });
+    ({ head: revision, remote: remoteTag } = verifyTagRevision({ tag: `v${version}`, capture, env: process.env }));
   }
 
   if (FROM_ASSETS) {
@@ -252,18 +263,25 @@ function main() {
     buildAll();
   }
 
-  writeChecksums();
+  const manifest = writeChecksums(assetsDir, { version, revision }, FROM_ASSETS);
+  const manifestDigest = sha256(readFileSync(join(assetsDir, "checksums.json")));
 
   if (LOCAL_ONLY) {
     console.log("\n✓ --local-only: prebuilts in ./prebuilt/; gzipped assets, SHA256SUMS, checksums.json in ./release-assets/. Stopping.");
     return;
   }
 
-  if (ONLY !== "npm") {
+  if (ONLY === "npm") {
+    verifyNpmRelease(`v${version}`, remoteTag, {
+      ...manifest.assets,
+      SHA256SUMS: sha256(readFileSync(join(assetsDir, "SHA256SUMS"))),
+      "checksums.json": manifestDigest,
+    });
+  } else {
     tag();
     githubRelease();
   }
-  if (ONLY !== "github") npmPublish();
+  if (ONLY !== "github") npmPublish(manifestDigest);
   console.log(`\n✓ v${version} ${DRY_RUN ? "(dry run) " : ""}done`);
 }
 
@@ -312,11 +330,20 @@ function buildAll() {
 }
 
 // Verify every asset against SHA256SUMS and write checksums.json.
-function writeChecksums() {
+export function writeChecksums(assetsDir, { version, revision }, fromAssets) {
   log("checksums", "verifying release-assets/ and writing checksums.json");
   const sumsPath = join(assetsDir, "SHA256SUMS");
   if (!existsSync(sumsPath)) throw new Error(`${sumsPath} is missing`);
-  const sums = parseSums(readFileSync(sumsPath, "utf8"));
+  const sumsText = readFileSync(sumsPath, "utf8");
+  const sums = parseSums(sumsText);
+  const buildFile = join(assetsDir, "build.json");
+  const identity = { version, revision, sumsSha256: sha256(sumsText) };
+  if (fromAssets) {
+    const built = JSON.parse(readFileSync(buildFile, "utf8"));
+    if (built.version !== version) throw new Error("Asset version mismatch: " + built.version);
+    if (built.revision !== revision) throw new Error("Asset revision mismatch: " + built.revision);
+    if (built.sumsSha256 !== identity.sumsSha256) throw new Error("SHA256SUMS differs from build.json");
+  }
   const manifest = { version, assets: {}, binSha256: {} };
   for (const t of TARGETS) {
     const name = `claude-p-${t.platform}-${t.arch}.gz`;
@@ -331,7 +358,16 @@ function writeChecksums() {
   if (sums.size !== assetNames.length) {
     throw new Error(`SHA256SUMS has ${sums.size} entries, expected ${assetNames.length}`);
   }
-  writeFileSync(join(assetsDir, "checksums.json"), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o644 });
+  const manifestFile = join(assetsDir, "checksums.json");
+  if (!fromAssets) writeFileSync(buildFile, JSON.stringify(identity) + "\n", { mode: 0o644 });
+  if (fromAssets && existsSync(manifestFile)) {
+    const saved = verifyStagedManifest(readFileSync(manifestFile, "utf8"), { version });
+    for (const key of ["assets", "binSha256"]) {
+      compareReleaseAssets(manifest[key], saved[key], { tag: "checksums.json", requireAll: true });
+    }
+  } else {
+    writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o644 });
+  }
   console.log(`  ${Object.keys(manifest.assets).length} assets verified`);
   return manifest;
 }
@@ -381,15 +417,20 @@ export function parseLsRemoteTag(stdout, tag) {
   return peeled ?? plain;
 }
 
-// H15: refuse a tag whose local or remote peeled commit is not HEAD. `capture`
-// is injectable for tests and must return { status, stdout, stderr }.
-export function verifyTagRevision({ tag, capture: cap, env = {} }) {
+function checkoutRevision(cap, env) {
   const head = cap("git", ["rev-parse", "--verify", "HEAD^{commit}"]);
   if (head.status !== 0) throw new Error(`git rev-parse HEAD failed:\n${head.stderr}`);
   const headSha = head.stdout.trim();
   if (env.GITHUB_ACTIONS === "true" && env.GITHUB_SHA && env.GITHUB_SHA !== headSha) {
     throw new Error(`HEAD is ${headSha} but GITHUB_SHA is ${env.GITHUB_SHA}; refusing to release a different revision`);
   }
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(headSha)) throw new Error("Invalid checkout revision");
+  return headSha;
+}
+
+// Refuse a tag whose local or remote peeled commit is not HEAD.
+export function verifyTagRevision({ tag, capture: cap, env = {} }) {
+  const headSha = checkoutRevision(cap, env);
   const local = cap("git", ["rev-parse", "--verify", "--quiet", `refs/tags/${tag}^{commit}`]);
   const localSha = local.status === 0 ? local.stdout.trim() : null;
   if (localSha && localSha !== headSha) {
@@ -437,9 +478,10 @@ export function compareReleaseAssets(local, remote, { tag = "release", requireAl
 // private temp dir and hash it. The API `digest` field, when gh reports one,
 // must agree with the downloaded bytes.
 function remoteAssetDigests(t, names) {
-  const view = capture("gh", ["release", "view", t, "--json", "assets"]);
+  const view = capture("gh", ["release", "view", t, "--json", "assets,isDraft"]);
   if (view.status !== 0) throw new Error(`gh release view ${t} failed:\n${view.stderr}`);
-  const assets = JSON.parse(view.stdout).assets;
+  const { assets, isDraft } = JSON.parse(view.stdout);
+  if (isDraft) throw new Error(`${t} is still a draft release`);
   const present = assets.filter((a) => names.includes(a.name));
   const out = {};
   if (present.length === 0) return out;
@@ -498,7 +540,12 @@ function githubRelease() {
 // npm publish
 // ---------------------------------------------------------------------------
 
-function npmPublish() {
+export function verifyNpmRelease(tag, remoteTag, local, readRemote = remoteAssetDigests) {
+  if (!remoteTag) throw new Error(`Missing remote tag ${tag}`);
+  compareReleaseAssets(local, readRemote(tag, Object.keys(local)), { tag, requireAll: true });
+}
+
+function npmPublish(manifestDigest) {
   const pkgName = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).name;
 
   log("npm", `checking whether ${pkgName}@${version} is already published`);
@@ -542,7 +589,9 @@ function npmPublish() {
     const pack = capture("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: stage });
     if (pack.status !== 0) throw new Error(`npm pack --dry-run failed:\n${pack.stderr}`);
     verifyPackList(pack.stdout);
-    verifyStagedManifest(readFileSync(join(stage, "checksums.json"), "utf8"), { version });
+    const staged = readFileSync(join(stage, "checksums.json"), "utf8");
+    verifyStagedManifest(staged, { version });
+    if (sha256(staged) !== manifestDigest) throw new Error("Staged manifest changed after asset verification");
     console.log("  tarball contains checksums.json for all 4 platforms");
     if (DRY_RUN) {
       console.log(`  DRY RUN — would run in the staging dir: ${display("npm", argv)}`);

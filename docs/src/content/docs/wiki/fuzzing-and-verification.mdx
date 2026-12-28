@@ -26,7 +26,7 @@ flowchart TD
 
 ## Guillotine-Style Verification Gates
 
-`.github/workflows/verify.yml` runs these on every push and pull request. `.github/workflows/fuzz.yml` runs the long campaigns weekly.
+On pull requests and pushes to main, `.github/workflows/verify.yml` runs the first five gates. The test matrix in `.github/workflows/ci.yml` runs the benchmark gate on Ubuntu and macOS. `.github/workflows/fuzz.yml` runs the long campaigns weekly.
 
 1. **Lean 4.35.0 suite (`verify/lean/`):** `python3 verify/check_lean.py` builds 12 modules on top of `formal/ClaudePFormal.lean` (13 modules, 162 theorems) and audits every theorem's axioms (`0 sorry`, 12 axiom-free, 150 using only `propext`, `Classical.choice`, `Quot.sound`).
 2. **Differential oracle (`verify/differential.py`):** Builds `verify/oracle.zig` against the production `claude_p` module and compares it line by line with the compiled Lean oracle across **15 suites / 47,616 seeded inputs** (`flag`, `env`, `paste`, `dec`, `strip_csi`, `dialog_classify`, `dialog_action`, `dialog_confirm`, `hook_nonce`, `json_depth`, `transcript_path`, `queue`, `usage`, `stop_match`, `stream_type_match`).

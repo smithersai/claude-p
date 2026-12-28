@@ -89,6 +89,10 @@ If `claude-p` is installed globally (`npm install -g claude-p`), invoke `"comman
 | `claude_p_daemon_stop` | Close stdin cleanly (or `force: true` for immediate `SIGTERM`) and tear down a session. |
 | `claude_p_help` | Return verified CLI flags, NDJSON daemon protocol, exit codes, and MCP reference (`topic`: `all` \| `cli` \| `daemon` \| `exit-codes` \| `mcp`). |
 
+`claude_p_run` passes prompts up to 64 KiB as a positional argument. Larger prompts share a 16 MiB stdin limit with any supplied context. The adapter strips trailing CR and LF from the context and inserts a blank line before the prompt if any context remains. It rejects a large prompt ending in CR or LF because the CLI would trim those bytes. A native exit of `124` and an adapter timeout both set `timedOut: true`.
+
+The daemon adapter retries an interrupt while the same turn remains busy. A result line larger than 16 MiB returns `daemon_result_too_large`. Oversized transcript events set `eventsTruncated` and count toward `eventCount`. After a session-ending error, start a new session before submitting more work.
+
 ### Resources & Prompts
 
 - **Resources:** `claude-p://skill` (embedded `SKILL.md`) and `claude-p://spec` (full `SPEC.md`).
