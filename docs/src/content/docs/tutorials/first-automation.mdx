@@ -39,13 +39,12 @@ It fails immediately. Claude Code renders its UI with [Ink](https://github.com/v
 
 Instead of stuffing a multi-line diff into shell quotes (and risking `ARG_MAX` limits), feed the prompt on stdin. When `claude-p` sees no positional `PROMPT` and no `--input-file`, it reads stdin up to 16 MiB and trims trailing `\r\n`.
 
-Run this in any repository:
+Run this in a repository with at least two commits:
 
 ```bash
-{
-  printf 'Review the following diff for bugs. Reply in 3 bullet points max.\n\n'
-  git diff HEAD~1 2>/dev/null || printf '+ const x = 1 / 0;\n'
-} | npx claude-p --disallowedTools Bash Edit Write
+DIFF=$(git diff HEAD~1) &&
+  printf 'Review the following diff for bugs. Reply in 3 bullet points max.\n\n%s\n' "$DIFF" |
+  npx claude-p --disallowedTools Bash Edit Write
 ```
 
 You should see a plain-text review printed to stdout and exit code `0`. A text-only review needs no tools, so `--disallowedTools` denies shell and file writes instead of granting everything with `--dangerously-skip-permissions`. If Claude still asks for a permission, `claude-p` fails fast with exit `2` (`PermissionPromptBlocked`) rather than hanging.
@@ -117,7 +116,7 @@ npx claude-p \
   "Reply with the single word OK." | jq -c '{type, subtype}'
 ```
 
-Notice the last line is always `{"type":"result","subtype":"success"}`—the exact same result object you parsed in Step 2.
+On success, the last line is `{"type":"result","subtype":"success"}`: the result object you parsed in Step 2. When the model reports an error, `subtype` names it, for example `error_during_execution`, and the exit code is `1`. When `claude-p` itself fails, for example on a timeout, there may be no result line, so check the exit code.
 
 ---
 

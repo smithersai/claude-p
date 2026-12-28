@@ -1,7 +1,7 @@
 {
   "version": 1,
   "repository": "smithersai/claude-p",
-  "catalogSha256": "51e28679c71d0b0c3ceeb7e98eaf03cec0b46907b56c965ff8c26f0552a1d86c",
+  "catalogSha256": "67f9821f2552b2ae20a16d11d2d383d5b0b9b99f7ab1ffda58800ab6e832c923",
   "pageCount": 10,
   "pages": [
     {
@@ -11,7 +11,7 @@
       "document": ".smithers/wiki/pages/index.md",
       "sha256": "32deb96e11239108c2aa113300e4a47061c71c067f251972fc242685d7d8df07",
       "inputs": {
-        "README.md": "b8b90588a4ca8d0a4b1e4555905431bbfbd3100f9f1f300fb89bccd38e52b2e5",
+        "README.md": "a85964ad6c86f1ef563f2efbc05f2721f5f68f0502c7abe0cda2fcaabd30e874",
         "SPEC.md": "a18641ebf88b444fe08d17aaaa3322a738b02453a037f7c78ae8194d788c8bb1",
         "CLAUDE.md": "303d1e1ff0a6ceea981e3ad63449545424fa6ac0f7d7a16a8a396de525203bd9",
         "build.zig": "e2bb9215ffe3ca48a8edc245eab0ff5248c1ebfb5dc42a4838ad6c3637e50010",
@@ -95,7 +95,7 @@
       "title": "Property Suites, Coverage-Guided Fuzzing, and Lighthouse Backpressure",
       "kind": "quality",
       "document": ".smithers/wiki/pages/fuzzing-and-verification.md",
-      "sha256": "94b407db2c9283cac1137769170503c063b26f0007d04844160d27aa2e73b03e",
+      "sha256": "8b25fa8aea6a761a77f652edd7b8865573d23056c1e4fbd809c6e3cc233a5ec8",
       "inputs": {
         "tests/prop_fuzz.zig": "8a3a3468efc8d64cfc9bcb0625b89fdef4a2a0ae04b02bba8c0548468f165049",
         "tests/integration.zig": "0cf9132e8e7c96c5414b24263d5c197818cb36b91b551c36b5d84582c124c805",
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "1d4dc734e8b2ac719a4059ef517a680fa10081338d61c424d5bcf45234e3a69d"
+  "digest": "26cb27736d9f089b175302714cddb9f27e65e092059cb272a09bfa99038f2cdd"
 }

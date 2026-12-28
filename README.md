@@ -334,7 +334,7 @@ lake --dir formal build                        # Lean 4 core formal proofs (0 so
 python3 verify/check_lean.py                   # Lean 4.35.0 suite + per-theorem axiom audit
 python3 verify/differential.py                 # Zig vs Lean differential oracle
 python3 verify/smt/run_smt_suite.py            # 17 Z3 SMT models (56 claims) pinned to 28 Zig source spans
-python3 scripts/check-memory-audit.py          # MEMORY.md zero-drift audit (32 files, 22 [FV])
+python3 scripts/check-memory-audit.py          # MEMORY.md zero-drift audit (32 files, 24 [FV])
 zig build fuzz-havoc                           # 4-phase OOM sweep (20 targets), tailer retry, havoc & SharedState concurrency
 CLAUDE_P_E2E=1 zig build test-integration --summary all  # real-claude end-to-end tests
 node --test .smithers/tests/install-checksum.test.mjs test/mcp.test.mjs tests/prop/mcp_fuzz.mjs tests/prop/js_supplychain_prop.mjs
@@ -356,7 +356,7 @@ The following historical measurements are from `main` (2026-12-18, Apple Silicon
 | --- | --- | --- |
 | Unit, property and fixture tests | `zig build test --summary all` | 852/853 passed (1 skipped) across 15 build steps |
 | Node installer, MCP, fuzz & supply-chain suites | `node --test test/mcp.test.mjs .smithers/tests/*.test.mjs tests/prop/mcp_fuzz.mjs tests/prop/js_supplychain_prop.mjs` | 82/82 passed, 0 skipped |
-| Lean proofs | `python3 verify/check_lean.py` | 13 modules, 162 theorems, 0 `sorry`. 12 axiom-free, 150 using only `propext`, `Classical.choice`, `Quot.sound` |
+| Lean proofs | `python3 verify/check_lean.py` | 13 modules, 197 theorems, 0 `sorry`. Of 321 compiled theorems, private and generated ones included, 118 are axiom-free and 203 use only `propext`, `Classical.choice`, `Quot.sound` |
 | Zig and Lean differential oracle | `python3 verify/differential.py` | 47,616 inputs agree across 15 suites (0 divergences) |
 | SMT models pinned to Zig source | `python3 verify/smt/run_smt_suite.py` | 17 models, 56 claims proved, 28 source pins match |
 | Resource audit | `python3 scripts/check-memory-audit.py` | 32 files (22 `[FV]`), 13 descriptor/process/signal sites, 154 resource scopes, 0 drift |

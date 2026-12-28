@@ -113,7 +113,7 @@ Emitted once by `--output-format json`, as the trailing line of `--output-format
 }
 ```
 
-`subtype` is `"success"` when `is_error` is `false`. When `is_error` is `true`, `subtype` is the transcript's own `result` subtype if it wrote one, otherwise `"error_during_execution"`. An assistant entry with `isApiErrorMessage: true` (or the `<synthetic>` model), or a `StopFailure` hook, sets `is_error: true`. Usage and `num_turns` count each `message.id` once, keeping the last usage seen for that id: Claude Code can write several transcript lines for one message. Records repeated by `uuid` are skipped, so assistant text is never duplicated.
+`subtype` is `"success"` when `is_error` is `false`, except for a daemon turn cancelled by an `interrupt` frame, which reports `"subtype":"interrupted"` with `is_error: false`. When `is_error` is `true`, `subtype` is the transcript's own `result` subtype if it wrote one, otherwise `"error_during_execution"`. An assistant entry with `isApiErrorMessage: true` (or the `<synthetic>` model), or a `StopFailure` hook, sets `is_error: true`. Usage and `num_turns` count each `message.id` once, keeping the last usage seen for that id: Claude Code can write several transcript lines for one message. Records repeated by `uuid` are skipped, so assistant text is never duplicated.
 
 Daemon turn failures, watchdog failures, startup failures, and interrupts use the same envelope with `"subtype":"error"`, `"error_during_execution"`, or `"interrupted"` plus an `"error"` reason field. Daemon protocol rejections of a single input line use a separate `{"type":"error","error":"<reason>"}` frame; see the [Daemon Protocol Reference](/claude-p/reference/daemon-protocol/).
 

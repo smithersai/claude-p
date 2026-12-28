@@ -75,7 +75,7 @@
     {
       "id": "fuzzing-and-verification",
       "title": "Property Suites, Coverage-Guided Fuzzing, and Lighthouse Backpressure",
-      "purpose": "How 378+ Zig tests, 31 fuzz targets, 4,000+ JS supply-chain trials, and Uphill Lighthouse audits prevent regressions.",
+      "purpose": "How 378+ Zig tests, 45 fuzz targets, 4,000+ JS supply-chain trials, and Uphill Lighthouse audits prevent regressions.",
       "kind": "quality",
       "document": ".smithers/wiki/pages/fuzzing-and-verification.md",
       "inputs": ["tests/prop_fuzz.zig", "tests/integration.zig", "scripts/fuzz-linux.sh", ".agents/uphill/uphill.yaml"],
