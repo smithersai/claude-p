@@ -121,6 +121,8 @@ Zero-dependency Node `>= 18` JSON-RPC 2.0 MCP stdio server (supports both newlin
 - **Resources:** `claude-p://skill` (`SKILL.md`), `claude-p://spec` (`SPEC.md`).
 - **Prompts:** `claude_p_one_shot_review`, `claude_p_daemon_workflow`.
 
+[`test/mcp.test.mjs`](https://github.com/smithersai/claude-p/blob/main/test/mcp.test.mjs) fails if this page omits a tool, resource or prompt that the server lists.
+
 ### Client Setup
 
 - **Claude Code:** `claude mcp add claude-p -- npx -y -p claude-p claude-p-mcp`
