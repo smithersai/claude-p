@@ -13,6 +13,10 @@ const usageFields = [
   "cache_creation_input_tokens",
 ];
 
+function isCount(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
 function parseObject(line) {
   try {
     const value = JSON.parse(line);
@@ -27,9 +31,15 @@ export function envelopeProblem(envelope, transcriptSession) {
   if (typeof envelope.is_error !== "boolean") return "is_error is not a boolean";
   if (typeof envelope.result !== "string") return "result is not a string";
   if (typeof envelope.session_id !== "string") return "session_id is not a string";
+  if (typeof envelope.subtype !== "string") return "subtype is not a string";
   if ((envelope.subtype === "success") === envelope.is_error) return "subtype contradicts is_error";
-  const badUsage = usageFields.find((field) => !Number.isSafeInteger(envelope.usage?.[field]));
-  if (badUsage !== undefined) return `usage.${badUsage} is not an integer`;
+  for (const field of ["num_turns", "duration_ms", "duration_api_ms"]) {
+    if (!isCount(envelope[field])) return `${field} is not a nonnegative integer`;
+  }
+  if (!Number.isFinite(envelope.total_cost_usd)) return "total_cost_usd is not a finite number";
+  if (!Array.isArray(envelope.permission_denials)) return "permission_denials is not an array";
+  const badUsage = usageFields.find((field) => !isCount(envelope.usage?.[field]));
+  if (badUsage !== undefined) return `usage.${badUsage} is not a nonnegative integer`;
   if (transcriptSession !== undefined && envelope.session_id !== transcriptSession) {
     return `session_id ${envelope.session_id} is not the transcript's ${transcriptSession}`;
   }
@@ -54,7 +64,8 @@ export class ClaudePAgent extends ClaudeCodeAgent {
     // claude-p is always headless and exits 2 on --print.
     const args = spec.args[0] === "--print" ? spec.args.slice(1) : [...spec.args];
     // Without `--`, claude-p reads a prompt that starts with a dash as a flag.
-    if (params.prompt && !args.includes("--")) args.splice(-1, 0, "--");
+    // The last argument is the prompt, which can itself be "--".
+    if (params.prompt && !args.slice(0, -1).includes("--")) args.splice(-1, 0, "--");
     return { ...spec, command: this.#bin, args };
   }
 
@@ -93,7 +104,7 @@ export class ClaudePAgent extends ClaudeCodeAgent {
 
 /**
  * Decode a finished one-shot stream. The transcript decoder knows no `result`
- * record, so the envelope is split off first and then checked against the entries.
+ * record, so the envelope is split off first and checked against the transcript session.
  * Throws the decoder's tagged error, or an Error naming the disagreement.
  */
 export function decodeStream(stdout) {
@@ -107,10 +118,7 @@ export function decodeStream(stdout) {
   const { entries, state } = decoded.success;
   const problem = envelopeProblem(envelope, state.session);
   if (problem !== undefined) throw new Error(`claude-p result envelope: ${problem}`);
-  const said = entries.filter(({ part }) => part.type === (envelope.is_error ? "error" : "text")).at(-1);
-  const spoken = said?.part.text ?? said?.part.message;
-  if (!envelope.is_error && spoken !== envelope.result) {
-    throw new Error("claude-p result text is not the transcript's last answer");
-  }
+  // Stop can override stale transcript text, and a finished message may have no text.
+  // Keep the decoded entries intact and use envelope.result as the final answer.
   return { entries, envelope };
 }

@@ -166,6 +166,16 @@ test("claude-p refuses the stock ClaudeCodeAgent argv before it starts claude", 
   assert.equal(fs.existsSync(box.argvLog), false);
 });
 
+test("a literal -- prompt follows its own option separator", async () => {
+  const box = sandbox();
+  const agent = new ClaudePAgent({ ...agentOptions(box), claudePBin });
+  const { args } = await agent.buildCommand({ prompt: "--", cwd: box.dir, options: {} });
+  assert.deepEqual(args.slice(-2), ["--", "--"]);
+  const run = runClaudeP(box, args);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(decodeStream(run.stdout).entries[0].part.text, "--");
+});
+
 test("success: generate returns claude-p's answer, usage and session", async () => {
   const box = sandbox();
   const { completed, error, events, value } = await generate(box);
@@ -209,6 +219,24 @@ test("success: the harness decodes the same stream once the envelope is split of
   assert.deepEqual(whole.failure.decoded.entries, entries);
 });
 
+test("success: Stop can supersede stale transcript text", () => {
+  const run = stream(sandbox({ stop: stopped("Updated by Stop") }));
+  assert.equal(run.status, 0, run.stderr);
+  const { entries, envelope } = decodeStream(run.stdout);
+  assert.equal(entries.at(-1).part.text, answer);
+  assert.equal(envelope.result, "Updated by Stop");
+});
+
+test("success: a finished assistant message can have no text", () => {
+  const records = turn();
+  records[4] = { ...records[4], ...says("m2", [], "end_turn") };
+  const run = stream(sandbox({ records, stop: stopped("") }));
+  assert.equal(run.status, 0, run.stderr);
+  const { envelope } = decodeStream(run.stdout);
+  assert.equal(envelope.result, "");
+  assert.equal(envelope.num_turns, 2);
+});
+
 test("failure: an API error keeps its text only through the adapter", async () => {
   const { completed, error } = await generate(sandbox(failedTurn()));
   assert.equal(error.code, "AGENT_CLI_ERROR");
@@ -223,6 +251,14 @@ test("failure: an API error keeps its text only through the adapter", async () =
   // The stock interpreter reads `error`, which the one-shot envelope does not carry.
   assert.equal(interpret(ClaudeCodeAgent, run.stdout, 1).error, "Claude run failed");
   assert.equal(interpret(ClaudePAgent, run.stdout, 1).error, overloaded);
+});
+
+test("failure: an error envelope still requires a subtype", () => {
+  const run = stream(sandbox(failedTurn()));
+  assert.equal(run.status, 1);
+  const bytes = editEnvelope(run.stdout, (it) => void delete it.subtype);
+  assert.match(interpret(ClaudePAgent, bytes, 1).error, /subtype/);
+  assert.throws(() => decodeStream(bytes), /subtype/);
 });
 
 test("failure: a missing claude reaches the caller as claude-p's own message", async () => {
@@ -281,6 +317,12 @@ test("wrong data: a cut, drifted or mismatched envelope fails closed", () => {
     ["foreign session", editEnvelope(stdout, (it) => void (it.session_id = "other")), /session_id other/],
     ["renamed flag", editEnvelope(stdout, (it) => void delete it.is_error), /is_error is not a boolean/],
     ["string usage", editEnvelope(stdout, (it) => void (it.usage.input_tokens = "22")), /usage\.input_tokens/],
+    ["negative usage", editEnvelope(stdout, (it) => void (it.usage.output_tokens = -1)), /usage\.output_tokens/],
+    ["missing turns", editEnvelope(stdout, (it) => void delete it.num_turns), /num_turns/],
+    ["missing duration", editEnvelope(stdout, (it) => void delete it.duration_ms), /duration_ms/],
+    ["missing API duration", editEnvelope(stdout, (it) => void delete it.duration_api_ms), /duration_api_ms/],
+    ["invalid cost", editEnvelope(stdout, (it) => void (it.total_cost_usd = null)), /total_cost_usd/],
+    ["invalid denials", editEnvelope(stdout, (it) => void (it.permission_denials = {})), /permission_denials/],
     ["contradiction", editEnvelope(stdout, (it) => void (it.subtype = "error_during_execution")), /contradicts/],
   ];
   for (const [name, bytes, pattern] of cases) {
@@ -291,10 +333,6 @@ test("wrong data: a cut, drifted or mismatched envelope fails closed", () => {
     assert.match(completed.error, pattern, name);
     assert.throws(() => decodeStream(bytes), pattern, name);
   }
-  // Only the transcript can expose an envelope whose text is wrong but well formed.
-  const wrongText = editEnvelope(stdout, (it) => void (it.result = "Three tests pass."));
-  assert.equal(interpret(ClaudePAgent, wrongText).ok, true);
-  assert.throws(() => decodeStream(wrongText), /not the transcript's last answer/);
   assert.throws(() => decodeStream(stdout.slice(0, -1)), /ends mid-line/);
 });
 

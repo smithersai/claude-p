@@ -47,8 +47,9 @@ The first five corrections are in `claude-p-agent.mjs`.
   `claude-p` forwards transcript lines as they are, and `ClaudeCodeAgent` never
   reads `version`.
 - **A drifted `result` line:** both `ClaudePAgent` and `decodeStream` catch it.
-- **A well-formed `result` with the wrong text:** only `decodeStream` catches it,
-  by comparing the text with the transcript's last answer.
+- **Different transcript and result text:** use the final envelope's `result`.
+  The Stop hook can override stale transcript text. A finished assistant message
+  can also have no text. `decodeStream` preserves the entries in either case.
 - **Another `claude-p` or Smithers version:** the first test compares each version
   with its pin.
 
