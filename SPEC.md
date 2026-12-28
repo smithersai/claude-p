@@ -65,6 +65,7 @@ flowchart TB
 | `args.zig` | Argparse for the `claude -p` flag surface, variadic flags, boolean passthrough table, and cross-flag checks. |
 | `terminal.zig` | Streaming `DecDecoder` answering DA1, DA2, DSR, XTVERSION, and `18t`; carries split sequences across reads. |
 | `hook.zig` | Per-run temp dir, `mkfifo(0o600)`, `hook.sh` relay script, inline `--settings` builder (with `extra_hooks` and `extra_settings_json`), and payload extractors. |
+| `driver/backend.zig`, `driver/backend_turn.zig`, `driver/backend_session.zig` | Experimental Codex and Gemini CLI launch adapters, turn-end readers, and session loop (section 5.6). |
 | `driver.zig` | One-shot lifecycle: env filtering, startup dialog state machine, paced bracketed paste, prompt-acceptance watchdog, live tailing, transcript race retry, teardown. |
 | `daemon.zig` | Multi-turn NDJSON daemon (`user`, `ping`, `interrupt` → `system/init`, live transcript, per-turn `result`, error frames, `pong`), PTY idle and transcript watchdogs, and `[pty-trace]`. |
 | `transcript.zig` | Session JSONL parser (`parse`, `parseFile`, `parseFileFromOffset`); extracts final assistant text, session ID, error flag and subtype, and token usage deduplicated by `message.id`; drops repeated records by `uuid`. |
@@ -313,6 +314,49 @@ disposition and re-raises. `RunError.Interrupted` without a caught signal
 
 ---
 
+### 5.6 Other backends (`src/driver/backend*.zig`, experimental)
+
+`--backend codex` and `--backend gemini` run one turn of the Codex CLI or Gemini CLI
+in the same PTY harness. Verified with Codex 0.169.1 and Gemini CLI 0.74.1. The Claude
+Code session loop (sections 5.2 to 5.4) is not used; `backend_session.zig` has its own.
+
+| | Codex | Gemini CLI |
+| --- | --- | --- |
+| Prompt | last argument, after `--` | `--prompt-interactive=<prompt>` |
+| Hook registration | `-c hooks={...}`, session only | file named by `GEMINI_CLI_SYSTEM_DEFAULTS_PATH`, merged with the user's hooks |
+| Hook trust | `trusted_hash` for the four relay commands only | not applicable |
+| Workspace trust | `-c projects={"<cwd>"={trust_level="trusted"}}` | `GEMINI_CLI_TRUST_WORKSPACE=true` |
+| Relay events | `SessionStart`, `UserPromptSubmit`, `Stop`, `PermissionRequest` | `SessionStart`, `BeforeAgent`, `AfterAgent`, `Notification` |
+| End of turn | `task_complete` or `turn_aborted` for the turn in the rollout | `AfterAgent`, then 150 ms without another |
+| `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--yolo` |
+
+- **Prompt in argv.** Codex runs `SessionStart` hooks inside the first turn, so typing the
+  prompt after that event would never start. The prompt is therefore visible to other local
+  users in the process list, and the whole command line must stay under 128 KiB.
+- **End of turn.** Codex runs no `Stop` hook after a failed request, and another `Stop` hook
+  can extend the turn, so the rollout decides. Gemini runs `AfterAgent` with
+  `[no response text]` after a failed request, so an `error` record in its session file makes
+  the result an error. A user's own `AfterAgent` hook that takes over 150 ms to reject an
+  answer is not waited for.
+- **Trust.** The run trusts the working directory, as section 5.2 does for Claude Code, so
+  that directory's own agent configuration applies. Codex hooks from the project or the user
+  still need the user's review: `--dangerously-bypass-hook-trust` is never passed.
+- **Approval prompts** fail the run with `PermissionPromptBlocked` (exit `2`).
+- **Usage.** `input_tokens` excludes cached tokens, which appear as `cache_read_input_tokens`.
+  `total_cost_usd` is always `0`.
+- **Refused** with `InvalidOptions` (exit `2`): daemon mode, `stream-json`, resume, continue,
+  session ID, system prompts, tool rules, permission mode, setting sources, `--add-dir`,
+  `--mcp-config`, `--extra-hook`, `--setting-json`, and Gemini runs on a machine that already
+  has Gemini system defaults. Other unrecognized flags go to the selected CLI.
+- **Hook review.** Codex opens a "Hooks need review" screen when the user or the project has
+  hooks it does not trust yet. The run answers it with Escape, Codex's "continue without
+  trusting" choice, and prints a note on stderr. Those hooks do not run.
+- **Gemini settings file.** Gemini skips a settings file when any parent directory is writable
+  by others, so it is written to `~/.gemini/claude-p-<pid>-<suffix>.json` (mode `0600`; under
+  `$GEMINI_CLI_HOME` when set) and deleted when the run ends. SIGKILL leaves it behind.
+- **Hooks turned off** in the user's or an administrator's settings mean no relay event
+  arrives. The run then fails with `SessionStartTimeout` (exit `124`) at `--timeout`.
+
 ## 6. Daemon mode (`src/daemon.zig`)
 
 `claude-p daemon [OPTIONS]` maintains one interactive `claude` session across
@@ -494,6 +538,7 @@ variadic), `--mcp-config` (repeatable, variadic), `--setting-sources`,
 `--resume` / `-r`, `--continue` / `-c`, `--session-id`, `--cwd`,
 `--input-file`, `--verbose`, `--timeout`, `--idle-timeout` (daemon),
 `--transcript-idle-timeout` (one-shot and daemon), `--extra-hook` (repeatable), `--setting-json`,
+`--backend` (one-shot; section 5.6),
 `--debug`, `--`, `-h`/`--help`, `-v`/`--version`.
 
 - **Value syntax:** every single-value flag accepts `<flag> <value>` (next

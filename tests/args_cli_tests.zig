@@ -155,6 +155,8 @@ test "parseWithDiag: records the offending token for every error" {
         .{ .argv = &.{ "--", "hello", "--setting-json=secret" }, .err = ParseError.UnknownFlag, .near = null },
         .{ .argv = &.{ "-p", "hi" }, .err = ParseError.UnsupportedFlag, .near = "-p" },
         .{ .argv = &.{ "daemon", "--output-format=json" }, .err = ParseError.UnsupportedFlag, .near = "--output-format" },
+        .{ .argv = &.{ "--backend", "opencode", "hi" }, .err = ParseError.BadBackend, .near = "opencode" },
+        .{ .argv = &.{ "daemon", "--backend=codex" }, .err = ParseError.UnsupportedFlag, .near = "--backend" },
         .{ .argv = &.{ "one", "two" }, .err = ParseError.UnknownFlag, .near = null },
         .{ .argv = &.{ "--", "one", "two" }, .err = ParseError.UnknownFlag, .near = null },
         .{ .argv = &.{ "daemon", "hello" }, .err = ParseError.UnknownFlag, .near = null },
@@ -335,6 +337,7 @@ test "parse: every value flag accepts --flag value and --flag=value identically"
         .{ .flag = "--transcript-idle-timeout", .value = "8" },
         .{ .flag = "--extra-hook", .value = "Stop=echo a=b" },
         .{ .flag = "--setting-json", .value = "{}" },
+        .{ .flag = "--backend", .value = "codex" },
     };
     for (cases) |c| {
         var buf: [64]u8 = undefined;
@@ -451,6 +454,18 @@ test "parse: repeated --model keeps the last value, as commander does" {
     try expectPassthrough(&opts, &.{});
 }
 
+test "parse: --backend defaults to claude and daemon mode accepts only claude" {
+    var plain = try parse(testing.allocator, &.{"hi"});
+    defer plain.deinit(testing.allocator);
+    try testing.expectEqual(.claude, plain.backend);
+    var other = try parse(testing.allocator, &.{ "--backend=gemini", "hi" });
+    defer other.deinit(testing.allocator);
+    try testing.expectEqual(.gemini, other.backend);
+    var daemon = try parse(testing.allocator, &.{ "daemon", "--backend", "claude" });
+    defer daemon.deinit(testing.allocator);
+    try testing.expect(daemon.is_daemon);
+}
+
 test "helpText documents the 2.1.330 surface and rejected flags accurately" {
     const h = helpText();
     const needles = [_][]const u8{
@@ -459,6 +474,7 @@ test "helpText documents the 2.1.330 surface and rejected flags accurately" {
         "(default: 600)",
         "--extra-hook <Event>=<cmd>",
         "--setting-json <json>",
+        "--backend <name>",
         "`--bare`/`--safe-mode`",
         "--resume, -r <id>",
         "--option=<value>",

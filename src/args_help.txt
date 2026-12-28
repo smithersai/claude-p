@@ -64,6 +64,13 @@ Options (every <value> option also accepts --option=<value>):
                                   settings (repeatable)
   --setting-json <json>           JSON object merged into the generated
                                   settings (`hooks` key excluded)
+  --backend <name>                claude | codex | gemini (default: claude).
+                                  codex and gemini are experimental and
+                                  one-shot only, with text or json output.
+                                  They need that CLI on PATH, signed in.
+                                  Claude-only options are refused, other
+                                  unrecognized flags go to that CLI, and
+                                  the prompt is visible in its argv
   --debug                         Wrapper debug logs to stderr
   --                              End of options; pass one quoted PROMPT
   -h, --help                      Print this help

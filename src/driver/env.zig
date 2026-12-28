@@ -36,6 +36,8 @@ pub const freeChildEnv = spawn.freeChildEnv;
 /// Configuration options for a single-shot PTY Claude Code session run.
 pub const Options = struct {
     prompt: []const u8,
+    /// Agent CLI to drive. `codex` and `gemini` are experimental.
+    backend: args_mod.Backend = .claude,
     output_format: args_mod.OutputFormat = .text,
     model: ?[]const u8 = null,
     max_turns: ?u32 = null,

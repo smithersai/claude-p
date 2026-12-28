@@ -11,8 +11,8 @@
       "document": ".smithers/wiki/pages/index.md",
       "sha256": "32deb96e11239108c2aa113300e4a47061c71c067f251972fc242685d7d8df07",
       "inputs": {
-        "README.md": "b8b90588a4ca8d0a4b1e4555905431bbfbd3100f9f1f300fb89bccd38e52b2e5",
-        "SPEC.md": "a18641ebf88b444fe08d17aaaa3322a738b02453a037f7c78ae8194d788c8bb1",
+        "README.md": "55ea0a367bca55d6777670f27d7eb1806965ecd025fb3bacb28b9920fc9e343c",
+        "SPEC.md": "e36600eefe2109cd61fd4c5e9bfa3cf93cde801f18d90af7e5e5216bf19e846b",
         "CLAUDE.md": "303d1e1ff0a6ceea981e3ad63449545424fa6ac0f7d7a16a8a396de525203bd9",
         "build.zig": "e2bb9215ffe3ca48a8edc245eab0ff5248c1ebfb5dc42a4838ad6c3637e50010",
         "src/root.zig": "6bab10da522d09f25bc9abe9f3942316b0e48f84b0b50dd5db7527d10c99b886"
@@ -26,7 +26,7 @@
       "sha256": "838034f8b80dd27e457fa6b0c85279e524681f375d8fcd87ecb2939b8dd677b8",
       "inputs": {
         "src/terminal.zig": "3b81baf0924eb4b8d339c157f7cd8281f5c46bd4121a12a022a43fb6eff80068",
-        "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca",
+        "src/driver.zig": "7f1e6f8efece816d34f6c1a159da726a2539a5df964044693f0d17bdf1d36956",
         "build.zig.zon": "99b464b16f90ab404fdc496499c29ad8493d755f9e8033986bc8c6343406ada8"
       }
     },
@@ -37,8 +37,8 @@
       "document": ".smithers/wiki/pages/startup-dialogs-and-paste.md",
       "sha256": "85121a19e013cac83f6f84e397d8c55f7d4395465121b7058a88e731e89227bc",
       "inputs": {
-        "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca",
-        "src/args.zig": "c94d301a70a2406a9c2ec04095f0bb3b68143e3a0115c37985b42fdfc15aabc9"
+        "src/driver.zig": "7f1e6f8efece816d34f6c1a159da726a2539a5df964044693f0d17bdf1d36956",
+        "src/args.zig": "8e4696361e8844e7f0166c29fcaa3bbfe267b5958314dc6c3257b59f4f96f1d4"
       }
     },
     {
@@ -48,8 +48,8 @@
       "document": ".smithers/wiki/pages/hook-relay-and-fifo.md",
       "sha256": "9cf70b557e23849ca405e339c95edc65596e10d883f119976e581881f4a7fd28",
       "inputs": {
-        "src/hook.zig": "22385ccb046a18b8406d8f57b74de53e7c309c380b88c00614dfd2f5d4159126",
-        "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca"
+        "src/hook.zig": "a6f61017f42486da66c5513dc455213b651a456f43a140fb79c401f5949b1e02",
+        "src/driver.zig": "7f1e6f8efece816d34f6c1a159da726a2539a5df964044693f0d17bdf1d36956"
       }
     },
     {
@@ -61,7 +61,7 @@
       "inputs": {
         "src/transcript.zig": "62c5467faf8feff637f741ed792bde5be7816443057d61a31b626eb821b61c22",
         "src/stream.zig": "9688045f340acd232241b510204b6d32261ae59279191eb29ccd9400778cf864",
-        "src/emit.zig": "aa50c3a2608cab832145e2e5c2937bd0eb20a091b23fe01c8e4b4d751f041d0a"
+        "src/emit.zig": "c30c9b5d405a7dc8b966c786c0c4d9090e39e63723c2e9f95a612ae97873b032"
       }
     },
     {
@@ -72,8 +72,8 @@
       "sha256": "3ab7c64e14d1d6a5c7f5aca10f8140fbc5b88b55963421b7540ef73db8dcdfcc",
       "inputs": {
         "src/daemon.zig": "c300a95f15c4bb3b964469a65e10ea6e16ff28817c1c06b392d4d1c5c44e1bdc",
-        "src/main.zig": "f192d7e29e42b8d57183028bc6c6982470a0fa3c789bd01a401d49fcc1fc4061",
-        "src/emit.zig": "aa50c3a2608cab832145e2e5c2937bd0eb20a091b23fe01c8e4b4d751f041d0a"
+        "src/main.zig": "6524e5f682bb2fb6fc7c77e087a9daab58d4e6c22536d7c7c186a33082c99446",
+        "src/emit.zig": "c30c9b5d405a7dc8b966c786c0c4d9090e39e63723c2e9f95a612ae97873b032"
       }
     },
     {
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "1d4dc734e8b2ac719a4059ef517a680fa10081338d61c424d5bcf45234e3a69d"
+  "digest": "ce9b8fc8573f1af14b03f1641848bea29ab3b0c7ea65459eb8258fd4875e5af3"
 }

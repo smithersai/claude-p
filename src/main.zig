@@ -261,6 +261,7 @@ fn runOneShot(
         if (opts.output_format == .stream_json) stdout else null;
     const run_opts: claude_p.Options = .{
         .prompt = prompt,
+        .backend = opts.backend,
         .output_format = opts.output_format,
         .model = opts.model,
         .max_turns = opts.max_turns,

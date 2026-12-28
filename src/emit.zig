@@ -204,12 +204,14 @@ pub fn parseErrorMessage(err: anyerror) ?[]const u8 {
             "print-only --input-format, --json-schema, --max-budget-usd, --max-turns, and " ++
             "--fallback-model, the print-only stream flags --include-partial-messages, " ++
             "--forward-subagent-text, --replay-user-messages, and --verbose-thinking, " ++
-            "and --output-format text/json in daemon mode (its output is always stream-json)",
+            "--output-format text/json in daemon mode (its output is always stream-json), " ++
+            "and --backend codex/gemini in daemon mode (they are one-shot only)",
         error.MissingValue => "Error: a flag is missing its value (--add-dir, --mcp-config, --allowedTools, " ++
             "and --disallowedTools need a value not starting with `-`; use the " ++
             "--flag=<value> form for one that does)",
         error.UnknownFlag => "Error: unexpected argument. claude-p takes one PROMPT; daemon mode takes " ++
             "no PROMPT or --input-file (prompts arrive as stdin frames)",
+        error.BadBackend => "Error: --backend expects claude, codex, or gemini",
         error.BadExtraHook => "Error: --extra-hook expects <Event>=<cmd> with a non-empty event and command, " ++
             "e.g. --extra-hook 'PreToolUse=echo hi'",
         else => null,
@@ -241,8 +243,8 @@ pub fn runErrorMessage(err: anyerror) ?[]const u8 {
         error.PromptTruncated => "claude received a truncated prompt; " ++
             "pass long prompts via --input-file or stdin and retry",
         error.Interrupted => "interrupted by a signal",
-        error.PermissionPromptBlocked => "claude needs a permission decision; " ++
-            "configure an allowed tool or a PermissionRequest hook and retry",
+        error.PermissionPromptBlocked => "the agent needs a permission decision; allow the action in its " ++
+            "own settings, or for claude with an allowed tool or a PermissionRequest hook, and retry",
         error.InvalidOptions => "check the supplied options against claude-p --help " ++
             "and remove unsupported print-mode flags",
         error.InvalidCwd => "--cwd is not an accessible directory",

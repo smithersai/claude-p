@@ -57,6 +57,7 @@ const handled_exact = [_][]const u8{
     "--setting-json",    "--system-prompt",                "--append-system-prompt",
     "--permission-mode", "--setting-sources",              "--add-dir",
     "--mcp-config",      "--dangerously-skip-permissions", "-r",
+    "--backend",
 };
 
 /// Every flag that takes exactly one value, in both `f v` and `f=v` forms.
@@ -69,6 +70,7 @@ const value_flags = [_][]const u8{
     "--input-file",           "--timeout",
     "--idle-timeout",         "--transcript-idle-timeout",
     "--extra-hook",           "--setting-json",
+    "--backend",
 };
 
 const variadic_flags = [_][]const u8{ "--add-dir", "--mcp-config" };
@@ -141,6 +143,7 @@ const base_vocab = [_][]const u8{
     "-r",                    "-r=abc",                      "--resume=abc",                "--add-dir=-x",
     "--mcp-config=--",       "--foo=bar",                   "--input-file=/p",             "--no-session-persistence",
     "--input-format",        "--json-schema={}",            "--max-budget-usd=1",          "--timeout=0",
+    "--backend=codex",       "--backend=claude",            "--backend=x",                 "gemini",
 };
 
 const vocab = base_vocab ++ handled_exact ++ args.known_boolean_long_flags ++
@@ -403,6 +406,7 @@ const Outcome = struct {
     prompt: ?[]const u8 = null,
     output_format: args.OutputFormat = .text,
     format_explicit: bool = false,
+    backend: args.Backend = .claude,
     verbose: bool = false,
     debug: bool = false,
     show_help: bool = false,
@@ -453,6 +457,7 @@ fn outcomeOf(opts: *const args.Options) Outcome {
         .prompt = opts.prompt,
         .output_format = opts.output_format,
         .format_explicit = opts.output_format_explicit,
+        .backend = opts.backend,
         .verbose = opts.verbose,
         .debug = opts.debug,
         .show_help = opts.show_help,
@@ -527,6 +532,7 @@ fn checkOk(argv: Tokens, opts: *const args.Options) !void {
     // pair-forwarded flags.
     try testing.expect(opts.allowed_tools == null and opts.disallowed_tools == null);
     try testing.expect(opts.max_turns == null and opts.fallback_model == null);
+    if (daemon) try testing.expectEqual(args.Backend.claude, opts.backend);
     if (daemon and opts.output_format_explicit) try testing.expect(opts.output_format == .stream_json);
 
     // Variadic values are whole tokens, or the tail of a `--flag=` token.
@@ -605,9 +611,9 @@ fn checkErr(argv: Tokens, err: ParseError) !void {
         ParseError.UnsupportedFlag => {
             var found = false;
             for (argv) |t| found = found or isRejectedLike(t);
-            // Daemon mode also refuses `--output-format text|json`.
+            // Daemon mode also refuses `--output-format text|json` and `--backend codex|gemini`.
             if (argv.len > 0 and std.mem.eql(u8, argv[0], "daemon"))
-                found = found or anyStartsWith(argv, &.{"--output-format"});
+                found = found or anyStartsWith(argv, &.{ "--output-format", "--backend" });
             try testing.expect(found);
         },
         ParseError.MissingValue => {
@@ -618,6 +624,7 @@ fn checkErr(argv: Tokens, err: ParseError) !void {
             try testing.expect(found);
         },
         ParseError.BadOutputFormat => try testing.expect(anyStartsWith(argv, &.{"--output-format"})),
+        ParseError.BadBackend => try testing.expect(anyStartsWith(argv, &.{"--backend"})),
         ParseError.BadExtraHook => try testing.expect(anyStartsWith(argv, &.{"--extra-hook"})),
         ParseError.BadInteger => try testing.expect(anyStartsWith(argv, &integer_flag_prefixes)),
         ParseError.UnknownFlag => try testing.expect(argv.len >= 2),
@@ -670,12 +677,13 @@ fn checkDiag(argv: Tokens, base: Outcome) !void {
         };
         if (err == ParseError.UnknownFlag) try testing.expectEqualStrings("--input-file", tok);
         if (err == ParseError.UnsupportedFlag) try testing.expect(std.mem.indexOfScalar(u8, tok, '=') == null);
-        const static_names = [_][]const u8{ "--input-file", "--output-format", "stream-json" };
+        const static_names = [_][]const u8{ "--input-file", "--output-format", "--backend", "stream-json" };
         var known = borrowedFrom(argv, tok);
         for (static_names) |n| known = known or std.mem.eql(u8, tok, n);
         try testing.expect(known);
         switch (err) {
-            ParseError.UnsupportedFlag => try testing.expect(isRejectedLike(tok) or std.mem.eql(u8, tok, "--output-format")),
+            ParseError.UnsupportedFlag => try testing.expect(isRejectedLike(tok) or
+                std.mem.eql(u8, tok, "--output-format") or std.mem.eql(u8, tok, "--backend")),
             ParseError.MissingValue => {
                 var is_flag = false;
                 for (value_flags ++ variadic_flags ++ tool_flags ++ name_flags) |f| is_flag = is_flag or std.mem.eql(u8, tok, f);
@@ -684,6 +692,7 @@ fn checkDiag(argv: Tokens, base: Outcome) !void {
             ParseError.BadInteger => try testing.expect(std.fmt.parseInt(u32, tok, 10) == error.Overflow or
                 std.fmt.parseInt(u32, tok, 10) == error.InvalidCharacter),
             ParseError.BadOutputFormat => try testing.expect(args.OutputFormat.fromString(tok) == null),
+            ParseError.BadBackend => try testing.expect(args.Backend.fromString(tok) == null),
             else => {},
         }
     }
@@ -704,7 +713,7 @@ fn checkUniversal(argv: Tokens, salt: usize) !void {
 
     // Prefixing `daemon` changes only `is_daemon`, lifts the
     // stream-json/--verbose rule, and refuses a prompt, `--input-file`, or
-    // an explicit non-stream-json `--output-format`.
+    // an explicit non-stream-json `--output-format`, or a non-Claude `--backend`.
     if (argv.len == 0 or !std.mem.eql(u8, argv[0], "daemon")) {
         const d_argv = try testing.allocator.alloc([]const u8, argv.len + 1);
         defer testing.allocator.free(d_argv);
@@ -723,6 +732,8 @@ fn checkUniversal(argv: Tokens, salt: usize) !void {
                 try testing.expectEqual(@as(?anyerror, null), v.err);
                 if (v.prompt != null or v.has_input_file) {
                     try testing.expectEqual(@as(?anyerror, ParseError.UnknownFlag), d.err);
+                } else if (v.backend != .claude) {
+                    try testing.expectEqual(@as(?anyerror, ParseError.UnsupportedFlag), d.err);
                 } else {
                     try testing.expectEqual(@as(?anyerror, null), d.err);
                     try testing.expect(d.is_daemon);
@@ -734,7 +745,7 @@ fn checkUniversal(argv: Tokens, salt: usize) !void {
             }
         } else if (base.prompt != null or base.has_input_file) {
             try testing.expectEqual(@as(?anyerror, ParseError.UnknownFlag), d.err);
-        } else if (base.format_explicit and base.output_format != .stream_json) {
+        } else if ((base.format_explicit and base.output_format != .stream_json) or base.backend != .claude) {
             try testing.expectEqual(@as(?anyerror, ParseError.UnsupportedFlag), d.err);
         } else {
             var expected = base;
@@ -1703,6 +1714,8 @@ test "oom: checkAllAllocationFailures on complex multi-flag argvs (ok and every 
         .{ .tail = &.{ "--", "one", "two" }, .expected = ParseError.UnknownFlag },
         .{ .tail = &.{ "--output-format", "yaml" }, .expected = ParseError.BadOutputFormat },
         .{ .tail = &.{"--output-format="}, .expected = ParseError.BadOutputFormat },
+        .{ .tail = &.{ "--backend", "opencode" }, .expected = ParseError.BadBackend },
+        .{ .tail = &.{"--backend="}, .expected = ParseError.BadBackend },
         .{ .tail = &.{ "--add-dir", "--", "hi" }, .expected = ParseError.MissingValue },
         .{ .tail = &.{"--no-session-persistence"}, .expected = ParseError.UnsupportedFlag },
         .{ .tail = &.{ "--foo=bar", "hi" }, .expected = null },
