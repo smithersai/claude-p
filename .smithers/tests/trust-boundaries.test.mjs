@@ -65,11 +65,23 @@ test("release flow is never model-invocable without maintainer approval", () => 
   assert.ok(releaseSrc.includes("HumanTask.action.call"), "release flow must gate publish behind HumanTask");
 });
 
+const usesPullRequestTarget = (yaml) => /\bpull_request_target\b/.test(yaml.replace(/(^|\s)#.*$/gm, "$1"));
+
+test("the pull_request_target check covers every YAML trigger form", () => {
+  for (const yaml of [
+    "on:\n  pull_request_target:\n",
+    "on: pull_request_target\n",
+    "on: [push, pull_request_target]\n",
+    "on:\n  - pull_request_target\n",
+  ]) assert.equal(usesPullRequestTarget(yaml), true, yaml);
+  assert.equal(usesPullRequestTarget("# pull_request_target is banned\non: pull_request # not pull_request_target\n"), false);
+});
+
 test("GitHub workflows never use pull_request_target or expose write cache token to PRs", () => {
   const wfDir = path.join(ROOT, ".github/workflows");
   for (const name of fs.readdirSync(wfDir).filter((f) => f.endsWith(".yml") || f.endsWith(".yaml"))) {
     const src = fs.readFileSync(path.join(wfDir, name), "utf8");
-    assert.ok(!/^\s*pull_request_target\s*:/m.test(src), `${name} must never use pull_request_target`);
+    assert.ok(!usesPullRequestTarget(src), `${name} must never use pull_request_target`);
     if (src.includes("SMITHERS_CACHE_WRITE_TOKEN")) {
       assert.ok(
         src.includes("refs/heads/main") && src.includes("cache-publish"),

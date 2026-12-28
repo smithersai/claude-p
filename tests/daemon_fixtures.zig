@@ -150,7 +150,7 @@ test "daemon responds to ping within 500 ms and cancels a 64 KiB paste before En
             \\    data = first
             \\    while b"\x15" not in data and b"\r" not in data: data += os.read(0, 1024)
             \\    assert data.endswith(b"\x1b[201~\x15") and b"\r" not in data
-            \\    open("cancelled", "w").close(platform.io())'
+            \\    open("cancelled", "w").close()'
         );
     }
     const exe = try platform.realPathAlloc(tmp.dir, "child", testing.allocator);

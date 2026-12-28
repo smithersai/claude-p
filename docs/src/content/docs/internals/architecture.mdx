@@ -17,7 +17,7 @@ import ArchitectureDiagram from '../../../components/diagrams/ArchitectureDiagra
 
 Ink (Claude Code's terminal UI) exits immediately if stdin is not a TTY. `claude-p` imports [zmux](https://github.com/smithersai/zmux) directly as a Zig dependency and uses only `zmux.NativeSession`—not `zmuxd`. That gives one binary `openpty(3)`/`forkpty(3)`, a background PTY reader thread, `writeInput()`/`send()`, and bounded termination (`SIGTERM`, ~200 ms wait, `SIGKILL`).
 
-### 2. Two threads, one mutex, zero re-entrancy
+### 2. Two threads, two mutexes, zero re-entrancy
 
 `zmux`'s reader thread invokes `driver.onZmuxEvent` on every chunk of PTY output. Calling `session.writeInput` from inside that callback would re-enter zmux's internal locks.
 
