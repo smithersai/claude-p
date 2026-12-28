@@ -25,7 +25,14 @@ const argv = process.argv.slice(2);
 
 function flagValue(name, fallback) {
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === name && argv[i + 1]) return argv[i + 1];
+    if (argv[i] === name) {
+      const value = argv[i + 1];
+      if (!value || value.startsWith("--")) {
+        console.error(`smithers-auth: ${name} requires a value`);
+        process.exit(2);
+      }
+      return value;
+    }
     if (argv[i].startsWith(`${name}=`)) return argv[i].slice(name.length + 1);
   }
   return fallback;
@@ -66,14 +73,13 @@ async function probeCloudMcp() {
   if (noNetwork) {
     return { reachable: null, mode: "offline-dry-run", endpoint: cloudMcpUrl };
   }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch("https://smithers.sh/.well-known/oauth-protected-resource", {
       signal: controller.signal,
       headers: { accept: "application/json" },
     });
-    clearTimeout(timer);
     if (res.ok) {
       const meta = await res.json();
       return {
@@ -92,6 +98,8 @@ async function probeCloudMcp() {
       endpoint: cloudMcpUrl,
       error: err instanceof Error ? err.message : String(err),
     };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

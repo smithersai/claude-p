@@ -1003,3 +1003,39 @@ test("daemon accounts for large events, reports oversized results and retires fa
   assert.notEqual((await call("list")).structuredContent.sessions[0].status, "idle");
   assert.match((await call("send", "ignored")).content[0].text, /not active/);
 });
+
+test("an oversized line costs one error and no neighboring request", async (t) => {
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: "" } });
+  t.after(() => client.close());
+  const ping = (id) => `${JSON.stringify({ jsonrpc: "2.0", id, method: "ping" })}\n`;
+  const oversized = "x".repeat(20 * 1024 * 1024 + 100_000);
+  client.proc.stdin.write(`${ping("before")}${oversized}\n${ping("after")}`);
+  assert.deepEqual((await client.request("ping", {})).result, {});
+  assert.deepEqual(client.received.map((m) => m.error?.code ?? m.id).slice(0, 3), ["before", -32700, "after"]);
+  assert.equal(client.received.filter((m) => m.error).length, 1);
+});
+
+test("a signal during a graceful exit kills the remaining daemon and sets the exit code", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-signal-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: createMockClaudeP(dir), MOCK_IGNORE_SIGTERM: "1" } });
+  const started = await client.request("tools/call", {
+    name: "claude_p_daemon_start", arguments: { sessionName: "slow" },
+  });
+  const { pid } = started.result.structuredContent;
+  const exited = new Promise((resolve) => client.proc.once("exit", (code) => resolve(code)));
+  client.proc.stdin.end();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  client.proc.kill("SIGTERM");
+  assert.equal(await exited, 128 + os.constants.signals.SIGTERM);
+  assert.equal(isAlive(pid), false);
+});
+
+test("smithers-auth refuses a flag without a value", () => {
+  const script = path.join(REPO_ROOT, "scripts", "smithers-auth.mjs");
+  for (const args of [["--format"], ["--scope", "--dry-run"], ["--ttl", ""]]) {
+    const run = spawnSync(process.execPath, [script, "--dry-run", ...args], { encoding: "utf8" });
+    assert.equal(run.status, 2, args.join(" "));
+    assert.match(run.stderr, /requires a value/);
+  }
+});
