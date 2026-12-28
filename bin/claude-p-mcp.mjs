@@ -343,6 +343,14 @@ function trimStderr(text) {
   return `${redacted.slice(0, MAX_TOOL_STDERR_CHARS)}\n...[stderr truncated]`;
 }
 
+// The tail is cut at its front, possibly inside a secret. Redact what is whole,
+// then keep only the newest text so the cut edge is never shown.
+function trimStderrTail(text) {
+  const redacted = redactSecrets(text).trim();
+  if (redacted.length <= MAX_TOOL_STDERR_CHARS) return redacted;
+  return `[stderr truncated]...\n${redacted.slice(-MAX_TOOL_STDERR_CHARS)}`;
+}
+
 function createBoundedCollector(maxBytes) {
   const chunks = [];
   let bytes = 0;
@@ -658,7 +666,7 @@ async function handleClaudePRun(rawArgs, { signal: cancelSignal } = {}) {
         timedOut: exitCode === 124,
         ...summary,
         envelope: envelope ?? null,
-        rawStdout: envelope ? undefined : redactSecrets(stdoutRaw.slice(0, MAX_TOOL_STDERR_CHARS)),
+        rawStdout: envelope ? undefined : redactSecrets(stdoutRaw).slice(0, MAX_TOOL_STDERR_CHARS),
         stderr: stderrClean,
         stdoutTruncated: stdoutBuf.truncated,
         stderrTruncated: stderrBuf.truncated,
@@ -1065,7 +1073,7 @@ async function handleDaemonStart(rawArgs) {
         ok: false,
         sessionName,
         error: redactSecrets(err.message),
-        stderr: trimStderr(session.stderrTail),
+        stderr: trimStderrTail(session.stderrTail),
       },
       true,
     );
@@ -1165,7 +1173,7 @@ async function handleDaemonSend(rawArgs) {
         sessionId: session.sessionId,
         status: session.status,
         error: redactSecrets(err.message),
-        stderr: trimStderr(session.stderrTail),
+        stderr: trimStderrTail(session.stderrTail),
       },
       true,
     );

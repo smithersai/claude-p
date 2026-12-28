@@ -24,6 +24,12 @@ if (args[0] === "daemon") {
     setInterval(() => {}, 1000);
   }
   if (process.env.MOCK_DAEMON_FAIL_INIT === "1") {
+    if (process.env.MOCK_LONG_STDERR === "1") {
+      // The 64 KiB tail starts 10 characters into the secret.
+      const rest = "\\nnewest failure";
+      const secret = process.env.MOCK_SECRET_TOKEN;
+      fs.writeSync(2, secret + "e".repeat(64 * 1024 - rest.length - (secret.length - 10)) + rest);
+    }
     process.stdout.write(JSON.stringify({ type: "result", subtype: "error", error: "claude_not_found", is_error: true }) + "\\n");
     process.exit(2);
   }
@@ -149,7 +155,10 @@ if (args[0] === "daemon") {
     }) + "\\n");
     process.exit(1);
   }
-  if (prompt === "__TIMEOUT_124__") {
+  if (prompt === "__SECRET_AT_CUT__") {
+    process.stdout.write("o".repeat(16384 - 20) + process.env.MOCK_SECRET_TOKEN + " tail");
+    process.exitCode = 1;
+  } else if (prompt === "__TIMEOUT_124__") {
     process.stderr.write("claude-p: StopTimeout: timed out waiting for claude to finish the turn\\n");
     process.exit(124);
   }
@@ -497,6 +506,29 @@ test("claude_p_run executes mock binary, pipes stdin, sanitizes flags, and redac
     assert.equal(code, 0);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("a secret on a truncation boundary is redacted whole", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-cut-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const client = spawnMcp({
+    env: {
+      CLAUDE_P_BIN: createMockClaudeP(dir),
+      MOCK_SECRET_TOKEN: "supersecret_env_token_99999",
+      MOCK_DAEMON_FAIL_INIT: "1",
+      MOCK_LONG_STDERR: "1",
+    },
+  });
+  t.after(() => client.close());
+  const run = await client.request("tools/call", { name: "claude_p_run", arguments: { prompt: "__SECRET_AT_CUT__" } });
+  const { rawStdout } = run.result.structuredContent;
+  assert.equal(rawStdout.length, 16384);
+  assert.doesNotMatch(rawStdout, /supersecret/);
+
+  const start = await client.request("tools/call", { name: "claude_p_daemon_start", arguments: { sessionName: "cut" } });
+  const { stderr } = start.result.structuredContent;
+  assert.doesNotMatch(stderr, /env_token/);
+  assert.match(stderr, /newest failure$/);
 });
 
 test("claude_p_run sends prompts too large for one argv string over stdin", async () => {
