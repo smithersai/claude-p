@@ -97,7 +97,7 @@
       "document": ".smithers/wiki/pages/fuzzing-and-verification.md",
       "sha256": "94b407db2c9283cac1137769170503c063b26f0007d04844160d27aa2e73b03e",
       "inputs": {
-        "tests/prop_fuzz.zig": "d73e7df8fcfa225c05b58ddae5b5345528aa6ad2908e3b62b157921c9fa85785",
+        "tests/prop_fuzz.zig": "8a3a3468efc8d64cfc9bcb0625b89fdef4a2a0ae04b02bba8c0548468f165049",
         "tests/integration.zig": "0cf9132e8e7c96c5414b24263d5c197818cb36b91b551c36b5d84582c124c805",
         "scripts/fuzz-linux.sh": "5c084962be599716864a8b77471bf853403dd771936abf02f8c8508f48346e80",
         ".agents/uphill/uphill.yaml": "4eb8a91e1c67efea92c6a02f8e5bc4963ff4f8cf493cf485b74b0bd36e1405ac"
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "031cef70783f458102a6c3e9e9bb3ced8a30e178a08bfd2de666b5f996f44d18"
+  "digest": "1d4dc734e8b2ac719a4059ef517a680fa10081338d61c424d5bcf45234e3a69d"
 }

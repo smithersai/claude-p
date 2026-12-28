@@ -23,6 +23,7 @@ test {
     _ = @import("prop/daemon_emit_prop.zig");
     _ = @import("prop/daemon_protocol_turn_prop.zig");
     _ = @import("prop/daemon_queue_prop.zig");
+    _ = @import("prop/daemon_paste_model.zig");
     _ = @import("prop/daemon_runtime_fuzz.zig");
     _ = @import("prop/stream_json_prop.zig");
     _ = @import("prop/stream_transcript_deep_fuzz.zig");
