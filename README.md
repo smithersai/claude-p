@@ -78,6 +78,8 @@ Downloads use `https` only, from `github.com` and `*.githubusercontent.com`, wit
 | Connectivity failure (DNS, offline, HTTP error, timeout) | `0` with a warning, or `1` when `CLAUDE_P_STRICT_INSTALL=1` |
 | `CLAUDE_P_SKIP_DOWNLOAD=1` | `0`, download skipped |
 
+The [installer tests](./.smithers/tests/install-checksum.test.mjs) and [supply-chain tests](./tests/prop/js_supplychain_prop.mjs) check each exit code in this table and the redirect, deadline and size limits.
+
 Behind an HTTP(S) proxy, set `NODE_USE_ENV_PROXY=1` (Node `>= 22.21` or `>= 24`) with `HTTPS_PROXY`, or set `CLAUDE_P_SKIP_DOWNLOAD=1` and supply the binary yourself.
 
 ---
@@ -126,6 +128,8 @@ If `claude_p_daemon_send` times out, the adapter waits for the old turn to finis
   ```
 
 The installed MCP server launches the native executable directly. One-shot prompts over 64 KiB travel through stdin. The combined input must fit 16 MiB, and the server rejects large prompts ending in CR or LF because the CLI would trim them. Native exit 124 and the MCP watchdog both set `timedOut`.
+
+The [MCP tests](./test/mcp.test.mjs) check the tool, resource and prompt names above, the `124` timeout result and the large-prompt limits.
 
 See the [AI Agents, Skill & MCP Server guide](https://smithersai.github.io/claude-p/guides/ai-agents/) for full details and `npm run test:mcp` to run the MCP test suite.
 

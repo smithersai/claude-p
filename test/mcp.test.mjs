@@ -396,7 +396,10 @@ test("MCP initialize, ping, tools/list, resources/read, prompts/get, and help wo
     assert.equal(missingRes.error.code, -32002);
 
     const prompts = await client.request("prompts/list");
-    assert.equal(prompts.result.prompts.length, 2);
+    assert.deepEqual(
+      prompts.result.prompts.map((p) => p.name).sort(),
+      ["claude_p_daemon_workflow", "claude_p_one_shot_review"],
+    );
 
     const promptGet = await client.request("prompts/get", {
       name: "claude_p_one_shot_review",
