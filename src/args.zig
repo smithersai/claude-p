@@ -7,6 +7,8 @@ const hook_mod = @import("hook.zig");
 pub const flags = @import("args/flags.zig");
 /// Supported stdout rendering modes (`text`, `json`, `stream-json`).
 pub const OutputFormat = flags.OutputFormat;
+/// Agent CLI a one-shot run drives (`--backend`).
+pub const Backend = flags.Backend;
 /// Error set returned when parsing command-line arguments fails.
 pub const ParseError = flags.ParseError;
 /// Long flags that `claude` accepts with NO value.
@@ -40,6 +42,8 @@ pub const Options = struct {
     /// True when argv carried `--output-format`. Daemon mode always speaks
     /// stream-json, so an explicit `text`/`json` there is rejected.
     output_format_explicit: bool = false,
+    /// One-shot only; the daemon speaks Claude Code's transcript format.
+    backend: Backend = .claude,
     model: ?[]const u8 = null,
     /// Never set by `parse`: `--max-turns` is rejected (print-mode-only).
     /// Kept so library callers and `driver.Options` keep their shape.
@@ -152,13 +156,14 @@ fn applyValue(allocator: std.mem.Allocator, opts: *Options, flag: ValueFlag, v: 
         .transcript_idle_timeout => opts.transcript_idle_timeout_seconds = try parseU32(v),
         .extra_hook => try opts.extra_hooks.append(allocator, try parseExtraHook(v)),
         .setting_json => opts.extra_settings_json = v,
+        .backend => opts.backend = Backend.fromString(v) orelse return ParseError.BadBackend,
     }
 }
 
 /// Where a failed parse stopped, for error messages.
 pub const ParseDiag = struct {
     /// The argv token the error is about: the bad value for `BadInteger`,
-    /// `BadOutputFormat`, and `BadExtraHook`; the flag for `MissingValue`
+    /// `BadOutputFormat`, `BadBackend`, and `BadExtraHook`; the flag for `MissingValue`
     /// and flag errors. Surplus positional arguments are private and omitted.
     offending: ?[]const u8 = null,
 };
@@ -294,6 +299,7 @@ fn validateParsed(opts: *const Options, diag: *ParseDiag) ParseError!void {
     if (opts.is_daemon and opts.output_format_explicit and opts.output_format != .stream_json) {
         return fail(diag, "--output-format", ParseError.UnsupportedFlag);
     }
+    if (opts.is_daemon and opts.backend != .claude) return fail(diag, "--backend", ParseError.UnsupportedFlag);
     if (!opts.show_help and !opts.show_version and !opts.is_daemon) {
         if (opts.output_format == .stream_json and !opts.verbose) {
             return fail(diag, "stream-json", ParseError.StreamJsonRequiresVerbose);

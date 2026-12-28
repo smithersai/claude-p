@@ -16,9 +16,26 @@ pub const OutputFormat = enum {
     }
 };
 
+/// Agent CLI a one-shot run drives (`--backend`). Only `claude` is stable.
+pub const Backend = enum {
+    claude,
+    codex,
+    gemini,
+
+    pub fn fromString(s: []const u8) ?Backend {
+        return std.meta.stringToEnum(Backend, s);
+    }
+
+    /// Name of the executable looked up on `PATH`.
+    pub fn executable(self: Backend) []const u8 {
+        return @tagName(self);
+    }
+};
+
 /// Error set returned when parsing command-line arguments fails.
 pub const ParseError = error{
     BadOutputFormat,
+    BadBackend,
     MissingValue,
     UnknownFlag,
     UnsupportedFlag,
@@ -104,6 +121,7 @@ pub const ValueFlag = enum {
     transcript_idle_timeout,
     extra_hook,
     setting_json,
+    backend,
 };
 
 /// Table mapping CLI flag spellings to `ValueFlag`.
@@ -124,6 +142,7 @@ pub const value_flag_table = [_]struct { name: []const u8, flag: ValueFlag }{
     .{ .name = "--transcript-idle-timeout", .flag = .transcript_idle_timeout },
     .{ .name = "--extra-hook", .flag = .extra_hook },
     .{ .name = "--setting-json", .flag = .setting_json },
+    .{ .name = "--backend", .flag = .backend },
 };
 
 /// Match result identifying a table entry and optional `=value` suffix.
@@ -158,6 +177,13 @@ test "OutputFormat.fromString: parses text, json, stream-json" {
 test "OutputFormat.fromString: rejects unknown formats" {
     try testing.expectEqual(@as(?OutputFormat, null), OutputFormat.fromString("yaml"));
     try testing.expectEqual(@as(?OutputFormat, null), OutputFormat.fromString(""));
+}
+
+test "Backend.fromString: accepts exact names only" {
+    try testing.expectEqual(Backend.codex, Backend.fromString("codex").?);
+    try testing.expectEqual(Backend.gemini, Backend.fromString("gemini").?);
+    try testing.expectEqual(Backend.claude, Backend.fromString("claude").?);
+    for ([_][]const u8{ "", "Codex", "codex ", "opencode" }) |bad| try testing.expect(Backend.fromString(bad) == null);
 }
 
 test "isKnownBoolean: recognizes Claude Code boolean flags" {
@@ -263,6 +289,6 @@ test "matchFlag: matches string slice tables too" {
     try testing.expectEqualStrings("true", m.inline_value.?);
 }
 
-test "value_flag_table covers all 15 ValueFlag variants" {
-    try testing.expectEqual(@as(usize, 16), value_flag_table.len);
+test "value_flag_table covers all 16 ValueFlag variants" {
+    try testing.expectEqual(@as(usize, 17), value_flag_table.len);
 }

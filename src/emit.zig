@@ -204,12 +204,14 @@ pub fn parseErrorMessage(err: anyerror) ?[]const u8 {
             "print-only --input-format, --json-schema, --max-budget-usd, --max-turns, and " ++
             "--fallback-model, the print-only stream flags --include-partial-messages, " ++
             "--forward-subagent-text, --replay-user-messages, and --verbose-thinking, " ++
-            "and --output-format text/json in daemon mode (its output is always stream-json)",
+            "--output-format text/json in daemon mode (its output is always stream-json), " ++
+            "and --backend codex/gemini in daemon mode (they are one-shot only)",
         error.MissingValue => "Error: a flag is missing its value (--add-dir, --mcp-config, --allowedTools, " ++
             "and --disallowedTools need a value not starting with `-`; use the " ++
             "--flag=<value> form for one that does)",
         error.UnknownFlag => "Error: unexpected argument. claude-p takes one PROMPT; daemon mode takes " ++
             "no PROMPT or --input-file (prompts arrive as stdin frames)",
+        error.BadBackend => "Error: --backend expects claude, codex, or gemini",
         error.BadExtraHook => "Error: --extra-hook expects <Event>=<cmd> with a non-empty event and command, " ++
             "e.g. --extra-hook 'PreToolUse=echo hi'",
         else => null,

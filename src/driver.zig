@@ -20,6 +20,13 @@ pub const finalizer = @import("driver/finalizer.zig");
 /// Active single-shot session loop, hook-event state machine, and turn orchestration.
 pub const session = @import("driver/session.zig");
 
+/// Launch adapters for `--backend codex` and `--backend gemini` (experimental).
+pub const backend = @import("driver/backend.zig");
+/// Turn-end readers for Codex rollouts and Gemini CLI session files.
+pub const backend_turn = @import("driver/backend_turn.zig");
+/// Session loop for the experimental backends.
+pub const backend_session = @import("driver/backend_session.zig");
+
 /// Configuration options for a single-shot PTY Claude Code session run.
 pub const Options = env.Options;
 /// Outcome of a completed single-shot run, owning its parsed `Summary`.
@@ -221,9 +228,16 @@ fn runSession(caller_allocator: std.mem.Allocator, opts: Options) RunError!Resul
     try validateOptions(opts);
     if (opts.prompt.len == 0) return RunError.NoPromptSupplied;
     if (isInterrupted()) return RunError.Interrupted;
-    const cwd = if (opts.cwd) |dir| try env.resolveCwd(caller_allocator, dir) else null;
-    defer if (cwd) |dir| caller_allocator.free(dir);
     const debug_screen = debugScreenEnabled(opts.debug);
+    const other_backend = opts.backend != .claude;
+    if (other_backend) if (backend.rejection(opts)) |reason| {
+        reportFailure(null, debug_screen, "--backend {s} does not support {s}", .{ opts.backend.executable(), reason });
+        return RunError.InvalidOptions;
+    };
+    // The other backends name the directory in their launch settings, so they always need it.
+    const requested_cwd: ?[]const u8 = if (other_backend) opts.cwd orelse "." else opts.cwd;
+    const cwd = if (requested_cwd) |dir| try env.resolveCwd(caller_allocator, dir) else null;
+    defer if (cwd) |dir| caller_allocator.free(dir);
 
     var tsa: platform.LockedAllocator = .{ .child_allocator = caller_allocator };
     const allocator = tsa.allocator();
@@ -243,19 +257,32 @@ fn runSession(caller_allocator: std.mem.Allocator, opts: Options) RunError!Resul
     };
     defer harness.deinit();
 
-    const claude_bin = resolveClaudeBinary(allocator, opts.claude_path) catch |e| switch (e) {
+    const name = opts.backend.executable();
+    const requested_bin: ?[]const u8 = if (other_backend) opts.claude_path orelse name else opts.claude_path;
+    const agent_bin = resolveClaudeBinary(allocator, requested_bin) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            reportFailure(null, debug_screen, "claude executable not found: `{s}` is not an executable file{s}", .{
-                opts.claude_path orelse "claude",
+            reportFailure(null, debug_screen, "{s} executable not found: `{s}` is not an executable file{s}", .{
+                name,
+                opts.claude_path orelse name,
                 if (opts.claude_path == null) " on PATH" else "",
             });
             return RunError.SpawnFailed;
         },
     };
-    defer allocator.free(claude_bin);
+    defer allocator.free(agent_bin);
+    if (other_backend) return runOtherBackend(
+        allocator,
+        opts,
+        cwd.?,
+        debug_screen,
+        trace_start,
+        deadline_ns,
+        &harness,
+        agent_bin,
+    );
 
-    var argv = try buildArgv(allocator, claude_bin, harness.settings_json, opts);
+    var argv = try buildArgv(allocator, agent_bin, harness.settings_json, opts);
     defer argv.deinit(allocator);
     const shell_cmd = try buildShellCommandInDir(allocator, argv.items, cwd);
     defer allocator.free(shell_cmd);
@@ -274,6 +301,50 @@ fn runSession(caller_allocator: std.mem.Allocator, opts: Options) RunError!Resul
         trace_start,
         deadline_ns,
         &harness,
+        shell_cmd,
+        env_list.items,
+    );
+}
+
+fn runOtherBackend(
+    allocator: std.mem.Allocator,
+    opts: Options,
+    cwd: []const u8,
+    debug_screen: bool,
+    trace_start: i128,
+    deadline_ns: i128,
+    harness: *const hook_mod.HookHarness,
+    agent_bin: []const u8,
+) RunError!Result {
+    var launch = backend.prepare(allocator, opts, agent_bin, harness, cwd) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.SpawnFailed,
+    };
+    defer launch.deinit();
+    const shell_cmd = try buildShellCommandInDir(allocator, launch.argv, cwd);
+    defer allocator.free(shell_cmd);
+    if (shell_cmd.len > backend.max_command_bytes) {
+        reportFailure(null, debug_screen, "prompt too long for --backend {s}: the command line is {d} bytes, limit {d}", .{
+            opts.backend.executable(),
+            shell_cmd.len,
+            backend.max_command_bytes,
+        });
+        return error.InvalidOptions;
+    }
+    var env_list = buildChildEnv(allocator, harness.fifo_path) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.SpawnFailed,
+    };
+    defer freeChildEnv(allocator, &env_list);
+    try backend.overrideEnv(allocator, &env_list, launch.env);
+    return spawnAndExecute(
+        allocator,
+        opts,
+        cwd,
+        debug_screen,
+        trace_start,
+        deadline_ns,
+        harness,
         shell_cmd,
         env_list.items,
     );
@@ -322,11 +393,27 @@ fn spawnAndExecute(
         .cols = opts.cols,
         .event_sink = sink,
     }) catch |e| {
-        reportFailure(null, debug_screen, "could not start claude under a PTY: {s}", .{@errorName(e)});
+        reportFailure(null, debug_screen, "could not start {s} under a PTY: {s}", .{ opts.backend.executable(), @errorName(e) });
         return RunError.SpawnFailed;
     };
     shared.session = pty;
     defer pty.destroy();
+
+    if (opts.backend != .claude) {
+        var other: backend_session.BackendRunner = .{
+            .allocator = allocator,
+            .opts = opts,
+            .debug_screen = debug_screen,
+            .trace_start = trace_start,
+            .deadline_ns = deadline_ns,
+            .fifo_fd = fifo_fd,
+            .nonce = &harness.nonce,
+            .shared = &shared,
+            .session = pty,
+        };
+        defer other.deinit();
+        return other.execute();
+    }
 
     var runner = SessionRunner.init(.{
         .allocator = allocator,

@@ -240,6 +240,7 @@ If `PROMPT` is omitted in one-shot mode, `claude-p` reads from `--input-file` or
 | `--transcript-idle-timeout <sec>` | `600` | Transcript growth watchdog in both modes (`0` disables): one-shot while awaiting `Stop` (`TranscriptStalled`), daemon while busy (`transcript_stalled`). Exit `124`. |
 | `--extra-hook <Event>=<cmd>` | — | Add a hook command to the generated `--settings` (repeatable). |
 | `--setting-json <json>` | — | JSON object merged into the generated `--settings` (the `hooks` key is excluded). |
+| `--backend <name>` | `claude` | Experimental: `codex` or `gemini` drives that CLI instead. See [Other backends](#other-backends-experimental). |
 | `--debug` | `false` | Emit timestamped driver diagnostics to stderr; in daemon mode also enables `[pty-trace]`. |
 | `--` | — | End of options. Pass one prompt argument, e.g. `-- "two words"`. |
 | `-h`, `--help` | — | Print help and exit `0`. |
@@ -256,6 +257,21 @@ If `PROMPT` is omitted in one-shot mode, `claude-p` reads from `--input-file` or
 - `--output-format text` or `json` in daemon mode: the daemon always writes stream-json.
 
 `--setting-json` is also refused (exit `2`, `InvalidExtraSettings`) when it is not a JSON object, nests deeper than 128 levels, or sets `"disableAllHooks": true`.
+
+### Other backends (experimental)
+
+```bash
+claude-p --backend codex "Reply with the single word OK."
+claude-p --backend gemini --output-format json "Summarize README.md"
+```
+
+These need the `codex` or `gemini` CLI on `$PATH`, already signed in. They run one turn with `text` or `json` output. There is no daemon mode, resume, or `stream-json`, and Claude-only options exit `2`.
+
+- The prompt is passed as an argument, so other local users can read it in the process list. The command line is limited to 128 KiB.
+- The working directory is trusted for the run. Use a directory whose agent configuration you trust.
+- An approval prompt ends the run with exit `2`. `--dangerously-skip-permissions` turns approvals off, and for Codex it also turns the sandbox off.
+
+Details: [SPEC.md](SPEC.md), section 5.6.
 
 ---
 

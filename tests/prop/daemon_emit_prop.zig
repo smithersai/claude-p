@@ -519,6 +519,7 @@ test "CLI diagnostic hints distinguish timeout, input and runtime failures" {
         error.MissingValue,
         error.UnknownFlag,
         error.BadExtraHook,
+        error.BadBackend,
     };
     for (parse_errors) |err| {
         const hint = emit.parseErrorMessage(err) orelse return error.NoParseHint;

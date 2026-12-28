@@ -78,6 +78,7 @@ const RESERVED_WRAPPER_FLAGS = new Set([
   "--input-file",
   "--extra-hook",
   "--setting-json",
+  "--backend",
 ]);
 
 // Flags whose next token is always free text, so it may start with "-".

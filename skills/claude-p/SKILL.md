@@ -62,6 +62,7 @@ Every single-value option also accepts `--option=<value>`.
 | `--transcript-idle-timeout <sec>` | `600` | Busy-turn transcript growth watchdog in both modes (`0` disables). |
 | `--extra-hook <Event>=<cmd>` | — | Repeatable; appends hook command to generated inline `--settings`. |
 | `--setting-json <json>` | — | Merge JSON object into generated inline `--settings` (`hooks` key excluded). |
+| `--backend <name>` | `claude` | Experimental: `codex` or `gemini` runs that CLI for one turn (`text` or `json` output; no daemon, resume, or Claude-only flags). |
 | `--debug` | `false` | Emit timestamped diagnostics and daemon `[pty-trace]` to stderr. |
 
 ### Rejected Flags (Exit `2`)

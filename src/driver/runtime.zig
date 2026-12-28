@@ -240,6 +240,11 @@ pub fn settleBeforePrompt(
     );
 }
 
+/// Copy the retained startup output into `buf` and return the copied part.
+pub fn copyRecent(shared: *SharedState, buf: *[recent_capacity]u8) []const u8 {
+    return buf[0..snapshotRecent(shared, buf).len];
+}
+
 fn snapshotRecent(shared: *SharedState, raw_buf: *[recent_capacity]u8) struct { len: usize, total: u64 } {
     shared.recent_mutex.lock();
     defer shared.recent_mutex.unlock();

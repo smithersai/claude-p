@@ -48,6 +48,7 @@ Every option that takes one value also accepts `--option=<value>`.
 | `--setting-sources` | `<list>` | — | Comma-separated (`user,project,local`). Forwarded to `claude --setting-sources`. |
 | `--extra-hook` | `<Event>=<cmd>` | — | Repeatable; accepts `=` form. Splits on first `=`. Appended after relay hooks. |
 | `--setting-json` | `<json>` | — | Accepts `=` form. Merges top-level keys from a JSON object into `--settings` (excluding `hooks`). |
+| `--backend` | `claude \| codex \| gemini` | `claude` | Accepts `=` form. `codex` and `gemini` are experimental: one-shot only, `text` or `json` output, and Claude-only options exit `2`. The prompt is visible in the process list. |
 | `--resume`, `-r` | `<id>` | — | Resumes session `<id>` with transcript offset isolation. |
 | `--continue`, `-c` | flag | `false` | Continues most recent session with transcript offset isolation. |
 | `--session-id` | `<uuid>` | — | Forces session UUID `<uuid>`. |

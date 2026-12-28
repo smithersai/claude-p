@@ -19,29 +19,32 @@ The digests check review freshness. They do not prove leak freedom, and the audi
 
 | Source | Tiers | Resource contract | Evidence | Reviewed SHA-256 |
 | --- | --- | --- | --- | --- |
-| `src/args.zig` | [FUZZ] [TEST] | Options.deinit releases the parser lists. Argument slices passed into parse must stay alive through the run. | `tests/havoc.zig`, `tests/prop/args_prop.zig`, `tests/args_cli_tests.zig` | `c94d301a70a2406a9c2ec04095f0bb3b68143e3a0115c37985b42fdfc15aabc9` |
-| `src/args/flags.zig` | [FV] [FUZZ] | FlagMatch and ExtraHook borrow names and values from argv. Their slices share its lifetime. | `formal/ClaudePFormal.lean`, `verify/lean/ClaudePVerify/Args.lean`, `verify/differential.py`, `tests/prop/args_flags_prop.zig` | `240c2984feab4743747ad59e45b175bcc1ab0027b461bc6c039c2e6d1eb8efc6` |
+| `src/args.zig` | [FUZZ] [TEST] | Options.deinit releases the parser lists. Argument slices passed into parse must stay alive through the run. | `tests/havoc.zig`, `tests/prop/args_prop.zig`, `tests/args_cli_tests.zig` | `8e4696361e8844e7f0166c29fcaa3bbfe267b5958314dc6c3257b59f4f96f1d4` |
+| `src/args/flags.zig` | [FV] [FUZZ] | FlagMatch and ExtraHook borrow names and values from argv. Their slices share its lifetime. | `formal/ClaudePFormal.lean`, `verify/lean/ClaudePVerify/Args.lean`, `verify/differential.py`, `tests/prop/args_flags_prop.zig` | `a4875dd56c0f2d16870ef937828b8b3cb008ff2dbf75fb99c2e8f68ed0eb87df` |
 | `src/daemon.zig` | [TEST] | runWithIo encloses the hook harness, child session and loop. Session teardown must finish before freeing callback state. | `tests/daemon_fixtures.zig` | `c300a95f15c4bb3b964469a65e10ea6e16ff28817c1c06b392d4d1c5c44e1bdc` |
 | `src/daemon/paste.zig` | [FUZZ] | PendingPaste retains the prompt across ticks. The active turn must retain its bytes through the last write. | `tests/prop/daemon_protocol_turn_prop.zig` | `4b3e7de98b8004a8a6495e9b8a0ac04b065c721c1f803a3a568d256be60f2c03` |
 | `src/daemon/protocol.zig` | [FV] [FUZZ] | Frame parsing copies message content before dropping the JSON parse tree. The receiver owns the returned message. | `verify/smt/proofs/line_buffer.smt2`, `verify/smt/proofs/elapsed.smt2`, `tests/havoc.zig`, `tests/prop/daemon_protocol_turn_prop.zig` | `7a78c4b045771c37bd213a1f5b2ce241cb10f833faddd344f87d3a8d73093422` |
 | `src/daemon/queue.zig` | [FV] [FUZZ] | PromptQueue.push consumes its input even when full or append fails. pop transfers one buffer and deinit frees the remaining suffix. | `verify/lean/ClaudePVerify/Queue.lean`, `verify/smt/proofs/queue_admission.smt2`, `verify/differential.py`, `tests/havoc.zig`, `tests/prop/daemon_queue_prop.zig` | `31c5d88e95169fc9b0487e4489b3cca1aadfeb3051cbe345926a907efc7fda9f` |
 | `src/daemon/runtime.zig` | [FV] [FUZZ] | DaemonLoop.deinit releases active turn, pending Stop and queued messages. A queued prompt transfers ownership when selected. | `verify/lean/ClaudePVerify/Daemon.lean`, `tests/prop/daemon_runtime_fuzz.zig` | `0d345be3320c8e72037acfdefa2acbffcc3e0b74e8f226d0d7c69190a8affe89` |
 | `src/daemon/turn.zig` | [FV] [FUZZ] | TurnTranscript owns its path and optional tailer. Reset closes the old tailer before reusing offsets. readFileRange frees its buffer on short-read resize failure. | `verify/smt/proofs/range.smt2`, `verify/lean/ClaudePVerify/Transcript.lean`, `tests/prop/daemon_protocol_turn_prop.zig` | `80de7a494e980319ca33f058b886d112f13bec680f75bcda575c77a720d1b027` |
-| `src/driver.zig` | [FUZZ] [TEST] | The session callback borrows shared state during execution. Shutdown must release the child and stop callback delivery before freeing the buffers. | `tests/prop/runtime_concurrency_fuzz.zig`, `tests/driver_fixtures.zig` | `bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca` |
+| `src/driver.zig` | [FUZZ] [TEST] | The session callback borrows shared state during execution. Shutdown must release the child and stop callback delivery before freeing the buffers. | `tests/prop/runtime_concurrency_fuzz.zig`, `tests/driver_fixtures.zig` | `3e0ad17f425da6db3b63d329354e4267d56bdace4211abebe0f1bfd1b5c562d9` |
+| `src/driver/backend.zig` | [TEST] | Launch owns an arena for argv, environment entries and settings text. deinit deletes the Gemini settings file, which lives under `~/.gemini`. | `tests/backend_fixtures.zig`, `src/driver/backend.zig` | `2781079f82000cc9d5ac4e865e9a812a256632345fc3978abd3433cc8198fd67` |
+| `src/driver/backend_session.zig` | [TEST] | BackendRunner borrows the FIFO descriptor, PTY session and shared state. It owns its FIFO buffer and the strings copied from relay events, and frees a replaced string before storing the next one. | `tests/backend_fixtures.zig`, `src/driver/backend_session.zig` | `fcee1040e7935dba4457c0cc927af84b99e1cb600f6c95ce3ac50088318ac97d` |
+| `src/driver/backend_turn.zig` | [TEST] | TurnEnd owns its text until intoSummary takes it. JSON trees live in a per-call arena, and each poll frees its file slice. | `tests/backend_fixtures.zig`, `src/driver/backend_turn.zig` | `2194380be54f46488f32eab67b85d24fce1c4a9fc0f8ea914cfde436a18bbc84` |
 | `src/driver/diag.zig` | [FV] [FUZZ] | Failure-screen rendering uses the supplied bounded output array. Returned slices borrow its storage. | `verify/smt/proofs/diag_screen.smt2`, `tests/fuzz.zig`, `tests/prop/driver_diag_prop.zig` | `f6925f1dc5d7f7d52f3a00131fac7d207063a1974eaf4a16f1eb1dec4935d0f5` |
 | `src/driver/dialog.zig` | [FV] [FUZZ] | stripCsiInto borrows the caller buffer and SIMD-copies non-ESC runs; classifyDialog uses SIMD backward scan. The allocating stripCsi form returns owned output. | `verify/lean/ClaudePVerify/Dialog.lean`, `verify/differential.py`, `tests/havoc.zig`, `tests/fuzz.zig`, `tests/prop/driver_dialog_watchdog_prop.zig` | `e00d0871b55f075a5f0d5248b5f3fe0f8207df03d04de232ddea242da0f185ba` |
-| `src/driver/env.zig` | [FUZZ] | Argv.deinit and Result.deinit are distinct ownership boundaries for launch arguments and completed run output. | `tests/havoc.zig`, `tests/prop/driver_paste_env_prop.zig`, `tests/fuzz.zig` | `ed52b3422c86e8523e8881d24904fae1be7d4296754472ea7a76e7109fe9deda` |
+| `src/driver/env.zig` | [FUZZ] | Argv.deinit and Result.deinit are distinct ownership boundaries for launch arguments and completed run output. | `tests/havoc.zig`, `tests/prop/driver_paste_env_prop.zig`, `tests/fuzz.zig` | `de0eef91e74bd4cf4fa87ea44a86ba44ea0f276e41153d3d2262a72c8598e3a5` |
 | `src/driver/finalizer.zig` | [FV] [FUZZ] | FinalizerState owns the transcript path, tailer, session ID and Stop fields. It frees superseded candidates and transfers only the selected summary. The Stop grace period is clamped to the deadline and retries are bounded. | `verify/smt/proofs/finalizer_retry.smt2`, `verify/lean/ClaudePVerify/StopScan.lean`, `tests/havoc.zig`, `tests/prop/driver_finalizer_prop.zig` | `20c0f9b6bb0f03eb22446201333f17957a3cf94735915d3dfd532d9be09da736` |
 | `src/driver/paste.zig` | [FV] [FUZZ] | PasteChunker SIMD-copies ESC-free ASCII runs into a fixed chunk array and retains only input position and partial delimiter state. The sink consumes each slice before buffer reuse. | `verify/lean/ClaudePVerify/Paste.lean`, `verify/smt/proofs/paste_chunk.smt2`, `verify/smt/proofs/pause.smt2`, `verify/differential.py`, `tests/havoc.zig`, `tests/fuzz.zig`, `tests/prop/driver_paste_env_prop.zig` | `d5803b999ec4c53cf7073364991f6f005c6aedcb6a6ab448958dfba42ba80b1a` |
-| `src/driver/runtime.zig` | [FV] [FUZZ] [TEST] | The reader callback locks the DEC queue before appending. The PTY writer removes bytes under that mutex and writes after unlocking. Teardown follows callback shutdown. | `verify/smt/proofs/post_start_ring.smt2`, `tests/havoc.zig`, `tests/prop/runtime_concurrency_fuzz.zig`, `tests/driver_fixtures.zig` | `9a9b81635761690882935e442544005d5352e7b1e5dffc41d4ffeb46b0ed552d` |
+| `src/driver/runtime.zig` | [FV] [FUZZ] [TEST] | The reader callback locks the DEC queue before appending. The PTY writer removes bytes under that mutex and writes after unlocking. Teardown follows callback shutdown. | `verify/smt/proofs/post_start_ring.smt2`, `tests/havoc.zig`, `tests/prop/runtime_concurrency_fuzz.zig`, `tests/driver_fixtures.zig` | `3b96329f5a913d020fb7858627a968c21d9299cbfcc544244fedbb64afb020da` |
 | `src/driver/session.zig` | [FV] [FUZZ] | SessionRunner borrows the FIFO descriptor and PTY session. It releases its FIFO buffer and finalizer on deinit. The finalizer owns the session ID copied from SessionStart. | `formal/ClaudePFormal.lean`, `tests/prop/driver_session_prop.zig` | `b5ba121bef4b8839aaa50ff22cc3b2bae2d4f16334b4d96c4bc94ddc108867ad` |
 | `src/driver/spawn.zig` | [FV] [FUZZ] | Each owned child-environment entry is released by freeChildEnv, including on a partial environment build. | `formal/ClaudePFormal.lean`, `verify/lean/ClaudePVerify/Env.lean`, `verify/differential.py`, `tests/havoc.zig`, `tests/prop/driver_spawn_prop.zig` | `dd85abf892f8ee63bd2b1b0cb0f94c7ad45f031b6b8ae983c18d6d28a67bcf22` |
 | `src/driver/stop_scan.zig` | [FV] [FUZZ] | Stop scans borrow the prompt, parse JSON in an 8 KiB stack-backed arena, and bound reads to a transcript range. Owned summaries and extracted paths cross the caller boundary. | `verify/lean/ClaudePVerify/StopScan.lean`, `verify/differential.py`, `tests/havoc.zig`, `tests/fuzz.zig`, `tests/prop/driver_stop_scan_prop.zig` | `7f7f7866921678ebbe6bf976804207b45d214e0e9599052105577e79796846ea` |
 | `src/driver/watchdog.zig` | [FV] [FUZZ] | InterruptScope controls interrupt state across runs. Deadline checks access the monotonic clock independently of prompt storage. | `verify/smt/proofs/prompt_watchdog.smt2`, `tests/prop/driver_dialog_watchdog_prop.zig` | `3607a650832a5898a583f9e2360000ff56120fa22fb2b68a95421445730a2142` |
-| `src/emit.zig` | [FV] [FUZZ] | ResultEnvelope borrows summary data while serializing; exit codes and error-envelope is_error semantics are proved in Z3. Writers stay owned by callers across write failures. | `verify/smt/proofs/emit_exit_code.smt2`, `tests/havoc.zig`, `tests/fuzz.zig`, `tests/prop/daemon_emit_prop.zig` | `aa50c3a2608cab832145e2e5c2937bd0eb20a091b23fe01c8e4b4d751f041d0a` |
-| `src/hook.zig` | [FV] [FUZZ] | HookHarness owns the per-run FIFO and temporary paths. Setup failure and deinit clean up acquired resources. failureDescription returns an owned copy of the first nonblank message. | `verify/lean/ClaudePVerify/Hook.lean`, `verify/differential.py`, `tests/havoc.zig`, `tests/prop/hook_prop.zig` | `22385ccb046a18b8406d8f57b74de53e7c309c380b88c00614dfd2f5d4159126` |
+| `src/emit.zig` | [FV] [FUZZ] | ResultEnvelope borrows summary data while serializing; exit codes and error-envelope is_error semantics are proved in Z3. Writers stay owned by callers across write failures. | `verify/smt/proofs/emit_exit_code.smt2`, `tests/havoc.zig`, `tests/fuzz.zig`, `tests/prop/daemon_emit_prop.zig` | `b81d509b27a0a7730688df44ede49f274c06c954374b960d6fce9b9ae6a142d8` |
+| `src/hook.zig` | [FV] [FUZZ] | HookHarness owns the per-run FIFO and temporary paths. Setup failure and deinit clean up acquired resources. failureDescription returns an owned copy of the first nonblank message. | `verify/lean/ClaudePVerify/Hook.lean`, `verify/differential.py`, `tests/havoc.zig`, `tests/prop/hook_prop.zig` | `a6f61017f42486da66c5513dc455213b651a456f43a140fb79c401f5949b1e02` |
 | `src/hook/settings.zig` | [FV] [FUZZ] | JSON parse trees are scratch data. The generated settings and quoted shell command are owned byte slices. | `verify/lean/ClaudePVerify/Hook.lean`, `verify/differential.py`, `tests/havoc.zig`, `tests/prop/hook_settings_prop.zig` | `19cec390888bb14123b95c74ac1d1c3cb4523a07ff34131e886ef95785afd3cc` |
-| `src/main.zig` | [FV] [TEST] | The first signal records the interruption atomically for cleanup in normal control flow. Later escalation restores the default handler before raising the signal. | `verify/smt/proofs/timeouts.smt2`, `verify/smt/proofs/signal_escalation.smt2`, `tests/main_launcher_test.zig` | `f192d7e29e42b8d57183028bc6c6982470a0fa3c789bd01a401d49fcc1fc4061` |
+| `src/main.zig` | [FV] [TEST] | The first signal records the interruption atomically for cleanup in normal control flow. Later escalation restores the default handler before raising the signal. | `verify/smt/proofs/timeouts.smt2`, `verify/smt/proofs/signal_escalation.smt2`, `tests/main_launcher_test.zig` | `6524e5f682bb2fb6fc7c77e087a9daab58d4e6c22536d7c7c186a33082c99446` |
 | `src/platform.zig` | [TEST] | POSIX descriptors are either passed through or transferred after successful creation. Locking delegates allocation and release to the original allocator. | `tests/main_launcher_test.zig` | `ec51d0a781f91fc494f4bc125c953a7c98a386eb198958b2d9b84ed9c8fca559` |
 | `src/repeat.zig` | [TEST] | The repeated byte sequence is produced at compile time and has static storage. | `src/driver/session.zig` | `8e5f1dcf8c3e49623dc0fbf450f414bdc35004ad5b3af98f80594bc62b09cd2a` |
 | `src/root.zig` | [TEST] | The exported run API transfers a Result to the caller for deinit with the same allocator. | `tests/module_fixtures.zig` | `6bab10da522d09f25bc9abe9f3942316b0e48f84b0b50dd5db7527d10c99b886` |
@@ -63,6 +66,7 @@ The digests check review freshness. They do not prove leak freedom, and the audi
 | `src/driver.zig::spawnAndExecute` | process | `zmux.NativeSession.create` forks `claude` under a PTY. `defer pty.destroy()` runs before `shared.deinitBuffers()`, so the reader thread stops delivering `onZmuxEvent` callbacks before their buffers are freed. |
 | `src/daemon.zig::runWithIo` | fd | Same FIFO order as one-shot mode: open non-blocking read end, then create the session, then `defer std.posix.close`. |
 | `src/daemon.zig::runWithIo` | process | `defer session.destroy()` reaps the child and closes the PTY master on every return path, including startup failures after the spawn. |
+| `src/driver/backend.zig::prepare` | fd | Creates the Gemini settings file with mode `0600` under `~/.gemini`, closes it with `defer`, and records its path so `Launch.deinit` deletes it. |
 | `src/driver/finalizer.zig::refresh` | fd | Closes the descriptor on return unless ownership transferred to the tailer. Reset and deinit close the tailer. |
 | `src/stream.zig::Tailer.open` | fd | Takes the validated transcript descriptor. `Tailer.deinit` closes it and frees the partial-line buffer. `reopenAt` opens the replacement before closing the old descriptor, so a failed reopen keeps the tailer usable. |
 | `src/transcript/file.zig::openTranscriptRegularFile` | fd | Opens with `O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | O_NOCTTY`. `errdefer file.close()` covers the non-regular-file rejection. |
@@ -117,6 +121,32 @@ Each scope inherits the contract of its file row. Counts are call sites, indepen
 | `src/daemon.zig::run` | writeFailureExit×1 |
 | `src/daemon.zig::runSessionLoop` | create×1, deinit×1, deinitBuffers×1, destroy×1 |
 | `src/daemon.zig::runWithIo` | allocator×1, buildChildEnv×1, clearInterrupt×1, close×1, createWithOptions×1, deinit×1, exit×1, free×1, freeChildEnv×1, isInterrupted×1 |
+| `src/driver/backend.zig::codexArgv` | append×2, appendSlice×6, toOwnedSlice×1 |
+| `src/driver/backend.zig::codexHookHash` | allocPrint×2 |
+| `src/driver/backend.zig::codexHooksOverride` | deinit×1, dupe×1 |
+| `src/driver/backend.zig::codexTrustOverride` | allocPrint×1 |
+| `src/driver/backend.zig::deinit` | deinit×1, deleteFile×1 |
+| `src/driver/backend.zig::geminiArgv` | allocPrint×1, append×3, appendSlice×2, toOwnedSlice×1 |
+| `src/driver/backend.zig::geminiDefaultsInUse` | statFile×1 |
+| `src/driver/backend.zig::geminiDefaultsJson` | deinit×1, dupe×1 |
+| `src/driver/backend.zig::geminiDefaultsPath` | allocPrint×2, createDir×1 |
+| `src/driver/backend.zig::overrideEnv` | allocPrint×1, append×1, free×2 |
+| `src/driver/backend.zig::prepare` | allocator×1, close×1, createFile×1, deinit×1, dupe×1 |
+| `src/driver/backend.zig::snakeCase` | append×2, toOwnedSlice×1 |
+| `src/driver/backend_session.zig::codexTurn` | dupe×1 |
+| `src/driver/backend_session.zig::deinit` | deinit×1, free×1 |
+| `src/driver/backend_session.zig::drainFifo` | appendSlice×1, shrinkRetainingCapacity×1 |
+| `src/driver/backend_session.zig::execute` | drainFifo×1, isInterrupted×1 |
+| `src/driver/backend_session.zig::geminiTurn` | dupe×1, free×1 |
+| `src/driver/backend_session.zig::handleEvent` | dupe×1 |
+| `src/driver/backend_session.zig::onPermission` | free×2 |
+| `src/driver/backend_session.zig::replace` | free×1 |
+| `src/driver/backend_turn.zig::feed` | allocator×1, deinit×1, dupe×1 |
+| `src/driver/backend_turn.zig::geminiTurnEnd` | allocator×1, deinit×1, dupe×1, getOrPut×1 |
+| `src/driver/backend_turn.zig::intoSummary` | dupe×2, free×2 |
+| `src/driver/backend_turn.zig::parseObject` | parseFromSliceLeaky×1 |
+| `src/driver/backend_turn.zig::poll` | free×1 |
+| `src/driver/backend_turn.zig::turnEndsUnderAllocationFailure` | deinit×1, free×1 |
 | `src/driver/dialog.zig::stripCsi` | alloc×1, free×1, realloc×1 |
 | `src/driver/env.zig::appendOptPair` | append×2 |
 | `src/driver/env.zig::buildArgv` | allocPrint×1, append×4, appendSlice×4, deinit×1, free×1, toOwnedSlice×1 |
@@ -170,8 +200,9 @@ Each scope inherits the contract of its file row. Counts are call sites, indepen
 | `src/driver/stop_scan.zig::transcriptSize` | close×1, openTranscriptRegularFile×1 |
 | `src/driver/stop_scan.zig::userPromptMatches` | appendSlice×1, deinit×1 |
 | `src/driver.zig::run` | exit×1 |
+| `src/driver.zig::runOtherBackend` | deinit×1, free×1 |
 | `src/driver.zig::runSession` | allocator×1, createWithOptions×1, deinit×2, free×3 |
-| `src/driver.zig::spawnAndExecute` | close×1, create×1, deinit×1, deinitBuffers×1, destroy×1, dupeSentinel×1, free×1, openatZ×1 |
+| `src/driver.zig::spawnAndExecute` | close×1, create×1, deinit×2, deinitBuffers×1, destroy×1, dupeSentinel×1, free×1, openatZ×1 |
 | `src/emit.zig::parseAndEmit` | deinit×2, dupe×1 |
 | `src/hook/settings.zig::buildSettingsJson` | allocator×2, append×2, deinit×2, getOrPut×1, put×1, toOwnedSlice×1 |
 | `src/hook/settings.zig::formatRelayCommand` | allocPrint×2, free×1 |

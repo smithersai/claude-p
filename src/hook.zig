@@ -328,6 +328,11 @@ pub fn extractPrompt(allocator: std.mem.Allocator, payload_json: []const u8) !?[
     return try extractStringField(allocator, payload_json, "prompt");
 }
 
+/// Pull any top-level string field out of a hook payload. Caller owns the slice.
+pub fn extractString(allocator: std.mem.Allocator, payload_json: []const u8, field: []const u8) !?[]u8 {
+    return try extractStringField(allocator, payload_json, field);
+}
+
 /// Return true when a Stop payload reports `stop_hook_active: true`.
 pub fn parseStopHookActive(allocator: std.mem.Allocator, payload_json: []const u8) bool {
     var stack_buf: [8192]u8 = undefined;

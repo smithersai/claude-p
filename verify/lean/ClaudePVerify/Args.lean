@@ -18,7 +18,7 @@ def valueFlags : List String :=
   [ "--output-format", "--model", "--permission-mode", "--system-prompt"
   , "--append-system-prompt", "--setting-sources", "--resume", "-r", "--session-id"
   , "--cwd", "--input-file", "--timeout", "--idle-timeout", "--transcript-idle-timeout"
-  , "--extra-hook", "--setting-json" ]
+  , "--extra-hook", "--setting-json", "--backend" ]
 
 /-- `known_boolean_long_flags`. -/
 def knownBooleans : List String :=
