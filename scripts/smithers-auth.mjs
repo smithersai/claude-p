@@ -138,25 +138,29 @@ function mintAttenuatedGatewayToken() {
       error: (res.stderr || res.stdout || "token mint failed").trim().slice(0, 200),
     };
   }
+  let parsed;
   try {
-    const parsed = JSON.parse(res.stdout);
-    return {
-      mode: "attenuated-smt1",
-      minted: true,
-      token: parsed.token,
-      expiresAt: parsed.expiresAt,
-      scopes: parsed.scopes ?? [scope],
-      oneTimeUseGuidance: "Inject into sandbox via mode-0600 file or stdin, never argv or committed files.",
-    };
+    parsed = JSON.parse(res.stdout);
   } catch {
+    // Reported below without echoing stdout, which may hold a live token.
+  }
+  if (typeof parsed?.token !== "string" || !parsed.token.startsWith("smt1.")) {
     return {
-      mode: "attenuated-smt1",
-      minted: true,
-      token: res.stdout.trim(),
+      mode: "mint-failed",
+      minted: false,
       scope,
       ttl,
+      error: "smthrs token mint --json returned no smt1 token",
     };
   }
+  return {
+    mode: "attenuated-smt1",
+    minted: true,
+    token: parsed.token,
+    expiresAt: parsed.expiresAt,
+    scopes: parsed.scopes ?? [scope],
+    oneTimeUseGuidance: "Inject into sandbox via mode-0600 file or stdin, never argv or committed files.",
+  };
 }
 
 async function mintOneTimeWsTicket(bearerToken) {

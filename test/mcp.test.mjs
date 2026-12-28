@@ -1071,3 +1071,29 @@ test("smithers-auth refuses a flag without a value", () => {
     assert.match(run.stderr, /requires a value/);
   }
 });
+
+test("smithers-auth reports a mint only for an smt1 token", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "smithers-auth-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const smthrs = path.join(dir, "smthrs");
+  fs.writeFileSync(smthrs, '#!/bin/sh\nprintf "%s" "$MOCK_STDOUT"\n', { mode: 0o755 });
+  const mint = (stdout) => {
+    const run = spawnSync(process.execPath, [
+      path.join(REPO_ROOT, "scripts", "smithers-auth.mjs"), "--offline", "--format", "json",
+    ], {
+      encoding: "utf8",
+      env: { ...process.env, SMTHRS_BIN: smthrs, SMITHERS_TOKEN: "master", SMITHERS_GATEWAY_URL: "", MOCK_STDOUT: stdout },
+    });
+    return JSON.parse(run.stdout).gatewayAttenuatedToken;
+  };
+  const good = mint(JSON.stringify({ token: "smt1.claims.sig", expiresAt: "2030-01-01T00:00:00Z" }));
+  assert.equal(good.minted, true);
+  assert.equal(good.token, "smt1.claims.sig");
+  for (const stdout of ["", "null", "{}", '{"token":"master"}', 'warning\n{"token":"smt1.claims.sig"}']) {
+    const bad = mint(stdout);
+    assert.equal(bad.minted, false, stdout);
+    assert.equal(bad.mode, "mint-failed", stdout);
+    assert.equal(bad.token, undefined, stdout);
+    assert.doesNotMatch(bad.error, /claims|master/);
+  }
+});
