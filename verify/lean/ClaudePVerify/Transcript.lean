@@ -125,4 +125,123 @@ theorem inverted_range_is_empty {start stop : Nat} (h : stop ≤ start) : rangeL
   unfold rangeLen
   omega
 
+/-- One usage field for two named messages plus any anonymous messages.
+A present slot counts as a turn even when its value is zero. A terminal
+override applies to just the current result, including an explicit zero. -/
+structure Ledger where
+  left : Option Nat := none
+  right : Option Nat := none
+  anonymous : Nat := 0
+  count : Nat := 0
+  terminal : Option Nat := none
+
+inductive Change where
+  | named (left : Bool) (amount : Option Nat)
+  | anonymous (amount : Option Nat)
+  | result (amount : Option Nat)
+
+/-- A named message receives partial snapshots. Missing or zero fields
+do not erase the last positive amount. -/
+def snapshot (old amount : Option Nat) : Option Nat :=
+  some (if amount.getD 0 = 0 then old.getD 0 else amount.getD 0)
+
+def accept (s : Ledger) : Change → Ledger
+  | .named true n => { s with left := snapshot s.left n, terminal := none }
+  | .named false n => { s with right := snapshot s.right n, terminal := none }
+  | .anonymous n =>
+    { s with anonymous := satAdd s.anonymous (n.getD 0), count := s.count + 1, terminal := none }
+  | .result n => { s with terminal := n }
+
+def reported (s : Ledger) : Nat :=
+  s.terminal.getD (satAdd s.anonymous (satAdd (s.left.getD 0) (s.right.getD 0)))
+
+def turns (s : Ledger) : Nat :=
+  min (2^32 - 1) (s.count + s.left.isSome.toNat + s.right.isSome.toNat)
+
+/-- Reverse reference used by the structured transcript property. -/
+def latestPositive (fallback : Nat) : List (Option Nat) → Nat
+  | [] => fallback
+  | n :: rest => if n.getD 0 = 0 then latestPositive fallback rest else n.getD 0
+
+theorem latest_append (xs ys : List (Option Nat)) (fallback : Nat) :
+    latestPositive fallback (xs ++ ys) = latestPositive (latestPositive fallback ys) xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [latestPositive, ih]
+
+/-- For one named message, after filtering UUIDs, streaming snapshots
+give the same counter as a backwards search for the last positive field. -/
+theorem snapshots_match_backward_scan (xs : List (Option Nat)) (old : Option Nat) :
+    (xs.foldl snapshot old).getD 0 = latestPositive (old.getD 0) xs.reverse := by
+  induction xs generalizing old with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.foldl_cons, ih, List.reverse_cons, latest_append]
+    simp [latestPositive, snapshot]
+
+theorem zero_snapshot_preserves_usage (s : Ledger) (side : Bool) :
+    reported (accept s (.named side (some 0))) = reported { s with terminal := none } := by
+  cases side <;> rfl
+
+theorem missing_snapshot_preserves_usage (s : Ledger) (side : Bool) :
+    reported (accept s (.named side none)) = reported { s with terminal := none } := by
+  cases side <;> rfl
+
+/-- Last positive update wins, even if the previous value was larger. -/
+theorem snapshot_replaces_previous (s : Ledger) (side : Bool) (old : Option Nat)
+    (n : Nat) (positive : n ≠ 0) :
+    accept (accept s (.named side old)) (.named side (some n)) =
+    accept s (.named side (some n)) := by
+  cases side <;> simp [accept, snapshot, positive]
+
+theorem repeated_id_counts_once (s : Ledger) (side : Bool) (x y : Option Nat) :
+    turns (accept (accept s (.named side x)) (.named side y)) =
+    turns (accept s (.named side x)) := by
+  cases side <;> rfl
+
+theorem distinct_updates_commute (s : Ledger) (x y : Option Nat) :
+    accept (accept s (.named true x)) (.named false y) =
+    accept (accept s (.named false y)) (.named true x) := by
+  rfl
+
+theorem result_zero_overrides (s : Ledger) : reported (accept s (.result (some 0))) = 0 := by
+  rfl
+
+theorem stale_result_ignored (s : Ledger) (n : Option Nat) (next : Change) :
+    accept (accept s (.result n)) next = accept s next := by
+  cases next with
+  | named side _ => cases side <;> rfl
+  | anonymous _ => rfl
+  | result _ => rfl
+
+abbrev Record := Option String × Change
+abbrev Accounting := List String × Ledger
+
+def ingest (s : Accounting) (row : Record) : Accounting :=
+  let decision := observe s.1 row.1
+  (decision.1, if decision.2 then accept s.2 row.2 else s.2)
+
+theorem ingest_remembers (s : Accounting) (id : String) (change : Change) :
+    id ∈ (ingest s (some id, change)).1 := by
+  by_cases h : id ∈ s.1 <;> simp [ingest, observe, h]
+
+theorem fold_keeps_seen (rows : List Record) (s : Accounting) (id : String) (h : id ∈ s.1) :
+    id ∈ (rows.foldl ingest s).1 := by
+  induction rows generalizing s with
+  | nil => exact h
+  | cons row tail ih => exact ih (ingest s row) (observe_keeps_seen s.1 row.1 id h)
+
+/-- A duplicate UUID cannot change the counters or clear a result override,
+even when other records intervene and the duplicate has a different payload. -/
+theorem replay_after_any_suffix (s : Accounting) (rows : List Record) (id : String)
+    (first replay : Change) :
+    let after := rows.foldl ingest (ingest s (some id, first))
+    ingest after (some id, replay) = after := by
+  have h := fold_keeps_seen rows _ id (ingest_remembers s id first)
+  let after := rows.foldl ingest (ingest s (some id, first))
+  change ((observe after.1 (some id)).1,
+    if (observe after.1 (some id)).2 then accept after.2 replay else after.2) = after
+  rw [observe_duplicate_skipped _ id h]
+  rfl
+
 end ClaudePVerify.Transcript
