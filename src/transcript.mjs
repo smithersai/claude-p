@@ -34,15 +34,28 @@ function uniqueKeys(source) {
 function parseLine(bytes) {
   try {
     const raw = decoder.decode(bytes);
+    const event = JSON.parse(raw);
+    if (!object(event) || !uniqueKeys(raw)) return null;
+    // Older Node versions do not provide a reviver's source context. Keep a
+    // parallel view with numeric tokens quoted, skipping complete strings.
+    // Inspect the original values to distinguish numbers from numeric strings.
+    const tokens = JSON.parse(raw.replace(
+      /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+      token => token[0] === '"' ? token : '"' + token + '"',
+    ));
     const numbers = new WeakMap();
-    const event = JSON.parse(raw, function (key, value, context) {
-      if (typeof value === 'number') {
-        if (!numbers.has(this)) numbers.set(this, new Map());
-        numbers.get(this).set(key, context.source);
+    const remember = (owner, source) => {
+      if (!object(owner)) return;
+      const fields = new Map();
+      for (const key of Object.keys(owner)) {
+        if (typeof owner[key] === 'number') fields.set(key, source[key]);
       }
-      return value;
-    });
-    if (object(event) && uniqueKeys(raw)) return { event, raw, numbers };
+      numbers.set(owner, fields);
+    };
+    remember(event, tokens);
+    remember(event.usage, tokens.usage);
+    remember(event.message?.usage, tokens.message?.usage);
+    return { event, raw, numbers };
   } catch (e) {
     if (!(e instanceof SyntaxError || e instanceof TypeError || e instanceof RangeError)) throw e;
   }
