@@ -28,22 +28,26 @@ test "prop: platform.LockedAllocator is thread-safe and leak-free across concurr
     var locked: platform.LockedAllocator = .{ .child_allocator = testing.allocator };
     const alloc = locked.allocator();
     const Worker = struct {
-        fn run(a: std.mem.Allocator, seed: u64) void {
+        fn run(a: std.mem.Allocator, seed: u64, completed: *std.atomic.Value(usize)) void {
             var prng = std.Random.DefaultPrng.init(seed);
             const rand = prng.random();
             for (0..64) |_| {
                 const len = 1 + rand.uintAtMost(usize, 256);
                 const buf = a.alloc(u8, len) catch return;
                 @memset(buf, @truncate(len));
+                if (!std.mem.allEqual(u8, buf, @truncate(len))) return;
                 a.free(buf);
+                _ = completed.fetchAdd(1, .monotonic);
             }
         }
     };
+    var completed: std.atomic.Value(usize) = .init(0);
     var threads: [4]std.Thread = undefined;
     for (&threads, 0..) |*t, i| {
-        t.* = try std.Thread.spawn(.{}, Worker.run, .{ alloc, 0x701a_0000 + i });
+        t.* = try std.Thread.spawn(.{}, Worker.run, .{ alloc, 0x701a_0000 + i, &completed });
     }
     for (&threads) |t| t.join();
+    try testing.expectEqual(@as(usize, threads.len * 64), completed.load(.monotonic));
 }
 
 test "prop: platform pipe round-trips arbitrary bytes cleanly" {

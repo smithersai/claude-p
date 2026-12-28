@@ -754,7 +754,7 @@ pub fn main(init: std.process.Init) !void {
         .{ havoc_threads, havoc_iterations, shared.executions.load(.seq_cst) },
     );
     try out.print(
-        "  shared-state concurrency: 3 threads x {d} rounds, {d} locked ops, 0 races, 0 overflows\n",
+        "  shared-state concurrency: 3 threads x {d} rounds, {d} locked ops, 0 lost updates, 0 overflows\n",
         .{ state_rounds, state_ops },
     );
     try out.flush();

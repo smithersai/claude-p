@@ -672,7 +672,7 @@ Submodules re-exported: `args`, `transcript`, `emit`, `hook`, `terminal`,
   source change.
 - **Integration tests:** `CLAUDE_P_E2E=1 zig build test-integration --summary all`
   runs `tests/integration.zig` against the real `claude` binary. No mocks.
-- **MCP tests:** `node --test test/mcp.test.mjs tests/prop/mcp_fuzz.mjs`
+- **MCP tests:** `node --test test/mcp.test.mjs test/mcp-native-e2e.test.mjs tests/prop/mcp_fuzz.mjs`
   covers prompt delivery, daemon lifecycle, timeouts and both stdio framing
   modes. The property suite imports `tests/prop/mcp_framing_prop.mjs`.
 - **JS supply-chain tests:** `node --test .smithers/tests/install-checksum.test.mjs tests/prop/js_supplychain_prop.mjs`

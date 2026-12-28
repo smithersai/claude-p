@@ -337,7 +337,7 @@ python3 verify/smt/run_smt_suite.py            # 17 Z3 SMT models (56 claims) pi
 python3 scripts/check-memory-audit.py          # MEMORY.md zero-drift audit (32 files, 22 [FV])
 zig build fuzz-havoc                           # 4-phase OOM sweep (20 targets), tailer retry, havoc & SharedState concurrency
 CLAUDE_P_E2E=1 zig build test-integration --summary all  # real-claude end-to-end tests
-node --test .smithers/tests/install-checksum.test.mjs test/mcp.test.mjs tests/prop/mcp_fuzz.mjs tests/prop/js_supplychain_prop.mjs
+node --test .smithers/tests/install-checksum.test.mjs test/mcp.test.mjs test/mcp-native-e2e.test.mjs tests/prop/mcp_fuzz.mjs tests/prop/js_supplychain_prop.mjs
 ```
 
 `--summary all` prints the current test counts.
@@ -362,7 +362,7 @@ The following historical measurements are from `main` (2026-12-18, Apple Silicon
 | Resource audit | `python3 scripts/check-memory-audit.py` | 32 files (22 `[FV]`), 13 descriptor/process/signal sites, 154 resource scopes, 0 drift |
 | Allocation-failure sweep | `zig build fuzz-havoc -- --smoke` | 2,058 injected failures over 2,538 runs (24 inputs, 20 targets incl. >8 KiB stack-spill), 0 leaks, 0 swallowed errors |
 | Tailer retry after failure | `zig build fuzz-havoc -- --smoke` | 12 retried failures over 20 runs (4 transcripts × 2 caps), 0 lost or duplicated lines |
-| Multi-threaded & SharedState havoc | `zig build fuzz-havoc -- --smoke` | 4 threads / 42,000 mutated executions + 3 threads / 602 concurrent `SharedState` ops, 0 crashes, 0 races, 0 leaks |
+| Multi-threaded & SharedState havoc | `zig build fuzz-havoc -- --smoke` | 4 threads / 42,000 mutated executions + 3 threads / 602 concurrent `SharedState` ops, 0 crashes, 0 lost updates, 0 leaks |
 | Deterministic adversarial fuzzer | `zig build fuzz` | 15 targets, 3,000 base iterations/target, 0 crashes, 0 leaks |
 | Benchmark parity, allocation & O(n) gate | `python3 scripts/check-bench.py --smoke` | 17 workloads within allocation budgets + 4 O(n) scaling pairs (`0.99×–1.01×` normalized t/size) |
 

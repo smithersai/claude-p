@@ -310,6 +310,10 @@ test "platform: pipe2 applies CLOEXEC without failing" {
     const fds = try pipe2(.{ .CLOEXEC = true });
     defer close(fds[0]);
     defer close(fds[1]);
+    for (fds) |fd| {
+        const flags = c.fcntl(fd, c.F.GETFD);
+        try testing.expect(flags >= 0 and flags & c.FD_CLOEXEC != 0);
+    }
     try testing.expectEqual(@as(usize, 3), try write(fds[1], "abc"));
 }
 
@@ -324,7 +328,11 @@ test "platform: dup2 redirects descriptor onto target slot" {
     const fds = try pipe();
     defer close(fds[0]);
     defer close(fds[1]);
-    const slot = try dup(fds[0]);
+    // An unrelated pipe, so the read below succeeds only through the redirect.
+    const other = try pipe2(.{ .NONBLOCK = true });
+    defer close(other[0]);
+    defer close(other[1]);
+    const slot = try dup(other[0]);
     defer close(slot);
     try dup2(fds[0], slot);
     try testing.expectEqual(@as(usize, 2), try write(fds[1], "ok"));

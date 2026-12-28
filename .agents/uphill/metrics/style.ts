@@ -18,11 +18,15 @@ const unformatted = new Set(
     .filter((line) => line.endsWith(".zig"))
 )
 
+// A formatter that could not run, or could not parse a file, names no unformatted file.
+const failure =
+  fmt.status !== 0 && unformatted.size === 0
+    ? (fmt.stderr?.trim().split("\n")[0] || fmt.error?.message || `zig fmt exited ${fmt.status}`)
+    : undefined
+
 for (const file of allZigFiles) {
-  emit("zig-fmt", unformatted.has(file) ? "fail" : "pass", {
-    item: file,
-    note: unformatted.has(file) ? "Run `zig fmt` to format this file" : undefined
-  })
+  const note = unformatted.has(file) ? "Run `zig fmt` to format this file" : failure
+  emit("zig-fmt", note ? "fail" : "pass", { item: file, note })
 }
 
 const srcFiles = walkFiles(join(ROOT, "src"), ".zig")

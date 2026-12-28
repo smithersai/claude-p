@@ -412,7 +412,8 @@ fn runBench(
     // Untimed exact allocation profile using a fresh CountingAllocator directly.
     var counter: CountingAllocator = .{ .backing = allocator };
     std.mem.doNotOptimizeAway(try body(counter.allocator(), ctx));
-    std.debug.assert(counter.allocs == counter.frees);
+    // Not an assert: ReleaseFast, the mode benchmarks use, compiles those out.
+    if (counter.allocs != counter.frees) return error.BenchLeak;
 
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();

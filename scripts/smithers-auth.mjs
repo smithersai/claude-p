@@ -179,6 +179,9 @@ async function mintOneTimeWsTicket(bearerToken) {
     });
     if (!res.ok) return { minted: false, status: res.status };
     const body = await res.json();
+    if (typeof body?.ticket !== "string" || body.ticket === "") {
+      return { minted: false, error: "the gateway's response has no ticket" };
+    }
     return { minted: true, singleUse: true, ticket: body.ticket, expiresInMs: body.expiresInMs ?? 30000 };
   } catch (err) {
     return { minted: false, error: err instanceof Error ? err.message : String(err) };

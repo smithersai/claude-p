@@ -82,7 +82,7 @@ ZIG_BIN=~/.local/zig-0.17.1/zig FUZZ_SECONDS=600 ./scripts/fuzz-linux.sh
 ./scripts/fuzz-linux.sh "transcript"     # one area
 
 # Node supply-chain & MCP property/fuzz suites (install.js, publish.mjs, launcher, claude-p-mcp)
-node --test test/mcp.test.mjs tests/prop/mcp_fuzz.mjs tests/prop/js_supplychain_prop.mjs
+node --test test/mcp.test.mjs test/mcp-native-e2e.test.mjs tests/prop/mcp_fuzz.mjs tests/prop/js_supplychain_prop.mjs
 
 # Release build
 zig build -Doptimize=ReleaseSafe
@@ -91,7 +91,7 @@ zig build -Doptimize=ReleaseSafe
 node scripts/publish.mjs --check-versions --expect-version=0.2.0
 node --check scripts/install.js && node --check scripts/publish.mjs && node --check bin/claude-p.js && node --check bin/claude-p-mcp.mjs
 sh -n scripts/build-in-linux.sh && bash -n scripts/fuzz-linux.sh && sh -n .smithers/run-zig.sh
-node --test .smithers/tests/install-checksum.test.mjs test/mcp.test.mjs tests/prop/mcp_fuzz.mjs tests/prop/js_supplychain_prop.mjs
+node --test .smithers/tests/install-checksum.test.mjs test/mcp.test.mjs test/mcp-native-e2e.test.mjs tests/prop/mcp_fuzz.mjs tests/prop/js_supplychain_prop.mjs
 # Factory projections (.smithers/factory.json, home.json) match FACTORY.ts;
 # on failure run `smthrs target //.smithers:factory-write --write`
 node --test .smithers/tests/factory-projections.test.mjs

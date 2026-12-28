@@ -1331,9 +1331,8 @@ fn checkArgv(arena: std.mem.Allocator, binary: []const u8, settings: []const u8,
         var argv = try driver.buildArgv(a, binary, settings, opts);
         defer argv.deinit(a);
         try testing.expectEqual(want.len, argv.items.len);
+        // The model has no prompt: it is typed into the PTY, never passed on the command line.
         for (want, argv.items) |w, g| try testing.expectEqualSlices(u8, w, g);
-        // The prompt is typed into the PTY, never passed on the command line.
-        try testing.expect(argv.items.ptr != want.ptr);
         try testing.expectEqual(opts.max_turns != null, argv.max_turns_text != null);
         // The argv survives shell quoting unchanged.
         try checkShellQuote(argv.items);
