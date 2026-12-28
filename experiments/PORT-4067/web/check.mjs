@@ -28,6 +28,8 @@ label { display: block; font-weight: 600; }
 textarea { box-sizing: border-box; width: 100%; min-height: 6rem; padding: .75rem; resize: vertical; border: 1px solid var(--edge); border-radius: 4px; background: transparent; color: inherit; font: .875rem/1.5 var(--sl-font-mono, ui-monospace, monospace); }
 :is(textarea, button, input, summary, pre):focus-visible { outline: 2px solid var(--sl-color-accent, #0b57d0); outline-offset: 2px; }
 .row { display: flex; gap: .5rem; align-items: center; margin: .5rem 0; font-weight: 400; font-size: .875rem; }
+.row:has(input[type=file]) { flex-wrap: wrap; }
+input[type=file] { max-width: 100%; min-width: 0; }
 h3 { margin: 1rem 0 .25rem; font-size: 1.125rem; }
 h4 { margin: 1rem 0 .25rem; font-size: 1rem; }
 .good { color: var(--good); } .bad { color: var(--bad); }
