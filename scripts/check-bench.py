@@ -113,7 +113,17 @@ def main():
     args = parser.parse_args()
 
     data = run_bench(args.smoke)
-    workloads = {w["name"]: w for w in data["workloads"]}
+    expected_mode = "smoke" if args.smoke else "full"
+    if data.get("mode") != expected_mode:
+        sys.exit(f"FAIL: expected {expected_mode} benchmark, got {data.get('mode')!r}")
+    workloads = {}
+    for workload in data["workloads"]:
+        name = workload["name"]
+        if name in workloads:
+            sys.exit(f"FAIL: duplicate workload: {name}")
+        workloads[name] = workload
+    if not workloads:
+        sys.exit("FAIL: benchmark emitted no workloads")
 
     if args.update_baseline:
         out = {
@@ -137,6 +147,15 @@ def main():
     if not BASELINE.exists():
         sys.exit("FAIL: bench/baseline.json missing; run with --update-baseline first")
     base = json.loads(BASELINE.read_text())["workloads"]
+
+    extra = sorted(set(workloads) - set(base))
+    if extra:
+        sys.exit(f"FAIL: unbudgeted workloads: {extra}")
+    for name in sorted(set(workloads) & set(base)):
+        measured = workloads[name]["bytes_per_op"]
+        expected = base[name]["bytes_per_op"]
+        if measured != expected:
+            sys.exit(f"FAIL: {name}: bytes_per_op changed from {expected} to {measured}")
 
     failures = []
     missing = sorted(set(base) - set(workloads))
