@@ -1,0 +1,16 @@
+{
+  "README.md": [
+    ".smithers/tests/install-checksum.test.mjs",
+    "tests/prop/js_supplychain_prop.mjs",
+    "test/mcp.test.mjs"
+  ],
+  "SKILL.md": [
+    "test/mcp.test.mjs"
+  ],
+  "skills/claude-p/SKILL.md": [
+    "test/mcp.test.mjs"
+  ],
+  "docs/public/SKILL.md": [
+    "test/mcp.test.mjs"
+  ]
+}

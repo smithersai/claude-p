@@ -118,6 +118,13 @@ test("M24: get() ends at the overall deadline", async () => {
   await assert.rejects(inst.get("https://github.com/x", { request: hang, deadline: inst.monotonicNow() + 30 }), /deadline/);
 });
 
+test("the documented redirect, deadline and size limits match the installer", () => {
+  assert.equal(inst.MAX_REDIRECTS, 5);
+  assert.equal(inst.DOWNLOAD_DEADLINE_MS, 30_000);
+  assert.equal(inst.MAX_COMPRESSED_BYTES, 32 * 1024 * 1024);
+  assert.equal(inst.MAX_BINARY_BYTES, 64 * 1024 * 1024);
+});
+
 test("L03: a failed rename leaves no staging file of ours", async () => {
   await withRoot(async (dir) => {
     const dest = path.join(dir, "claude-p");

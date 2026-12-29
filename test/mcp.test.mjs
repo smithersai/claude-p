@@ -382,6 +382,10 @@ test("MCP initialize, ping, tools/list, resources/read, prompts/get, and help wo
 
     const skillRes = await client.request("resources/read", { uri: "claude-p://skill" });
     assert.match(skillRes.result.contents[0].text, /# claude-p/);
+    const listed = await client.request("prompts/list");
+    for (const name of [...toolNames, ...resList.result.resources.map((r) => r.uri), ...listed.result.prompts.map((p) => p.name)]) {
+      assert.ok(skillRes.result.contents[0].text.includes("`" + name + "`"), `SKILL.md omits ${name}`);
+    }
 
     const specRes = await client.request("resources/read", { uri: "claude-p://spec" });
     const spec = specRes.result.contents[0].text;
@@ -396,7 +400,10 @@ test("MCP initialize, ping, tools/list, resources/read, prompts/get, and help wo
     assert.equal(missingRes.error.code, -32002);
 
     const prompts = await client.request("prompts/list");
-    assert.equal(prompts.result.prompts.length, 2);
+    assert.deepEqual(
+      prompts.result.prompts.map((p) => p.name).sort(),
+      ["claude_p_daemon_workflow", "claude_p_one_shot_review"],
+    );
 
     const promptGet = await client.request("prompts/get", {
       name: "claude_p_one_shot_review",
