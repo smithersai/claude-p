@@ -26,7 +26,7 @@
       "sha256": "838034f8b80dd27e457fa6b0c85279e524681f375d8fcd87ecb2939b8dd677b8",
       "inputs": {
         "src/terminal.zig": "3b81baf0924eb4b8d339c157f7cd8281f5c46bd4121a12a022a43fb6eff80068",
-        "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca",
+        "src/driver.zig": "02640f5cbeb045d8515b8cc0c714e8fd624fcc3727337b1baca863abbbf3ae0f",
         "build.zig.zon": "99b464b16f90ab404fdc496499c29ad8493d755f9e8033986bc8c6343406ada8"
       }
     },
@@ -37,7 +37,7 @@
       "document": ".smithers/wiki/pages/startup-dialogs-and-paste.md",
       "sha256": "85121a19e013cac83f6f84e397d8c55f7d4395465121b7058a88e731e89227bc",
       "inputs": {
-        "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca",
+        "src/driver.zig": "02640f5cbeb045d8515b8cc0c714e8fd624fcc3727337b1baca863abbbf3ae0f",
         "src/args.zig": "c94d301a70a2406a9c2ec04095f0bb3b68143e3a0115c37985b42fdfc15aabc9"
       }
     },
@@ -49,7 +49,7 @@
       "sha256": "9cf70b557e23849ca405e339c95edc65596e10d883f119976e581881f4a7fd28",
       "inputs": {
         "src/hook.zig": "22385ccb046a18b8406d8f57b74de53e7c309c380b88c00614dfd2f5d4159126",
-        "src/driver.zig": "bf3e3327dfc3201a75f63d940c60a9e3e559f6c4b1f562744f2904f16c9025ca"
+        "src/driver.zig": "02640f5cbeb045d8515b8cc0c714e8fd624fcc3727337b1baca863abbbf3ae0f"
       }
     },
     {
@@ -71,7 +71,7 @@
       "document": ".smithers/wiki/pages/daemon-protocol.md",
       "sha256": "3ab7c64e14d1d6a5c7f5aca10f8140fbc5b88b55963421b7540ef73db8dcdfcc",
       "inputs": {
-        "src/daemon.zig": "c300a95f15c4bb3b964469a65e10ea6e16ff28817c1c06b392d4d1c5c44e1bdc",
+        "src/daemon.zig": "fddbdc0a43ac94eec00d89eb77d369ab66ff17279c10bc92c01eb33c7f32e37f",
         "src/main.zig": "f192d7e29e42b8d57183028bc6c6982470a0fa3c789bd01a401d49fcc1fc4061",
         "src/emit.zig": "aa50c3a2608cab832145e2e5c2937bd0eb20a091b23fe01c8e4b4d751f041d0a"
       }
@@ -129,5 +129,5 @@
       }
     }
   ],
-  "digest": "6108fd8789f72c7bab6128b59d8fc45426f71ffa6a77d38ae44ee8304d3d717e"
+  "digest": "1e33637c47956d42c65e5613d1b687f5f2a555778506265e76b2fa06120ac0a7"
 }

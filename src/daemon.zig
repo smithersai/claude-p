@@ -50,7 +50,6 @@ pub const ptyTraceInterval = protocol.ptyTraceInterval;
 
 /// Translate daemon `Options` to a `driver.Options` for `buildArgv` and dialog checks.
 pub fn toDriverOptions(opts: Options) driver_mod.Options {
-    std.debug.assert(opts.cols > 0 and opts.rows > 0);
     return .{
         .prompt = "",
         .output_format = .stream_json,

@@ -63,7 +63,7 @@ pub const stdin = @import("stdin.zig");
 | `timeout_ms` | `u64` | `300_000` | Total wall-time cap in milliseconds. |
 | `transcript_idle_timeout_ms` | `?u64` | `null` | While awaiting `Stop`, return `RunError.TranscriptStalled` when neither the transcript nor the PTY grew for this long. `null` or `0` disables. The CLI passes `--transcript-idle-timeout` (default `600 s`). |
 | `claude_path` | `?[]const u8` | `null` | Overrides `"claude"` binary path (useful for testing). |
-| `cols` / `rows` | `u16` | `120` / `40` | PTY dimensions. |
+| `cols` / `rows` | `u16` | `120` / `40` | PTY dimensions. `0` returns `error.InvalidOptions`. |
 | `debug` | `bool` | `false` | Prints millisecond-stamped trace to stderr. |
 | `stream_writer` | `?*std.Io.Writer` | `null` | When set with `.stream_json`, streams transcript lines live and sets `Result.streamed = true`. |
 | `retain_replay` | `bool` | `true` | Keep the parsed turn's original JSONL lines in `Summary.jsonl_replay`. Set `false` to skip the copy; it is always skipped when `stream_writer` is set. |

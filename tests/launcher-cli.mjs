@@ -125,6 +125,9 @@ try {
   reject([], /claude executable not found[\s\S]*SpawnFailed/, 'piped input\n');
   reject(['prompt'], /claude executable not found[\s\S]*SpawnFailed/, 'context\n');
   reject(['--cwd', 'absent', 'prompt'], /InvalidCwd/);
+  env.TMPDIR = join(root, 'absent');
+  reject(['prompt'], /could not create the hook directory under `[^`]*absent`: \w+; point TMPDIR[\s\S]*SpawnFailed/);
+  env.TMPDIR = scratch;
   for (const [args, stage, reason] of [
     [[], 'resolve_claude', 'claude_not_found'],
     [['--cwd', 'absent'], 'cwd', 'spawn_failed'],

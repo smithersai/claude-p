@@ -169,6 +169,8 @@ pub const ExtraFlags = struct {
 /// Reject options or forwarded flags that are unsupported in PTY print mode.
 pub fn validateOptions(opts: Options) RunError!void {
     if (opts.max_turns != null or opts.fallback_model != null) return error.InvalidOptions;
+    // A caller that forwards its own terminal size can pass 0: some PTYs report 0x0.
+    if (opts.rows == 0 or opts.cols == 0) return error.InvalidOptions;
     var flags: ExtraFlags = .{ .args = opts.extra_args };
     while (flags.next()) |arg| {
         std.debug.assert(arg.name.len > 0 and arg.name[0] == '-');
@@ -360,6 +362,11 @@ test "validateOptions: accepts clean default options" {
 test "validateOptions: rejects max_turns and fallback_model" {
     try testing.expectError(error.InvalidOptions, validateOptions(.{ .prompt = "hi", .max_turns = 1 }));
     try testing.expectError(error.InvalidOptions, validateOptions(.{ .prompt = "hi", .fallback_model = "haiku" }));
+}
+
+test "validateOptions: rejects an empty terminal size" {
+    try testing.expectError(error.InvalidOptions, validateOptions(.{ .prompt = "hi", .rows = 0 }));
+    try testing.expectError(error.InvalidOptions, validateOptions(.{ .prompt = "hi", .cols = 0 }));
 }
 
 test "validateOptions: rejects forwarded print-only flags and bundled short -p" {

@@ -207,7 +207,6 @@ pub const SessionRunner = session.SessionRunner;
 
 /// Execute a single-shot Claude Code PTY session with interrupt scoping and full cleanup.
 pub fn run(allocator: std.mem.Allocator, opts: Options) RunError!Result {
-    std.debug.assert(opts.rows > 0 and opts.cols > 0);
     const scope = InterruptScope.enter();
     defer scope.exit();
     return runSession(allocator, opts) catch |err| {
@@ -217,7 +216,6 @@ pub fn run(allocator: std.mem.Allocator, opts: Options) RunError!Result {
 }
 
 fn runSession(caller_allocator: std.mem.Allocator, opts: Options) RunError!Result {
-    std.debug.assert(opts.rows > 0 and opts.cols > 0);
     try validateOptions(opts);
     if (opts.prompt.len == 0) return RunError.NoPromptSupplied;
     if (isInterrupted()) return RunError.Interrupted;
@@ -239,7 +237,11 @@ fn runSession(caller_allocator: std.mem.Allocator, opts: Options) RunError!Resul
     }) catch |e| switch (e) {
         error.InvalidExtraSettings => return RunError.InvalidExtraSettings,
         error.OutOfMemory => return error.OutOfMemory,
-        else => return error.SpawnFailed,
+        else => {
+            reportFailure(null, debug_screen, "could not create the hook directory under `{s}`: {s}; " ++
+                "point TMPDIR at a writable directory", .{ platform.getenv("TMPDIR") orelse "/tmp", @errorName(e) });
+            return error.SpawnFailed;
+        },
     };
     defer harness.deinit();
 
@@ -358,6 +360,10 @@ test "run: rejects invalid cwd before spawning" {
 
 test "run: rejects unsupported options before spawning" {
     try testing.expectError(RunError.InvalidOptions, run(testing.allocator, .{ .prompt = "hi", .max_turns = 2 }));
+}
+
+test "run: rejects an empty terminal size before spawning" {
+    try testing.expectError(RunError.InvalidOptions, run(testing.allocator, .{ .prompt = "hi", .rows = 0 }));
 }
 
 test "run: rejects missing claude binary cleanly" {
