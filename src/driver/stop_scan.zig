@@ -203,7 +203,10 @@ pub const StopCursor = struct {
             line.clearRetainingCapacity();
             _ = reader.interface.streamDelimiterLimit(&line.writer, '\n', limit) catch |err| switch (err) {
                 error.StreamTooLong => {
-                    _ = try reader.interface.discardDelimiterInclusive('\n');
+                    _ = reader.interface.discardDelimiterInclusive('\n') catch |e| switch (e) {
+                        error.EndOfStream => break,
+                        else => return e,
+                    };
                     pos.* = reader.logicalPos();
                     continue;
                 },
@@ -440,6 +443,26 @@ test "scanStopRecords: returns none on incomplete line without newline" {
     defer f.close(platform.io());
     var pos: u64 = 0;
     try testing.expectEqual(StopSummaryStatus.none, try scanStopRecords(testing.allocator, f, &pos, data.len, null, "p"));
+}
+
+test "scanStopRecords: oversized partial record stays pending until its newline" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tail = "\n{\"type\":\"system\",\"subtype\":\"stop_hook_summary\",\"preventedContinuation\":false}\n";
+    const partial: usize = 64 * 1024 * 1024 + 1;
+    const data = try testing.allocator.alloc(u8, partial + tail.len);
+    defer testing.allocator.free(data);
+    @memset(data[0..partial], 'x');
+    @memcpy(data[partial..], tail);
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "s.jsonl", .data = data[0..partial] });
+    const f = try tmp.dir.openFile(platform.io(), "s.jsonl", .{});
+    defer f.close(platform.io());
+    var pos: u64 = 0;
+    try testing.expectEqual(StopSummaryStatus.none, try scanStopRecords(testing.allocator, f, &pos, partial, null, "p"));
+    try testing.expectEqual(@as(u64, 0), pos);
+    try tmp.dir.writeFile(platform.io(), .{ .sub_path = "s.jsonl", .data = data });
+    try testing.expectEqual(StopSummaryStatus.confirmed, try scanStopRecords(testing.allocator, f, &pos, data.len, null, "p"));
+    try testing.expectEqual(@as(u64, data.len), pos);
 }
 
 test "findPromptTurnOffset: finds last matching user offset" {

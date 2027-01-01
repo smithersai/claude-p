@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { chromium } from 'playwright-core';
 import { createRenderer } from '../src/mermaid.mjs';
 
 test('both themes are inline and an invalid diagram does not spoil a later render', async (t) => {
@@ -21,6 +22,25 @@ test('a missing browser gives an actionable setup error', async (t) => {
   const renderer = createRenderer('/nonexistent/claude-p/chromium');
   t.after(() => renderer.close());
   await assert.rejects(renderer.render('diagram', 'flowchart LR\n A --> B'), /CHROME_PATH/);
+});
+
+test('a failed browser launch is retried on the next render', async (t) => {
+  const page = {
+    addScriptTag: async () => {},
+    evaluate: async () => '<svg></svg>',
+    close: async () => {},
+  };
+  const browser = { newPage: async () => page, close: async () => {} };
+  let launches = 0;
+  t.mock.method(chromium, 'launch', async () => {
+    if (launches++ === 0) throw new Error('browser missing');
+    return browser;
+  });
+  const renderer = createRenderer('/test/chromium');
+  t.after(() => renderer.close());
+  await assert.rejects(renderer.render('diagram', 'flowchart LR'), /CHROME_PATH/);
+  assert.equal(await renderer.render('diagram', 'flowchart LR'), '<svg></svg>');
+  assert.equal(launches, 2);
 });
 
 test('closing a renderer before rendering succeeds', async () => {
