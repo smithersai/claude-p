@@ -343,6 +343,14 @@ function trimStderr(text) {
   return `${redacted.slice(0, MAX_TOOL_STDERR_CHARS)}\n...[stderr truncated]`;
 }
 
+// The tail is cut at its front, possibly inside a secret. Redact what is whole,
+// then keep only the newest text so the cut edge is never shown.
+function trimStderrTail(text) {
+  const redacted = redactSecrets(text).trim();
+  if (redacted.length <= MAX_TOOL_STDERR_CHARS) return redacted;
+  return `[stderr truncated]...\n${redacted.slice(-MAX_TOOL_STDERR_CHARS)}`;
+}
+
 function createBoundedCollector(maxBytes) {
   const chunks = [];
   let bytes = 0;
@@ -658,7 +666,7 @@ async function handleClaudePRun(rawArgs, { signal: cancelSignal } = {}) {
         timedOut: exitCode === 124,
         ...summary,
         envelope: envelope ?? null,
-        rawStdout: envelope ? undefined : redactSecrets(stdoutRaw.slice(0, MAX_TOOL_STDERR_CHARS)),
+        rawStdout: envelope ? undefined : redactSecrets(stdoutRaw).slice(0, MAX_TOOL_STDERR_CHARS),
         stderr: stderrClean,
         stdoutTruncated: stdoutBuf.truncated,
         stderrTruncated: stderrBuf.truncated,
@@ -1065,7 +1073,7 @@ async function handleDaemonStart(rawArgs) {
         ok: false,
         sessionName,
         error: redactSecrets(err.message),
-        stderr: trimStderr(session.stderrTail),
+        stderr: trimStderrTail(session.stderrTail),
       },
       true,
     );
@@ -1165,7 +1173,7 @@ async function handleDaemonSend(rawArgs) {
         sessionId: session.sessionId,
         status: session.status,
         error: redactSecrets(err.message),
-        stderr: trimStderr(session.stderrTail),
+        stderr: trimStderrTail(session.stderrTail),
       },
       true,
     );
@@ -1758,19 +1766,21 @@ async function dispatchRequest(req) {
 // ---------------------------------------------------------------------------
 
 let stdinBuffer = Buffer.alloc(0);
+let discardingLine = false;
 let inFlightCount = 0;
 let stdinEnded = false;
 let shuttingDown = false;
 
 async function shutdownAllDaemons({ force = false } = {}) {
+  // Sessions stay listed until their processes exit, so a forced pass can still reach a slow graceful stop.
   const active = [...daemons.values()];
-  daemons.clear();
   await Promise.all(
     active.map((session) => {
       session.status = "stopping";
       return stopChildProcess(session.proc, { force, graceMs: force ? 0 : 1500 });
     }),
   );
+  daemons.clear();
 }
 
 async function maybeExitAfterDrain() {
@@ -1845,6 +1855,11 @@ function drainStdinBuffer() {
     // Standard MCP newline-delimited JSON framing.
     const nlIdx = stdinBuffer.indexOf(0x0a);
     if (nlIdx === -1) return;
+    if (nlIdx > MAX_RPC_BUFFER_BYTES) {
+      stdinBuffer = stdinBuffer.subarray(nlIdx + 1);
+      sendError(null, -32700, "Parse error: message exceeds maximum size");
+      continue;
+    }
     const line = stdinBuffer.subarray(0, nlIdx).toString("utf8").trim();
     stdinBuffer = stdinBuffer.subarray(nlIdx + 1);
     if (line.length > 0) {
@@ -1854,9 +1869,12 @@ function drainStdinBuffer() {
 }
 
 function installProcessHandlers() {
+  let signalled = false;
   for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process.on(sig, () => {
-      if (shuttingDown) return;
+      // A graceful exit may already be waiting for children. A signal cuts that wait short.
+      if (signalled) return;
+      signalled = true;
       shuttingDown = true;
       const sigNum = os.constants.signals[sig] ?? 15;
       Promise.all([shutdownAllDaemons({ force: true }), ...[...oneShotChildren].map(stopOneShotChild)])
@@ -1882,14 +1900,22 @@ function main() {
   installProcessHandlers();
 
   process.stdin.on("data", (chunk) => {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    if (stdinBuffer.length + buf.length > MAX_RPC_BUFFER_BYTES) {
-      stdinBuffer = Buffer.alloc(0);
-      sendError(null, -32700, "Parse error: message exceeds maximum size");
-      return;
+    let buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    if (discardingLine) {
+      const end = buf.indexOf(0x0a);
+      if (end === -1) return;
+      discardingLine = false;
+      buf = buf.subarray(end + 1);
     }
     stdinBuffer = stdinBuffer.length === 0 ? buf : Buffer.concat([stdinBuffer, buf]);
     drainStdinBuffer();
+    // What remains is one unfinished message. Requests that arrived with it were already read.
+    if (stdinBuffer.length > MAX_RPC_BUFFER_BYTES) {
+      // A header-framed message has no closing newline to wait for.
+      discardingLine = !/^Content-(?:Length|Type):/i.test(stdinBuffer.subarray(0, 64).toString("ascii"));
+      stdinBuffer = Buffer.alloc(0);
+      sendError(null, -32700, "Parse error: message exceeds maximum size");
+    }
   });
 
   process.stdin.on("end", () => {

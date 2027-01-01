@@ -24,6 +24,12 @@ if (args[0] === "daemon") {
     setInterval(() => {}, 1000);
   }
   if (process.env.MOCK_DAEMON_FAIL_INIT === "1") {
+    if (process.env.MOCK_LONG_STDERR === "1") {
+      // The 64 KiB tail starts 10 characters into the secret.
+      const rest = "\\nnewest failure";
+      const secret = process.env.MOCK_SECRET_TOKEN;
+      fs.writeSync(2, secret + "e".repeat(64 * 1024 - rest.length - (secret.length - 10)) + rest);
+    }
     process.stdout.write(JSON.stringify({ type: "result", subtype: "error", error: "claude_not_found", is_error: true }) + "\\n");
     process.exit(2);
   }
@@ -149,7 +155,10 @@ if (args[0] === "daemon") {
     }) + "\\n");
     process.exit(1);
   }
-  if (prompt === "__TIMEOUT_124__") {
+  if (prompt === "__SECRET_AT_CUT__") {
+    process.stdout.write("o".repeat(16384 - 20) + process.env.MOCK_SECRET_TOKEN + " tail");
+    process.exitCode = 1;
+  } else if (prompt === "__TIMEOUT_124__") {
     process.stderr.write("claude-p: StopTimeout: timed out waiting for claude to finish the turn\\n");
     process.exit(124);
   }
@@ -504,6 +513,29 @@ test("claude_p_run executes mock binary, pipes stdin, sanitizes flags, and redac
     assert.equal(code, 0);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("a secret on a truncation boundary is redacted whole", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-cut-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const client = spawnMcp({
+    env: {
+      CLAUDE_P_BIN: createMockClaudeP(dir),
+      MOCK_SECRET_TOKEN: "supersecret_env_token_99999",
+      MOCK_DAEMON_FAIL_INIT: "1",
+      MOCK_LONG_STDERR: "1",
+    },
+  });
+  t.after(() => client.close());
+  const run = await client.request("tools/call", { name: "claude_p_run", arguments: { prompt: "__SECRET_AT_CUT__" } });
+  const { rawStdout } = run.result.structuredContent;
+  assert.equal(rawStdout.length, 16384);
+  assert.doesNotMatch(rawStdout, /supersecret/);
+
+  const start = await client.request("tools/call", { name: "claude_p_daemon_start", arguments: { sessionName: "cut" } });
+  const { stderr } = start.result.structuredContent;
+  assert.doesNotMatch(stderr, /env_token/);
+  assert.match(stderr, /newest failure$/);
 });
 
 test("claude_p_run sends prompts too large for one argv string over stdin", async () => {
@@ -1009,4 +1041,66 @@ test("daemon accounts for large events, reports oversized results and retires fa
   assert.equal((await call("send", "idle_timeout")).structuredContent.status, "stopping");
   assert.notEqual((await call("list")).structuredContent.sessions[0].status, "idle");
   assert.match((await call("send", "ignored")).content[0].text, /not active/);
+});
+
+test("an oversized line costs one error and no neighboring request", async (t) => {
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: "" } });
+  t.after(() => client.close());
+  const ping = (id) => `${JSON.stringify({ jsonrpc: "2.0", id, method: "ping" })}\n`;
+  const oversized = "x".repeat(20 * 1024 * 1024 + 100_000);
+  client.proc.stdin.write(`${ping("before")}${oversized}\n${ping("after")}`);
+  assert.deepEqual((await client.request("ping", {})).result, {});
+  assert.deepEqual(client.received.map((m) => m.error?.code ?? m.id).slice(0, 3), ["before", -32700, "after"]);
+  assert.equal(client.received.filter((m) => m.error).length, 1);
+});
+
+test("a signal during a graceful exit kills the remaining daemon and sets the exit code", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-signal-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const client = spawnMcp({ env: { CLAUDE_P_BIN: createMockClaudeP(dir), MOCK_IGNORE_SIGTERM: "1" } });
+  const started = await client.request("tools/call", {
+    name: "claude_p_daemon_start", arguments: { sessionName: "slow" },
+  });
+  const { pid } = started.result.structuredContent;
+  const exited = new Promise((resolve) => client.proc.once("exit", (code) => resolve(code)));
+  client.proc.stdin.end();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  client.proc.kill("SIGTERM");
+  assert.equal(await exited, 128 + os.constants.signals.SIGTERM);
+  assert.equal(isAlive(pid), false);
+});
+
+test("smithers-auth refuses a flag without a value", () => {
+  const script = path.join(REPO_ROOT, "scripts", "smithers-auth.mjs");
+  for (const args of [["--format"], ["--scope", "--dry-run"], ["--ttl", ""]]) {
+    const run = spawnSync(process.execPath, [script, "--dry-run", ...args], { encoding: "utf8" });
+    assert.equal(run.status, 2, args.join(" "));
+    assert.match(run.stderr, /requires a value/);
+  }
+});
+
+test("smithers-auth reports a mint only for an smt1 token", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "smithers-auth-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const smthrs = path.join(dir, "smthrs");
+  fs.writeFileSync(smthrs, '#!/bin/sh\nprintf "%s" "$MOCK_STDOUT"\n', { mode: 0o755 });
+  const mint = (stdout) => {
+    const run = spawnSync(process.execPath, [
+      path.join(REPO_ROOT, "scripts", "smithers-auth.mjs"), "--offline", "--format", "json",
+    ], {
+      encoding: "utf8",
+      env: { ...process.env, SMTHRS_BIN: smthrs, SMITHERS_TOKEN: "master", SMITHERS_GATEWAY_URL: "", MOCK_STDOUT: stdout },
+    });
+    return JSON.parse(run.stdout).gatewayAttenuatedToken;
+  };
+  const good = mint(JSON.stringify({ token: "smt1.claims.sig", expiresAt: "2030-01-01T00:00:00Z" }));
+  assert.equal(good.minted, true);
+  assert.equal(good.token, "smt1.claims.sig");
+  for (const stdout of ["", "null", "{}", '{"token":"master"}', 'warning\n{"token":"smt1.claims.sig"}']) {
+    const bad = mint(stdout);
+    assert.equal(bad.minted, false, stdout);
+    assert.equal(bad.mode, "mint-failed", stdout);
+    assert.equal(bad.token, undefined, stdout);
+    assert.doesNotMatch(bad.error, /claims|master/);
+  }
 });
